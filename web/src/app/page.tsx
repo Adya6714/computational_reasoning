@@ -26,6 +26,7 @@ const sectionLinks = [
   { href: "/timeline", title: "Timeline", blurb: "Milestones, budget gates, risks, open PI decisions." },
   { href: "/prior-work", title: "Prior work", blurb: "Overlaps and claims we do not make." },
   { href: "/atlas", title: "Model Atlas", blurb: "Demonstration instrument for architecture exploration." },
+  { href: "/archive", title: "Archive", blurb: "Legacy RQ1 to RQ4 disposition; recoverable at 0062481." },
 ];
 
 export default function HomePage() {
