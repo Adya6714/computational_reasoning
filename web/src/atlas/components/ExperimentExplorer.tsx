@@ -18,7 +18,7 @@ export function ExperimentExplorer({ experiment }: { experiment: ExperimentRecor
   return (
     <div className="atlas-experiment">
       <div className="atlas-banner-demo">
-        DEMONSTRATION MODE — no measured activations or intervention logs are attached.
+        DEMONSTRATION MODE: no measured activations or intervention logs are attached.
       </div>
 
       <div className="atlas-exp-grid">
@@ -71,7 +71,7 @@ export function ExperimentExplorer({ experiment }: { experiment: ExperimentRecor
           </div>
           {cond && (
             <p className="atlas-muted">
-              Outcome: <strong>{cond.outcome}</strong> — {cond.note}
+              Outcome: <strong>{cond.outcome}</strong>: {cond.note}
             </p>
           )}
         </div>

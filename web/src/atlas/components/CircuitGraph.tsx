@@ -168,7 +168,7 @@ export function CircuitGraph({ circuit }: { circuit: CircuitRecord }) {
       </div>
       <p className="atlas-muted atlas-tiny">
         Double-click a layered node to jump into the 3D architecture. Edge styles encode
-        evidence class — demonstration edges are not causal claims.
+        evidence class: demonstration edges are not causal claims.
       </p>
     </div>
   );

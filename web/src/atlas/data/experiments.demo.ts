@@ -51,13 +51,13 @@ export const DEMO_EXPERIMENTS: ExperimentRecord[] = [
         id: "correct",
         label: "Correct computation",
         outcome: "45",
-        note: "Demonstration narrative only — no cached activations.",
+        note: "Demonstration narrative only: no cached activations.",
       },
       {
         id: "wrong_w",
         label: "Incorrect written value (W←44)",
         outcome: "44 or 45 (depends on story)",
-        note: "Illustrates Direction 1 W intervention conceptually.",
+        note: "Illustrates a written-value intervention conceptually (demo only).",
       },
       {
         id: "patch_s",

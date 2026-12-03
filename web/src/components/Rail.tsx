@@ -5,10 +5,15 @@ import { usePathname } from "next/navigation";
 
 const links = [
   { href: "/", label: "Overview" },
-  { href: "/pipeline", label: "Research pipeline" },
-  { href: "/programme", label: "RC programme" },
-  { href: "/direction-1", label: "Direction 1" },
-  { href: "/atlas", label: "Model Atlas" },
+  { href: "/programme", label: "Programme" },
+  { href: "/benchmark", label: "Benchmark" },
+  { href: "/experiments", label: "Experiments" },
+  { href: "/plan", label: "Plan" },
+  { href: "/models", label: "Models" },
+  { href: "/training", label: "Training" },
+  { href: "/timeline", label: "Timeline" },
+  { href: "/prior-work", label: "Prior work" },
+  { href: "/atlas", label: "Atlas" },
 ];
 
 export function Rail() {

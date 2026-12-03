@@ -1,4 +1,4 @@
-/** Model Atlas shared types — visualization + research data are separate. */
+/** Model Atlas shared types: visualization + research data are separate. */
 
 export type ProvenanceClass =
   | "model_metadata"

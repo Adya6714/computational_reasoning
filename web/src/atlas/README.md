@@ -10,7 +10,7 @@ Live (Pages): `https://adya6714.github.io/computational_reasoning/atlas/`
 | Data | Status |
 |---|---|
 | Qwen3-8B layer / head / MLP / vocab dimensions | **Verified** from [Hugging Face `config.json`](https://huggingface.co/Qwen/Qwen3-8B/raw/main/config.json) (checked 2026-11-20) |
-| Qwen3-4B, Qwen3-14B, Gemma-2-2B, OLMo | **Candidates only** — no verified Atlas config yet |
+| Qwen3-4B, Qwen3-14B, Gemma-2-2B, OLMo | **Candidates only**: no verified Atlas config yet |
 | Neuron records, SAE labels, top tokens | **Demonstration** (`neurons.demo.ts`) |
 | Circuit graphs and edge weights | **Demonstration / exploratory** (`circuits.demo.ts`) |
 | `17 + 28` experiment timeline | **Demonstration** (`experiments.demo.ts`) |
@@ -44,9 +44,9 @@ Frontend is decoupled from any single interpretability library. Future adapters 
 
 ## Views
 
-1. **Architecture** — 3D stack (embeddings → 36 blocks → LM head). Click to select, double-click to enter a block (attention heads + MLP sketch).
-2. **Circuits** — directed graph with evidence-class edge styling.
-3. **Experiments** — token / trace / condition / layer timeline for a toy arithmetic task.
+1. **Architecture**: 3D stack (embeddings → 36 blocks → LM head). Click to select, double-click to enter a block (attention heads + MLP sketch).
+2. **Circuits**: directed graph with evidence-class edge styling.
+3. **Experiments**: token / trace / condition / layer timeline for a toy arithmetic task.
 
 ## Adding another model
 
@@ -65,7 +65,7 @@ Recommended offline flow (not shipped in-browser):
    - `circuits/{circuit_id}.json`
    - `experiments/{exp_id}.json`
 3. Each file includes `provenance.class` ∈ `{model_metadata, measured, derived, demonstration}` and `evidence` on edges.
-4. Place under `public/atlas-data/` (or fetch from object storage) and wire a thin loader — do not bake tensors into the JS bundle.
+4. Place under `public/atlas-data/` (or fetch from object storage) and wire a thin loader: do not bake tensors into the JS bundle.
 
 Compatible tool roles (integration targets, not bundled):
 
@@ -79,7 +79,7 @@ Verify model×tool compatibility before claiming support in the UI.
 ## Performance notes
 
 - Whole-model view aggregates blocks; heads render only inside an entered block (capped display for clarity).
-- Neuron list is a sparse demo subset — never attempt to instance millions of units in WebGL.
+- Neuron list is a sparse demo subset: never attempt to instance millions of units in WebGL.
 - Circuit edges filter by evidence class.
 
 ## Local development

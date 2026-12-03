@@ -33,7 +33,7 @@ export function BottomPanel() {
             <span className="atlas-muted">Unavailable for candidate models</span>
           )}
           <span className="atlas-muted atlas-tiny">
-            Focus L{enteredBlock ?? "—"} / {model.numLayers || "—"}
+            Focus L{enteredBlock ?? "-"} / {model.numLayers || "-"}
           </span>
         </div>
 

@@ -28,7 +28,7 @@
   --foreground: var(--ink);
 }
 
-/* Stay bright — no dark theme override */
+/* Stay bright: no dark theme override */
 @media (prefers-color-scheme: dark) {
   :root {
     --ink: #142033;
@@ -611,7 +611,7 @@ section.panel > .inner {
   backdrop-filter: blur(2px);
 }
 
-/* Soft ambient blob — Claude-adjacent, very quiet */
+/* Soft ambient blob: Claude-adjacent, very quiet */
 .ambient {
   position: absolute;
   border-radius: 50%;
@@ -903,4 +903,336 @@ section.panel > .inner {
 
 .mobile-nav a {
   border-radius: 999px;
+}
+
+/* --- Site refresh 2026-12 --- */
+
+.site-footer {
+  margin-left: var(--rail);
+  padding: 2rem 1.5rem 3rem;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.85rem;
+  max-width: calc(var(--measure) + 4rem);
+}
+
+@media (max-width: 900px) {
+  .site-footer {
+    margin-left: 0;
+    padding-bottom: 5rem;
+  }
+}
+
+.site-footer a {
+  color: var(--accent);
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.badge-proposed {
+  background: rgba(91, 111, 136, 0.12);
+  color: var(--slate);
+  border: 1px solid rgba(91, 111, 136, 0.25);
+}
+
+.badge-fixed {
+  background: var(--ink);
+  color: #fff;
+}
+
+.badge-infra {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.badge-run {
+  background: var(--mint-soft);
+  color: #0f7a52;
+}
+
+.badge-observed {
+  background: var(--coral-soft);
+  color: var(--coral);
+}
+
+.badge-option {
+  background: var(--amber-soft);
+  color: #8a5a00;
+}
+
+.data-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 1rem 0 1.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.data-table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.data-table caption {
+  text-align: left;
+  padding: 0.75rem 1rem 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.data-table th,
+.data-table td {
+  padding: 0.7rem 0.9rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rule);
+}
+
+.data-table th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--slate);
+  background: var(--tint);
+}
+
+.data-table tr:last-child td {
+  border-bottom: none;
+}
+
+.experiment-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.experiment-card.stop-go {
+  border-color: color-mix(in srgb, var(--coral) 45%, var(--rule));
+  box-shadow: 0 0 0 1px var(--coral-soft);
+}
+
+.experiment-card-toggle {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.1rem;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.experiment-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex: 1;
+}
+
+.experiment-chevron {
+  font-size: 1.25rem;
+  color: var(--muted);
+  line-height: 1;
+  margin-top: 0.2rem;
+}
+
+.experiment-card-body {
+  padding: 0 1.1rem 1.1rem;
+  display: grid;
+  gap: 0.85rem;
+  border-top: 1px solid var(--rule);
+  padding-top: 1rem;
+}
+
+.experiment-field .tag {
+  margin-bottom: 0.35rem;
+}
+
+.experiment-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.92rem;
+}
+
+.stop-go-label {
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--coral);
+}
+
+.campaign-diagram {
+  display: grid;
+  gap: 1rem;
+  margin: 1.25rem 0;
+}
+
+.campaign-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.65rem;
+}
+
+.campaign-row.secondary {
+  padding-left: 0.5rem;
+}
+
+.campaign-node {
+  flex: 1 1 10rem;
+  min-width: 9rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.7);
+  display: grid;
+  gap: 0.25rem;
+}
+
+.campaign-node.gate {
+  border-color: color-mix(in srgb, var(--coral) 40%, var(--rule));
+  background: var(--coral-soft);
+}
+
+.campaign-node.conditional {
+  border-style: dashed;
+}
+
+.campaign-node strong {
+  font-size: 0.95rem;
+}
+
+.campaign-arrow {
+  align-self: center;
+  color: var(--muted);
+  font-size: 1.25rem;
+}
+
+.muted-sm {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.decision-pair {
+  margin-top: 1rem;
+}
+
+.illustrative-label {
+  display: inline-block;
+  margin-bottom: 0.75rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 8px;
+  background: var(--amber-soft);
+  color: #8a5a00;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.decision-setup {
+  margin: 0 0 1rem;
+  padding-left: 1.15rem;
+  max-width: 68ch;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.decision-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 720px) {
+  .decision-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.decision-side h3 {
+  margin-top: 0.35rem;
+}
+
+.decision-next {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+.decision-takeaway {
+  margin-top: 1rem;
+  max-width: 68ch;
+  font-size: 0.95rem;
+}
+
+.waterfall {
+  margin: 1rem 0;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.waterfall-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.waterfall-stage {
+  display: inline-block;
+  padding: 0.25rem 0.55rem;
+  border-left: 3px solid var(--accent);
+  background: var(--tint);
+  border-radius: 0 8px 8px 0;
+  font-size: 0.88rem;
+}
+
+.waterfall-leaves {
+  margin: 0.75rem 0 0.5rem 1.5rem;
+  padding: 0;
+  list-style: disc;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.rq-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.rq-card h3 {
+  margin-top: 0.35rem;
+}
+
+.link-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  margin-top: 1.25rem;
+}
+
+.moved-page {
+  min-height: 60vh;
+  display: flex;
+  align-items: center;
 }
