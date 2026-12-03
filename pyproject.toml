@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rc"
+version = "0.0.0"
+description = "Computational Reasoning research package (skeleton)"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+data = ["huggingface_hub", "pyarrow", "pandas", "pyyaml"]
+ml = ["torch", "transformers"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["rc*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

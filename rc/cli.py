@@ -1,0 +1,48 @@
+"""CLI entry point for the rc package.
+
+Subcommands are stubs until their checklist items are implemented.
+"""
+
+from __future__ import annotations
+
+import argparse
+
+# subcommand -> checklist item shown in the stub message
+SUBCOMMANDS: dict[str, str] = {
+    "fetch": "1.1",
+    "inventory": "1.2",
+    "screen": "1.3",
+    "show": "1.4",
+    "select": "1.7",
+    "split": "1.13",
+    "reproduce": "1.5",
+    "label-packet": "1.10",
+    "run": "2.4",
+    "report": "3.3",
+}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="rc.cli",
+        description="Computational Reasoning CLI (skeleton stubs).",
+    )
+    sub = parser.add_subparsers(dest="command")
+    for name in SUBCOMMANDS:
+        sub.add_parser(name, help=f"checklist item {SUBCOMMANDS[name]}")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    item = SUBCOMMANDS[args.command]
+    print(f"not implemented yet (checklist item {item})")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

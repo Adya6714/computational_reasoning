@@ -1,0 +1,41 @@
+# Keyword screen families (checklist 1.3). Shortlist only; never a label.
+families:
+  queue_snapshot:
+    - queue
+    - enqueue
+    - job
+    - worker
+    - task
+    - snapshot
+    - payload
+    - background
+  cache:
+    - cache
+    - cached
+    - invalidate
+    - stale
+    - ttl
+    - memo
+  precedence:
+    - config
+    - override
+    - default
+    - precedence
+    - env
+    - setting
+    - fallback
+  entity_binding:
+    - tenant
+    - per-user
+    - per-project
+    - other user
+    - scoped
+    - id mismatch
+
+score_weights:
+  problem_statement: 2
+  patch: 1
+
+small_patch:
+  max_files: 3
+  max_lines: 80

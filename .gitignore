@@ -19,3 +19,7 @@ web/.env*
 web/.vercel/
 
 *.zip
+.pytest_cache/
+*.egg-info/
+runs/*
+!runs/INDEX.csv

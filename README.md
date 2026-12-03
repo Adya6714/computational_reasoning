@@ -38,6 +38,36 @@ data/                     # manifests only; large artefacts live off-repo
 web/                      # Next.js site
 ```
 
+## Package layout
+
+Checklist item 0.3 skeleton (stubs only; no research logic):
+
+```
+rc/          config.py schema.py cli.py
+rc/data/     swebp.py screen.py select.py splits.py cards.py
+rc/render/   prompts.py variants.py
+rc/infer/    backends.py
+rc/score/    parse.py actions.py logprob.py
+rc/store/    runs.py shards.py
+rc/model/    hooks.py replay.py
+rc/interp/   patching.py readouts.py known_routes.py
+rc/env/      excerpt_env.py docker_env.py oracle.py
+rc/grading/  labels.py rubric.py
+rc/analysis/ metrics.py stats.py figures.py waterfall.py
+configs/     models/  runs/  screen.yaml
+manifests/
+runs/        INDEX.csv
+tests/
+```
+
+Verify the skeleton:
+
+```bash
+pip install -e ".[dev]"
+pytest -q
+python -m rc.cli --help
+```
+
 ## Governance
 
 - The PI approves: changes to the RQs or programme direction; frozen hypotheses, benchmark subsets, sample sizes and preregistrations; any paid compute; merges to `main`.
