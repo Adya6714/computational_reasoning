@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Instrument_Serif, Inter } from "next/font/google";
 import { Rail } from "@/components/Rail";
+import { SiteFooter } from "@/components/SiteFooter";
 import "./globals.css";
 
 const instrument = Instrument_Serif({
@@ -17,9 +18,12 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Reasoning Computation | Adya Srivastava",
+  title: {
+    default: "Computational Reasoning | Adya Srivastava",
+    template: "%s | Computational Reasoning",
+  },
   description:
-    "Research programme on how language models represent, transform and recover from intermediate computational states — with a paper development protocol and Direction 1 on error propagation.",
+    "Research programme on how language models represent competing computational states, which state drives a dependent action, why natural errors persist, and whether the mechanism can be improved.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -28,6 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full antialiased">
         <Rail />
         <div className="site-main">{children}</div>
+        <SiteFooter />
       </body>
     </html>
   );
