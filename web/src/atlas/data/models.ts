@@ -25,7 +25,7 @@ export const MODELS: ModelArchitecture[] = [
     ropeTheta: 1_000_000,
     tieWordEmbeddings: false,
     interpretabilityArtifacts: [
-      "None ingested yet — Atlas loads architecture metadata only for this checkpoint.",
+      "None ingested yet: Atlas loads architecture metadata only for this checkpoint.",
     ],
     supportedViews: [
       "architecture_3d",
@@ -66,7 +66,7 @@ export const MODELS: ModelArchitecture[] = [
     provenance: {
       class: "model_metadata",
       source: "programme candidate list",
-      note: "Listed as a Direction 1 candidate. Config not yet verified in Atlas.",
+      note: "Listed as a candidate model. Config not yet verified in Atlas.",
       checkedAt: "2026-11-20",
     },
     status: "candidate",
@@ -149,7 +149,7 @@ export const MODELS: ModelArchitecture[] = [
     supportedViews: [],
     provenance: {
       class: "model_metadata",
-      source: "RC programme — training-dynamics candidate",
+      source: "RC programme: training-dynamics candidate",
       note: "Candidate for training-dynamics work. Not loaded.",
       checkedAt: "2026-11-20",
     },

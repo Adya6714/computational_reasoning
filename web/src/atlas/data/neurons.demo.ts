@@ -8,7 +8,7 @@ const demoProv = {
   checkedAt: "2026-11-20",
 };
 
-/** Sparse demo subset — never claim these are real Qwen3-8B neurons. */
+/** Sparse demo subset: never claim these are real Qwen3-8B neurons. */
 export const DEMO_NEURONS: NeuronRecord[] = [
   {
     id: "L12.mlp.n2048",

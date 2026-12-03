@@ -29,11 +29,12 @@ export function LeftSidebar() {
   return (
     <aside className="atlas-side atlas-side-left">
       <div className="atlas-brand">
-        <div className="atlas-kicker">Model Atlas</div>
+        <div className="atlas-kicker">Model Atlas · demonstration</div>
         <h1>Internal anatomy</h1>
         <p className="atlas-muted atlas-tiny">
-          Explorable map of architecture, demo neurons, candidate circuits, and toy
-          experiments.
+          Demonstration instrument. Architecture metadata may be verified for a listed
+          checkpoint; neurons, circuits and experiments are demo data unless marked
+          verified.
         </p>
       </div>
 

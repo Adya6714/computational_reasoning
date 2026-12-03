@@ -41,7 +41,7 @@ export function AtlasShell() {
           ← RC site
         </Link>
         <div className="atlas-top-title">
-          The Model Atlas · Explore the internal anatomy of a language model
+          Model Atlas · demonstration instrument (demo data unless marked verified)
         </div>
         <div className="atlas-top-meta">
           {model.name} · {view}

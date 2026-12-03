@@ -51,7 +51,7 @@ export function RightPanel() {
         <div className="atlas-meta">
           <Row
             k="Layer"
-            v={String(selected?.layer ?? enteredBlock ?? "—")}
+            v={String(selected?.layer ?? enteredBlock ?? "-")}
           />
           <Row k="Attention" v={`${model.numAttentionHeads} heads · GQA ${model.numKeyValueHeads} KV`} />
           <Row k="MLP" v={`${model.hiddenSize} → ${model.intermediateSize} → ${model.hiddenSize}`} />
@@ -78,12 +78,12 @@ export function RightPanel() {
 
       {neuron && (
         <div className="atlas-meta">
-          <div className="atlas-banner-demo">DEMO NEURON — not a measured unit</div>
+          <div className="atlas-banner-demo">DEMO NEURON: not a measured unit</div>
           <Row k="ID" v={neuron.id} />
           <Row k="Layer" v={String(neuron.layer)} />
           <Row k="Component" v={neuron.component} />
           <Row k="Demo activation" v={neuron.activationDemo.toFixed(2)} />
-          <Row k="SAE feature" v={neuron.saeFeatureId ?? "—"} />
+          <Row k="SAE feature" v={neuron.saeFeatureId ?? "-"} />
           <Row k="Explanation status" v={neuron.explanationStatus} />
           {neuron.explanation && (
             <p className="atlas-muted">{neuron.explanation}</p>
