@@ -1,5 +1,7 @@
 # Computational Reasoning (RC)
 
+![CI](https://github.com/Adya6714/computational_reasoning/actions/workflows/ci.yml/badge.svg)
+
 How language models represent competing computational states, which state drives a dependent action, why natural errors persist, and whether the mechanism can be improved.
 
 - **PI:** Adya Srivastava (AI Resident, Lossfunk)
