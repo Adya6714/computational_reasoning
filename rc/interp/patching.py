@@ -18,7 +18,7 @@ from rc.model.hooks import capture_residual, patch_residual, position_patch
 from rc.score.logprob import sequence_logprobs_cached
 
 
-def positions_by_name(tok, prompt: str, obs_entity: str) -> dict:
+def positions_by_name(tok, prompt: str, obs_entity: str, value: str | None = None) -> dict:
     """Token indices (into add_special_tokens=False ids) of semantic sites, via char offsets.
     entity: tokens covering the observed-entity string in the observation sentence ('... on <E> returned')
     obs_end: the last token of the observation sentence (the token containing the '.\\n' after the value)
@@ -30,7 +30,12 @@ def positions_by_name(tok, prompt: str, obs_entity: str) -> dict:
     ent = [i for i, (a, b) in enumerate(off) if b > s and a < e]
     obs_end_char = prompt.index("\n", e)
     oe = [i for i, (a, b) in enumerate(off) if a < obs_end_char <= b or b == obs_end_char][-1]
-    return dict(entity=ent, obs_end=[oe], last=[len(off) - 1], n=len(off))
+    out = dict(entity=ent, obs_end=[oe], last=[len(off) - 1], n=len(off))
+    if value is not None:
+        vs = prompt.index("returned '" + value + "'") + len("returned '")
+        ve = vs + len(value)
+        out["value"] = [i for i, (a, b) in enumerate(off) if b > vs and a < ve]
+    return out
 
 
 class Cache:

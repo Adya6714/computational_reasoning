@@ -76,3 +76,17 @@ def from_checkpoint(path: str, base_name: str, threads: int = 4) -> Loaded:
     for p in model.parameters():
         p.requires_grad_(False)
     return Loaded(model, tok, cfg)
+
+
+def random_init(name: str, seed: int = 0, threads: int = 4) -> Loaded:
+    """Same architecture and tokenizer, random weights (control for 'features exist without training')."""
+    import torch
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
+    torch.set_num_threads(threads)
+    cfg = load_cfg(name)
+    tok = AutoTokenizer.from_pretrained(cfg.hf_id, revision=cfg.tokenizer_revision)
+    torch.manual_seed(seed)
+    model = AutoModelForCausalLM.from_config(AutoConfig.from_pretrained(cfg.hf_id, revision=cfg.revision)).eval().to(cfg.device)
+    for p in model.parameters():
+        p.requires_grad_(False)
+    return Loaded(model, tok, cfg)

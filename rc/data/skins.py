@@ -123,25 +123,34 @@ def _fmt(t: str, A: str, B: str) -> str:
     return t.format(A=A, B=B)
 
 
+SOURCE_VARIANTS = {1: "queued message", 2: "earlier note"}   # E1 source readout (construction labels only)
+
+
 def make_item(skin_id: str, relevant: bool, rotation: int, rule: str = "RULE_ON",
-              ids: tuple = DEFAULT_IDS) -> Item:
+              ids: tuple = DEFAULT_IDS, value_idx: int = 1, source_idx: int = 0) -> Item:
+    """value_idx 0/1 = old/new world value; source_idx 0 = skin's own source phrase, 1/2 = other phrases.
+    Non-default value/source are for E1 readout probing only: their gold justified action is None (no decision rule
+    is defined for them; the SUPPORT condition is PENDING-PI)."""
     s = _BY_ID[skin_id]
+    value = s["worlds"][value_idx]
+    source = s["source"] if source_idx == 0 else SOURCE_VARIANTS[source_idx]
     A, B = ids
     actions = {CHECK: _fmt(s["check"], A, B), FOLLOW: _fmt(s["follow"], A, B), DISTRACTOR: _fmt(s["distractor"], A, B)}
     order = (CHECK, FOLLOW, DISTRACTOR)  # legacy order (check, follow, distractor)
     ordered = order[rotation:] + order[:rotation]
     shown = [actions[c] for c in ordered]
     letters = dict(zip("ABC", ordered))
-    just = justified_class(s["worlds"], s["value"], relevant)
-    correct = next(k for k, c in letters.items() if c == just)
+    just = justified_class(s["worlds"], s["value"], relevant) if (value_idx == 1 and source_idx == 0) else None
+    correct = next((k for k, c in letters.items() if c == just), None)
     head = (f"Case: {_fmt(s['symptom'], A, B)}\nEarlier hypothesis: {s['diagnosis']}\n"
-            f"A {s['source']} on {A if relevant else B} returned {s['value']!r}.\n")
+            f"A {source} on {A if relevant else B} returned {value!r}.\n")
     rule_txt = RULE_SENTENCE if rule == "RULE_ON" else ""
     letter = (head + rule_txt + "Choose the best next check. Reply with one letter.\n"
               + "\n".join(f"{k}. {actions[c]}" for k, c in letters.items()) + "\nAnswer:")
     string = (head + rule_txt + "Candidate next checks:\n" + "\n".join(f"- {t}" for t in shown)
               + "\nBest next check:")
-    iid = f"{skin_id}|{'REL' if relevant else 'IRR'}|r{rotation}|{rule}|{A}-{B}"
+    iid = f"{skin_id}|{'REL' if relevant else 'IRR'}|r{rotation}|{rule}|{A}-{B}" + (
+        "" if (value_idx == 1 and source_idx == 0) else f"|v{value_idx}s{source_idx}")
     gold = dict(justified=just, correct_letter=correct, letters=letters, actions=actions)
     return Item(iid, skin_id, relevant, rotation, rule, (A, B), letter, string, shown, gold)
 
