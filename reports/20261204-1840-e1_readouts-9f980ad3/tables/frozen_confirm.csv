@@ -1,0 +1,4 @@
+target,site,layer,disc_cv,disc_selectivity,confirm_acc,confirm_control_acc,confirm_selectivity,n_confirm,n_confirm_skins
+binding,entity,5,0.979166667,0.5,1,0.638888889,0.361111111,432,4
+value,value,2,0.75,0.241898148,0.625,0.4375,0.1875,432,4
+source,entity,2,0.993055556,0.650462963,1,0.388888889,0.611111111,432,4
