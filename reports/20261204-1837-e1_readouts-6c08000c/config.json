@@ -1,0 +1,24 @@
+{
+  "C": 0.05,
+  "conf": [
+    "deploy",
+    "export",
+    "sched",
+    "tenant"
+  ],
+  "disc": [
+    "alert",
+    "cache",
+    "config",
+    "feed",
+    "locale",
+    "mail",
+    "permission",
+    "thumb"
+  ],
+  "label": "toy, Pythia, synthetic",
+  "layers": null,
+  "model": "det_s3_SHUF",
+  "n_ids": 3,
+  "name": "e1_readouts"
+}
