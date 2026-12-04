@@ -7,3 +7,4 @@
 - `20261204-0228-e1_readouts-0b364f15` — toy, Pythia, synthetic — hf_open pythia-70m-base — see `reports/20261204-0228-e1_readouts-0b364f15/report.md`
 - `20261204-0231-e2a_patching-d44d51a2` — toy, Pythia, synthetic — hf_open pythia-70m-base — see `reports/20261204-0231-e2a_patching-d44d51a2/report.md`
 - `20261204-0252-e1_readouts-0b364f15` — toy, Pythia, synthetic — hf_open pythia-70m-base — see `reports/20261204-0252-e1_readouts-0b364f15/report.md`
+- `20261204-0348-e1_readouts-942f215d` — toy, Pythia, synthetic — hf_open pythia-160m-base — see `reports/20261204-0348-e1_readouts-942f215d/report.md`
