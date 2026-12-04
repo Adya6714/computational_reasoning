@@ -19,7 +19,7 @@ from rc.train.corpus import arm_examples, build_corpus, shortcut_audit
 from rc.train.sft import train
 
 CKPT = ROOT / "runs" / "ckpt"
-N_TRAIN_IDS, N_PAIRS = 24, 16
+N_TRAIN_IDS, N_PAIRS = 24, 40
 
 
 def pools(tok):
@@ -59,7 +59,7 @@ def unit_dir(size, seed, arm):
     return CKPT / size / f"s{seed}_{arm}"
 
 
-def run_unit(size, seed, arm, epochs=8, lr=3e-4, threads=4):
+def run_unit(size, seed, arm, epochs=4, lr=1e-4, threads=4):
     d = unit_dir(size, seed, arm)
     if (d / "result.json").exists():
         return json.loads((d / "result.json").read_text())
