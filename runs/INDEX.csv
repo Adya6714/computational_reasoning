@@ -24,3 +24,5 @@ run_id,created_at,config_hash,backend,model,revision,split,n_events,status,paren
 20261204-1837-e1_readouts-6c08000c,2026-12-04T18:40:13Z,6c08000c,hf_open,det_s3_SHUF,,discovery+confirm,72,complete,
 20261204-1840-e1_readouts-9f980ad3,2026-12-04T18:43:04Z,9f980ad3,hf_open,det_s4_BIND,,discovery+confirm,72,complete,
 20261204-1843-e1_readouts-c852900d,2026-12-04T18:45:55Z,c852900d,hf_open,det_s4_SHUF,,discovery+confirm,72,complete,
+20261204-1845-e1_readouts-dee83127,2026-12-04T18:48:45Z,dee83127,hf_open,det_s5_BIND,,discovery+confirm,72,complete,
+20261204-1848-e1_readouts-5084457e,2026-12-04T18:51:34Z,5084457e,hf_open,det_s5_SHUF,,discovery+confirm,72,complete,
