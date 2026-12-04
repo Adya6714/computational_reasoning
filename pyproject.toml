@@ -20,3 +20,5 @@ include = ["rc*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# torch-dependent tests live in tests/heavy and run as: pytest tests/heavy -p no:cacheprovider -o addopts=""
+addopts = "--ignore=tests/heavy"
