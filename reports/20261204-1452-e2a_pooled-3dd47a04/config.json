@@ -1,0 +1,37 @@
+{
+  "confirm": [
+    "deploy",
+    "export",
+    "sched",
+    "tenant"
+  ],
+  "gate": "free-action acc>=0.90 and unscorable<=0.05 on clean dev cases (EXPLORATORY, not frozen: see PROPOSALS)",
+  "label": "toy, Pythia 70m E4 checkpoints, synthetic, EXPLORATORY",
+  "layers": [
+    -1,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "n_ids": 4,
+  "n_random": 100,
+  "name": "e2a_pooled",
+  "setA": [
+    "mail",
+    "config",
+    "permission",
+    "locale"
+  ],
+  "setB": [
+    "cache",
+    "alert",
+    "thumb",
+    "feed"
+  ],
+  "units": [
+    "legacy_s1_BIND"
+  ]
+}
