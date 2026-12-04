@@ -13,3 +13,4 @@ run_id,created_at,config_hash,backend,model,revision,split,n_events,status,paren
 20261204-0700-smoke_fixtures-f787ce5a,2026-12-04T07:01:02Z,f787ce5a,hf_open,pythia-70m-deduped,e93a9faa9c77e5d09219f6c868bfc7a1bd65593c,fixtures,36,complete,
 20261204-0701-v0_known_routes-2b4d47f2,2026-12-04T08:03:37Z,2b4d47f2,tiny_trained,tiny-neox-4L-128d,,,3,complete,
 20261204-0935-planted_wrong_value-41227c72,2026-12-04T09:48:23Z,41227c72,pythia,multiple,,,1200,complete,
+20261204-1245-e2a_pooled-a6ea18b9,2026-12-04T12:49:47Z,a6ea18b9,pythia70m_e4,pythia-70m-deduped E4 checkpoints,,,2,complete,
