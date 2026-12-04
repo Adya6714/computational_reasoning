@@ -21,9 +21,10 @@ TARGETS = ("binding", "value", "source")
 
 
 def build_e1_items(skins, pool, n_ids, seed):
-    ids = sample_pairs(pool, n_ids, seed)
     out = []
-    for sid in skins:
+    for si, sid in enumerate(skins):
+        # different entity pairs per skin: a shared pair set would let probes memorise ID roles across skins (CV leak)
+        ids = sample_pairs(pool, n_ids, seed * 1000 + sum(map(ord, sid)))
         for pr in ids:
             for rot in range(3):
                 for rel in (True, False):

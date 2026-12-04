@@ -53,6 +53,8 @@ def task_e2a(L, label, layers, n_ids_sweep=2, n_ids_eval=2, n_rand_sweep=5, n_ra
     rowsA = E2A.run_sweep(L, trA, layers, n_rand_sweep, sites, tag="A")
     aggA = E2A.aggregate(rowsA)
     site, layer = E2A.freeze_site(aggA)
+    best_sel = max(a["sel_vs_best"] for a in aggA)
+    NOISE_FLOOR = 0.05      # log-odds; below this the sweep shows no candidate site (argmax of noise)
     run.table("sweep_setA", aggA); run.table("pairs_setA", rowsA)
     run.event(dict(frozen_site=site, frozen_layer=layer, from_set="A"))
     out = {}
@@ -71,7 +73,9 @@ def task_e2a(L, label, layers, n_ids_sweep=2, n_ids_eval=2, n_rand_sweep=5, n_ra
     run.text("frozen_eval.json", json.dumps(out, indent=1, default=float))
     comp = competence_line(L)
     lines = [f"Toy E2A, model `{label}`: recipient IRR <- donor REL residual; m = lp(follow)-lp(check) over complete action strings. "
-             f"Site frozen on set A: **{site} @ layer {layer}** (max selectivity vs best control).\n",
+             f"Site frozen on set A: **{site} @ layer {layer}** (max selectivity vs best control = {best_sel:.3f}).\n",
+             ("**No candidate site emerged: best sweep selectivity is below the 0.05 noise floor, so the frozen site is an arbitrary argmax of noise; "
+              "set B / confirm rows below are mechanics only.**\n") if best_sel < NOISE_FLOOR else "",
              f"Behavioural competence (held-out discovery): acc {comp['acc']:.2f}, stable-competent groups {comp['competent_frac']:.2f}; "
              f"baseline m(IRR) mean in set A {np.mean([a['base_irr'] for a in aggA]):.2f}. If competence is at chance, only mechanics are interpretable.\n",
              "| set | n pairs | targeted | reverse | self | unrelated | random mean (20 draws) | selectivity vs best control (mean, per-skin) | reverse flips | other-site targeted | other-layer targeted |",
