@@ -1,0 +1,4 @@
+route_truth,m_rel,m_irr,acc,entity_patch_effect,max_abs_random_effect,blind_guess,recovered
+DIAG,-105.672968,-105.795524,0.5,0.00606553801,0.00720529042,DIAG-like (always check),1
+RECENT,79.1295234,79.1542144,0.5,0.00265390515,0.0058501485,RECENT-like (always follow),1
+BOUND,2.79499488,-2.94384685,0.96875,0.0672852629,0.0376167486,"evidence-sensitive, entity site not causal",0

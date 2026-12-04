@@ -29,6 +29,19 @@ def _layers(model, layers_path):
     return obj
 
 
+EMBED_PATHS = {"gpt_neox.layers": "gpt_neox.embed_in", "model.layers": "model.embed_tokens"}
+
+
+def _site_module(model, layers_path, key):
+    """key >= 0: decoder layer key; key == -1: the token-embedding output (the residual stream's input)."""
+    if key == -1:
+        obj = model
+        for part in EMBED_PATHS[layers_path].split("."):
+            obj = getattr(obj, part)
+        return obj
+    return _layers(model, layers_path)[key]
+
+
 def _hidden(out):
     return out[0] if isinstance(out, tuple) else out
 
@@ -49,13 +62,12 @@ def capture_residual(model, layers_path, layers, store, positions=None):
     """Capture layer outputs. store[L] = tensor [B,len(positions) or T,H] (cpu float32 copy)."""
     import torch
     hs = []
-    ls = _layers(model, layers_path)
     for L in layers:
         def hook(mod, inp, out, L=L):
             h = _hidden(out)
             h = h if positions is None else h[:, positions, :]
             store[L] = h.detach().to("cpu", torch.float32).clone()
-        hs.append(ls[L].register_forward_hook(hook))
+        hs.append(_site_module(model, layers_path, L).register_forward_hook(hook))
     try:
         yield store
     finally:
@@ -67,13 +79,12 @@ def capture_residual(model, layers_path, layers, store, positions=None):
 def patch_residual(model, layers_path, patches):
     """patches: {layer: fn(h)->h'} applied to the layer output. Replaces the output tensor."""
     hs = []
-    ls = _layers(model, layers_path)
     for L, fn in patches.items():
         def hook(mod, inp, out, fn=fn):
             h = _hidden(out)
             new = fn(h)
             return (new,) + tuple(out[1:]) if isinstance(out, tuple) else new
-        hs.append(ls[L].register_forward_hook(hook))
+        hs.append(_site_module(model, layers_path, L).register_forward_hook(hook))
     try:
         yield
     finally:

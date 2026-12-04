@@ -119,3 +119,20 @@ def test_cached_scorer_equals_uncached(fam):
     a = sequence_logprobs(m, prompt, conts, patch_residual(m, path, {1: position_patch(pos, v)}))
     b = sequence_logprobs_cached(m, prompt, conts, patch_residual(m, path, {1: position_patch(pos, v)}))
     assert max(abs(x - y) for x, y in zip(a, b)) < 1e-4
+
+
+@pytest.mark.parametrize("fam", FAMS)
+def test_embedding_site_capture_and_identity_patch(fam):
+    m, path = tiny(fam)
+    store = {}
+    with torch.no_grad(), capture_residual(m, path, [-1], store):
+        out = m(IDS, output_hidden_states=True)
+    assert torch.allclose(store[-1], out.hidden_states[0].float(), atol=1e-6)
+    pos = [2, 3]
+    s = {}
+    with torch.no_grad(), capture_residual(m, path, [-1], s, positions=pos):
+        base = m(IDS[:1]).logits
+    with torch.no_grad(), patch_residual(m, path, {-1: position_patch(pos, s[-1][0])}):
+        patched = m(IDS[:1]).logits
+    assert (base - patched).abs().max() < 1e-5
+    assert_no_hooks(m)

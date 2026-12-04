@@ -45,7 +45,7 @@ def run_v0(tok, base_cfg, epochs=6, n_pairs=40, seed=11, threads=2, log=print):
     torch.set_num_threads(threads)
     pool = id_pool(tok, n=40)
     disc = sorted(s for s, v in split_skins().items() if v == "discovery")
-    run = Run("v0_known_routes", dict(epochs=epochs, n_pairs=n_pairs, seed=seed, routes=list(ROUTES), model="tiny-neox-4L-128d"),
+    run = Run("v0_known_routes", dict(attempt=2, sites="embedding+layers0-2", epochs=epochs, n_pairs=n_pairs, seed=seed, routes=list(ROUTES), model="tiny-neox-4L-128d"),
               threads=threads, label="toy, tiny trained models, synthetic (instrument validation)")
     held = build_items(disc, "RULE_OFF", sample_pairs(pool[24:], 2, seed=5))
     rows_out, report = [], []
@@ -59,7 +59,7 @@ def run_v0(tok, base_cfg, epochs=6, n_pairs=40, seed=11, threads=2, log=print):
         m_rel = float(np.mean([r["lp_follow"] - r["lp_check"] for r in rel]))
         m_irr = float(np.mean([r["lp_follow"] - r["lp_check"] for r in irr]))
         tr = e2a.build_triples(disc[:4], pool[24:], 1, 3)
-        sw = e2a.run_sweep(L, tr, [0, 1, 2], n_random=5, sites=("entity",), tag=f"v0|{route}")
+        sw = e2a.run_sweep(L, tr, [-1, 0, 1, 2], n_random=5, sites=("entity",), tag=f"v0|{route}")
         agg = e2a.aggregate(sw)
         ent = max(a["targeted"] for a in agg); rnd = max(abs(a["random_mean"]) for a in agg)
         # BLIND: classifier sees only (m_rel, m_irr, entity patch effect)

@@ -1,3 +1,4 @@
 # Deviations log (append-only)
 - 2026-12-04: E4 (70m) training was launched before swarm/PREREG_E4_toy.md was written. Only the untrained base had been evaluated at that point. No trained-model result had been read when the prereg was written.
 - 2026-12-04: docs/Implementation_Checklist.md does not exist in the repo; checklist item numbers are taken from docs/04 and docs/05 and the run prompt.
+- 2026-12-04: V0 attempt 1 (run 20261204-0116-v0_known_routes-8a4289a8, kept) FAILED to recover the BOUND route blind: entity-site patch effect 0.067 (< 0.5 threshold) although the tiny model reached acc 0.97 (m_REL +2.79, m_IRR -2.94); DIAG and RECENT were recovered. Hypothesis: the model reads entity identity at layer-0 attention directly from embeddings, which post-layer residual patches (layers 0-2) cannot reach. Fix = new embedding-output site (layer index -1) added to hooks (tested on both families). V0 attempt 2 run with sites [-1,0,1,2]; thresholds unchanged.

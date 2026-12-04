@@ -47,7 +47,7 @@ class Cache:
     def residuals(self, prompt_ids, positions: list[int]):
         import torch
         store = {}
-        with torch.no_grad(), capture_residual(self.model, self.path, list(range(self.n)), store, positions=positions):
+        with torch.no_grad(), capture_residual(self.model, self.path, [-1] + list(range(self.n)), store, positions=positions):
             self.model(input_ids=torch.tensor([prompt_ids], device=self.device))
         return {L: v[0] for L, v in store.items()}  # [len(pos), H]
 
