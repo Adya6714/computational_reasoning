@@ -28,3 +28,4 @@
 - `20261204-1845-e1_readouts-dee83127` — toy, Pythia, synthetic — hf_open det_s5_BIND — see `reports/20261204-1845-e1_readouts-dee83127/report.md`
 - `20261204-1848-e1_readouts-5084457e` — toy, Pythia, synthetic — hf_open det_s5_SHUF — see `reports/20261204-1848-e1_readouts-5084457e/report.md`
 - `20261204-1851-e1_readouts-c83b59e7` — toy, Pythia, synthetic — hf_open legacy_s1_BIND — see `reports/20261204-1851-e1_readouts-c83b59e7/report.md`
+- `20261204-1902-e5b_pythia70m_r2-26e9af84` — toy, Pythia-70m R2-SFT, synthetic, EXPLORATORY — pythia70m_r2sft pythia-70m-deduped — see `reports/20261204-1902-e5b_pythia70m_r2-26e9af84/report.md`

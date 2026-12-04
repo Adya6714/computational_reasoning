@@ -1,0 +1,18 @@
+{
+  "epochs": 3,
+  "label": "toy, Pythia-70m R2-SFT, synthetic, EXPLORATORY",
+  "layers": [
+    -1,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "lr": 0.0001,
+  "model": "pythia-70m-deduped+R2-SFT",
+  "n_train": 2000,
+  "name": "e5b_pythia70m_r2",
+  "seed": 5
+}
