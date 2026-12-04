@@ -10,3 +10,5 @@
 - `20261204-0348-e1_readouts-942f215d` — toy, Pythia, synthetic — hf_open pythia-160m-base — see `reports/20261204-0348-e1_readouts-942f215d/report.md`
 - `20261204-0431-e2a_patching-f2c61d45` — toy, Pythia, synthetic — hf_open pythia-160m-base — see `reports/20261204-0431-e2a_patching-f2c61d45/report.md`
 - `20261204-0532-e5b_tiny_harness_validation-dd65ac8f` — toy, tiny trained model, synthetic (harness validation) — tiny_trained tiny-neox-4L-128d — see `reports/20261204-0532-e5b_tiny_harness_validation-dd65ac8f/report.md`
+- `20261204-0700-smoke_fixtures-6e6cc736` — toy, Pythia, synthetic (pipeline check) — hf_open pythia-70m-deduped — see `reports/20261204-0700-smoke_fixtures-6e6cc736/report.md`
+- `20261204-0700-smoke_fixtures-f787ce5a` — toy, Pythia, synthetic (pipeline check) — hf_open pythia-70m-deduped — see `reports/20261204-0700-smoke_fixtures-f787ce5a/report.md`
