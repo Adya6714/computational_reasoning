@@ -1,0 +1,12 @@
+# SWARM-GENERATED | role=interp | item=3.1 | date=2026-12-04
+name: pythia-160m-deduped
+hf_id: EleutherAI/pythia-160m-deduped
+revision: 582159a2dfe3e712a8d47ae83dec95ae3bde8e7e          # pinned (HEAD resolved 2026-12-04)
+tokenizer_revision: 582159a2dfe3e712a8d47ae83dec95ae3bde8e7e
+family: gpt_neox
+layers_path: gpt_neox.layers
+n_layers: 12
+hidden_size: 768
+chat_template: none
+dtype: float32
+device: cpu
