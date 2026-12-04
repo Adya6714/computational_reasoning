@@ -7,3 +7,4 @@ run_id,created_at,config_hash,backend,model,revision,split,n_events,status,paren
 20261204-0231-e2a_patching-d44d51a2,2026-12-04T02:51:03Z,d44d51a2,hf_open,pythia-70m-base,,discovery+confirm,504,complete,
 20261204-0252-e1_readouts-0b364f15,2026-12-04T02:56:46Z,0b364f15,hf_open,pythia-70m-base,,discovery+confirm,72,complete,
 20261204-0348-e1_readouts-942f215d,2026-12-04T04:31:19Z,942f215d,hf_open,pythia-160m-base,,discovery+confirm,84,complete,
+20261204-0431-e2a_patching-f2c61d45,2026-12-04T05:22:39Z,f2c61d45,hf_open,pythia-160m-base,,discovery+confirm,576,complete,
