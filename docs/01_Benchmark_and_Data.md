@@ -8,7 +8,7 @@ Status: **[OURS-P]**. Nothing here is frozen until the PI signs the benchmark su
 
 Facts checked 3 Dec 2026 against the paper (arXiv 2509.16941) and the official repo README:
 
-- [PUB] 1,865 problems from 41 repositories; split into public (731 instances, 11 repositories), held-out (858, private) and commercial (276, private).
+- [PUB] The original public release had 731 tasks. Use [public V2 `default`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro/blob/2d52cb3df914a3fcf80c7f66738b3a88ae37fc50/README.md), with 642 tasks, at revision `2d52cb3df914a3fcf80c7f66738b3a88ae37fc50`.
 - [PUB] Public-set repositories were selected for strong copyleft (GPL) licences as a contamination measure.
 - [PUB] Evaluation uses per-instance prebuilt Docker images (`jefzda/sweap-images:{dockerhub_tag}`); dataset on HF as `ScaleAI/SWE-bench_Pro`; harness at `scaleapi/SWE-bench_Pro-os`.
 - [PUB] Languages include Python, JavaScript/TypeScript and Go. Third-party harness docs report the images are x86 only.
@@ -22,6 +22,10 @@ Consequences we must design around:
 | GPL licences | Excerpts we derive are likely derivative works | Release excerpts under the source licence with attribution; record licence per issue |
 | x86 Docker images | Need a host that can run Docker | Verify JarvisLabs VM (not container) supports Docker, or run environments on a separate x86 CPU host and serve the model over an OpenAI-compatible endpoint ([02](02_Models_and_Compute.md)) |
 | Low open-model resolution | Final resolution is a poor primary outcome | Primary outcomes are **intermediate decisions**; resolution reported as secondary |
+
+### Realistic benchmark gate
+
+Qualify two or three SWE development issues. Require executable truth, a matched relevant/irrelevant evidence pair that changes the justified action, and scorable free actions on clean cases. Estimate natural contradicted diagnoses per attempted rollout and cost per usable decision. If usable yield and precision cannot fit the allocation, apply the same gate to [τ²-Bench Telecom](https://proceedings.mlr.press/v306/barres26a.html), using shared state changed by the customer and evidence about the affected line or a different line. Record the revision, state snapshot, tool trace and executable grading rule. Freeze one realistic benchmark before confirmation. Limit the claim to runnable excerpts if neither qualifies.
 
 ## 2. Issue eligibility screen
 

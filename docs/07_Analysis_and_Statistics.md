@@ -9,11 +9,11 @@ Status: **[OURS-P]**. Every threshold is a placeholder until frozen by the PI af
 | Exp | Estimand | Unit | Cluster |
 |---|---|---|---|
 | E1 | held-out probe accuracy − control-task accuracy (selectivity), per target | decision | issue |
-| E2A | Selectivity = Effect(targeted) − Effect(best control) in Δ log-odds | decision pair | issue (and repo/family) |
+| E2A | Signed patch effect on dependent query minus effect on unrelated query, checked against prespecified sham and random contrasts | decision pair | issue (and repo/family) |
 | E2B | Selectivity(after evidence) − Selectivity(before) | decision × cut | issue |
-| E3A | paired log-loss(strongest baseline) − log-loss(frozen readout), next-action class | natural event | issue |
+| E3A | paired log-loss(joint baseline) − log-loss(joint baseline plus frozen E2A coordinate), next-action class | natural event | issue |
 | E3B | E3A gain in full episodes and in independent family; relevance crossover in frontier model | event | issue |
-| E4 | `BIND − SHUF` selective-updating score | held-out item | seed (paired), issue |
+| E4 | `BIND − SHUF` and `BIND − NEUTRAL` cue-free selective-updating scores | held-out item | seed (paired), issue |
 | E5A | arm difference in readout accuracy and in causal swap effect | item | seed, issue |
 | E5B | arm × intervention interaction on signed effect | item | seed, issue |
 | E6 | net improvement (repairs − harms) vs best matched comparison; harm rate | decision | issue |
@@ -31,7 +31,7 @@ Status: **[OURS-P]**. Every threshold is a placeholder until frozen by the PI af
 |---|---|---|
 | `τ_E2A` | smallest Selectivity worth claiming (log-odds) | PI judgment informed by pilot effect sizes and action-probability scale |
 | `τ_rev` | share of issues where reverse flips sign | e.g. ≥ 0.7, PI decides |
-| `τ_E3A` | smallest log-loss gain over strongest baseline | PI judgment; relative gain also reported |
+| `τ_E3A` | smallest held-out gain from adding the frozen coordinate to the joint baseline | PI judgment; relative gain also reported |
 | `τ_harm` | max tolerated clean-case harm rate for E6 | PI decides |
 | `N_*` | issues / events / seeds needed | from pilot variance + simulation |
 

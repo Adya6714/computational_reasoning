@@ -7,22 +7,15 @@ Status: **[OURS-P]**. Two different purposes, never mixed:
 
 ---
 
-## Stage S0 · Local smoke (₹0, CPU / Colab T4)
+## Stage S0 · Pythia CPU smoke (₹0)
 
-**Model:** Qwen3.5-0.8B or 2B. **Env:** excerpt env only (no Docker).
+**Model:** `EleutherAI/pythia-70m-deduped`, revision to pin. **Env:** executable excerpts.
 
-Steps:
-
-1. Build the toy export excerpt (save → enqueue snapshot → worker read; two worker variants).
-2. Run oracle: confirm executable outputs match the truth table (docs/00 §3).
-3. Run 3 episodes with the tiny model through the scaffold. Log token IDs.
-4. Construct `REL`/`IRR` replays from one episode.
-5. Run G2, G3, G5, G6, G7, G9, G10.
-6. Run one E2A pair with all controls. Effects will be noise; check only that every number is produced and that self patch ≈ 0, null patch = 0.
-7. Run V0 rule-based agents through the scorer.
-8. Generate the run report (markdown) automatically.
-
-**Pass:** every artefact listed below exists, every G-test listed passes, report renders.
+1. Build three runnable cases: wrong stored intermediate versus recomputation, update for the wrong entity, and a changed downstream reader. Verify outcomes with the executable oracle.
+2. Run blind known-route checks for copy, recompute, recency and entity-bound use. Include a redundant route. Use rule-based agents for scorer tests and a hookable known computation for causal instrument tests.
+3. Run matched Pythia replays with rotated labels and evidence positions. Log exact tokens, clean free outputs and complete action scores.
+4. Check replay parity, self and null patches, both donor directions, unrelated queries and several equal-norm random interventions. Run a small logit/Jacobian lens diagnostic after hooks pass.
+5. Record harness pass/fail separately from Pythia competence and any exploratory effect.
 
 Artefacts checklist:
 
@@ -35,20 +28,20 @@ Artefacts checklist:
 
 ## Stage S1 · GPU smoke on one real issue (≈ ₹100 to ₹200)
 
-**Model:** primary candidate (Qwen3.5-9B on A100-40GB). **Env:** one verified SWE-Bench Pro issue in Docker.
+**Model:** pinned Qwen3-4B. **Env:** one verified SWE-Bench Pro V2 issue after qualifying two or three development candidates.
 
 Steps:
 
 1. Launch env host; build the issue image; run oracle.
 2. Serve model with vLLM; log kernel path.
-3. Run 2 full episodes (thinking on), capped at N steps and M tokens.
+3. Run capped episodes with one documented rendering and thinking configuration.
 4. Teacher-force both episodes in HF; check G7 on real agent traces.
-5. Build one `REL`/`IRR` pair from the verified decision point; capture; run E2A controls.
+5. Build one `REL`/`IRR` pair and run E2A controls. Check Qwen transcoder replacement fidelity and trace the first matched attribution graphs.
 6. Copy artefacts off the instance; release instance.
 
 **Pass:** env works, episodes complete, replay fidelity holds on real traces, full pipeline produces a report. Record GPU seconds, memory, storage, ₹ per episode.
 
-**Stop rules:** if install/load takes > 1 hour, stop and debug locally. If G7 fails, fix once, else fallback model.
+**Stop rules:** if install/load takes > 1 hour, stop and debug locally. If G7 fails, establish parity with native HF generation or stop causal capture until replay is fixed.
 
 ---
 
@@ -67,7 +60,7 @@ Two parts. Both on `dev` issues only.
 | Storage per event | bytes per capture | Storage plan |
 | Exclusions | every excluded episode/decision with reason | Denominator waterfall |
 
-Output: projected cost of the required event count (docs/02 §6) using the conservative yield. Compare with the Paper 1 allocation.
+Output: projected cost of the required event count (docs/02 §6) using the conservative yield. Compare with the Paper 1 allocation and apply the [realistic benchmark gate](01_Benchmark_and_Data.md#realistic-benchmark-gate). Freeze one realistic benchmark before confirmation.
 
 ### P2 · Controlled E1/E2A pilot (11 to 15 Dec)
 
@@ -86,7 +79,7 @@ Output: projected cost of the required event count (docs/02 §6) using the conse
 | Effect only in forced-choice scoring, not free generation | Scoring artefact risk | Narrow; investigate shortlist |
 | Effect only on excerpts | Boundary | Narrow to excerpt-level claim |
 | CIs too wide to tell | Underpowered | Report inconclusive; compute required N from pilot variance |
-| Clean competence near chance | Model too weak | Move to stronger candidate or narrow to excerpts |
+| Clean competence or natural yield falls short | Benchmark/model pairing fails feasibility | Apply the realistic benchmark gate and narrow to excerpts if needed |
 
 ### Precision planning from the pilot
 
@@ -107,8 +100,8 @@ Output: projected cost of the required event count (docs/02 §6) using the conse
 | P2 E1/E2A pilot | P1 shows competence and plausible yield | 4 to 8 dev issues |
 | Confirm E2A | τ and N frozen | confirm issues, run once |
 | Campaign B | E2A GO | natural corpus on held-out issues |
-| Replication / frontier | E3A result | independent family, API |
-| Campaign C | seed-level precision fits ₹2,800 | Paper 2 pilot |
-| E6 | Paper 1 identifies a lever | repair evaluation |
+| Replication | E3A result | Llama-3.1-8B-Instruct or Olmo 3 7B Think as substitute |
+| E6 | E3 identifies a usable trigger | Same recheck for state and visible-only triggers |
+| Campaign C | seed-level precision fits ₹2,800 | Paired LoRA and E5 analysis |
 
 Never skip a rung. Never run `confirm` issues during smoke or pilot.

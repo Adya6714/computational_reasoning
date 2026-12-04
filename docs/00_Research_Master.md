@@ -1,12 +1,16 @@
 # 00 · Research Master
 
-Status: **[OURS-P] design for PI sign-off**, 3 Dec 2026. Source baseline `0062481`. Execution: [04_Implementation_Plan](04_Implementation_Plan.md), [05_Smoke_and_Pilot_Runs](05_Smoke_and_Pilot_Runs.md).
+Status: **[OURS-P] design for PI sign-off**, 4 Dec 2026. Source baseline `0062481`. Execution: [04_Implementation_Plan](04_Implementation_Plan.md), [05_Smoke_and_Pilot_Runs](05_Smoke_and_Pilot_Runs.md).
 
 ---
 
 ## 1. Programme in one paragraph
 
 Language models acting as coding agents hold several competing pieces of state at once: an earlier diagnosis they wrote, fresh tool output, and facts about which component or entity that output describes. RC asks how those states are represented, which one causally drives the next dependent action, why naturally produced wrong diagnoses persist, and whether intervening on the mechanism improves reliability. **Paper 1** tests inference-time source use and the fate of spontaneous errors. **Paper 2** tests what training changes inside the model. A **repair paper** exists only if an independent positive result supports it.
+
+**Three starting checkpoints.** Pythia-70M-deduped on CPU validates the instrument. Qwen3-4B is the GPU discovery model. Llama-3.1-8B-Instruct replicates the decisive contrast, with Olmo 3 7B Think as a substitute. LoRA variants are conditional. See [model roles](02_Models_and_Compute.md).
+
+**Execution.** V0/S0 → Qwen feasibility and benchmark selection → E1/E2A/E2B → E3 natural errors and replication → E6 repair if the trigger is usable. E4/E5 proceed when paired-seed training fits the allocation. E2A is the first scientific stop/go. See the [methods and experiments](03_Experiments.md) and [run checklist](05_Smoke_and_Pilot_Runs.md).
 
 ## 2. Fixed research questions (wording frozen [PI], 29 Nov 2026)
 
@@ -52,9 +56,9 @@ Executable truth table for the consumer factor:
 
 ## 4. Candidate discoveries (what success would look like)
 
-- **Paper 1 [OURS-H]:** after an agent writes a wrong diagnosis, a measurable internal state determines how evidence about the affected component influences its next decision. A measurement calibrated and causally validated on controlled replays then predicts which *natural* mistakes persist on unseen issues, beyond the visible trace, action probabilities and a generic hidden-state error probe.
-- **Paper 2 [OURS-H]:** changing one property of training experience changes whether models (a) merely retain competing observations, (b) select between them, or (c) derive a downstream consequence from consumer code. Operationalizes Learning Mechanics Direction 10 (compare what differently trained models learned) through functional intervention profiles on identical items. Direction 4 motivates the compositionality test. Claims about fundamental learning units are out of scope.
-- **Repair [OURS-H, conditional]:** one frozen, oracle-free intervention beats generic perturbation, retry, reread and a same-information verifier on net improvement, clean-case harm and cost.
+- **Paper 1 [OURS-H]:** after an agent writes a wrong diagnosis, a measurable internal state determines how evidence about the affected component influences its next decision. The same state coordinate tested by intervention on controlled replays, frozen before confirmation, then predicts which *natural* mistakes persist on unseen issues, beyond the visible trace, action probabilities and a generic hidden-state error probe.
+- **Paper 2 [OURS-H]:** changing one property of training experience changes whether models (a) merely retain competing observations, (b) select between them, or (c) derive a downstream consequence from consumer code. [Learning Mechanics](https://learningmechanics.pub/openquestions) Direction 10 motivates functional equivalence tests across models and training arms. Direction 4 motivates predicting the recipient's outcome under unseen combinations of value, entity binding and consumer, then checking the prediction with joint interventions. Direction 11 would need a separate training-dynamics design.
+- **Repair [OURS-H, conditional]:** a frozen state-triggered recheck beats a visible-only trigger with access to the same recheck, matched retry, reread and an available verifier on net improvement, clean-case harm and cost.
 
 ## 5. What would defeat each interpretation
 
@@ -74,7 +78,7 @@ Executable truth table for the consumer factor:
 
 ## 7. Common benchmark rules (detail in [01](01_Benchmark_and_Data.md))
 
-- Eligible public SWE-Bench Pro issues throughout.
+- Start with short executable programs and public SWE-Bench Pro V2. If SWE cannot meet the [development feasibility gate](01_Benchmark_and_Data.md#realistic-benchmark-gate), assess τ²-Bench Telecom. Freeze one realistic setting before confirmation.
 - For each issue link three views: full episode, replay ending before a diagnostic action, reduced executable excerpt reproducing the state dependency.
 - Split by repository or bug family **before** making variants. Variants stay in their parent's split.
 - Official task outcome grades final resolution. Our rubric grades which next checks or edits the visible evidence supports. Multiple justified actions allowed.
@@ -86,9 +90,9 @@ Executable truth table for the consumer factor:
 | Campaign | Studies / experiments | Decisive comparison | Primary output |
 |---|---|---|---|
 | **A · Controlled replay** | S1/E1, S2/E2A, E2B | Targeted state exchange vs self, irrelevant, norm-matched random, with donor reversal | Dependency-specific change in target-vs-rival action log-odds relative to controls, held-out issue intervals. **E2A is the first scientific stop/go.** |
-| **B · Natural trajectories** | S3/E3A, E3B | Frozen prefix-only readout vs trace, probability and generic hidden-state predictors | Paired held-out log-loss gain on the next use of the first objectively contradicted self-generated diagnosis; replication in an independent family |
+| **B · Natural trajectories** | S3/E3A, E3B | Joint same-cutoff baseline with and without the frozen E2A state measurement | Paired held-out log-loss gain on the next use of the first objectively contradicted self-generated diagnosis; replication in an independent family |
 | **C · Controlled learning** | S4/E4, S5/E5A, E5B | Randomized cue-binding training arms on paired seeds; accessibility vs causal use; consumer read behaviour varied independently | Training-arm difference in selective updating; signed intervention effects on identical held-out cases |
-| **Conditional repair** | S6/E6 | One frozen oracle-free lever vs perturbation, retry, reread, verifier | Net improvement, clean-case harm, cost, executable outcome checks |
+| **Conditional repair** | S6/E6 | Frozen state trigger vs a visible-only trigger using the same recheck, retry, reread and an available verifier | Net improvement, clean-case harm, cost, executable outcome checks |
 
 Full experiment specifications: [03_Experiments](03_Experiments.md).
 

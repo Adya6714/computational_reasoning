@@ -32,7 +32,7 @@ rc/
     trajectory.py        # Episode/Step logging, token-id capture
   model/
     load.py              # HF load, revision pinning, kernel-path logging
-    hooks.py             # capture + patch hooks (residual, attn_out, mlp_out, gdn)
+    hooks.py             # capture + patch hooks (residual, attn_out, mlp_out)
     replay.py            # teacher-forced full-sequence replay
     score.py             # action shortlist log-prob scoring
   interp/
@@ -43,7 +43,7 @@ rc/
     rubric.py            # action class mapping, justified classes (PI-authored tables)
     contradiction.py     # oracle-based contradiction of diagnoses
   train/
-    corpus.py            # Paper 2 BIND/SHUF corpora
+    corpus.py            # Paper 2 BIND/SHUF/NEUTRAL corpora
     sft.py               # LoRA/full FT runner
     rl_env.py            # optional RL environment (docs/06)
   analysis/
@@ -52,7 +52,7 @@ rc/
     figures.py
   cli.py                 # rc screen | episode | capture | patch | probe | analyse
 configs/
-  models/qwen35_2b.yaml, qwen35_9b.yaml, ...
+  models/pythia_70m.yaml, qwen3_4b.yaml, llama31_8b_instruct.yaml
   campaigns/A_replay.yaml, B_natural.yaml, C_training.yaml
 tests/
   test_schema.py, test_splits_leakage.py, test_hooks_identity.py, test_replay_fidelity.py,
@@ -68,9 +68,9 @@ tests/
 | 3 | `env/excerpt_env.py` + first hand-built excerpt (toy export bug) | excerpt tests pass; oracle returns correct value/entity for both worker variants | CPU |
 | 4 | `grading/rubric.py` with action classes | equivalent commands map to same class (≥ 10 paraphrase cases) | none |
 | 5 | `agent/scaffold.py`, `client.py`, `trajectory.py` against excerpt env with a tiny model | full episode logged with token IDs; resumable from any step | CPU/Colab |
-| 6 | `model/load.py`, `hooks.py` | G2, G5, G6 on Qwen3.5-0.8B/2B | Colab/L4 |
-| 7 | `model/replay.py`, `score.py` | G7, G9 on 2B | Colab/L4 |
-| 8 | `interp/patching.py`, `readouts.py` | G10; V0 known-route agents recovered blind | Colab/L4 |
+| 6 | `model/load.py`, `hooks.py` | G2, G5, G6 on Pythia-70M | CPU |
+| 7 | `model/replay.py`, `score.py` | G7, G9 on Pythia-70M | CPU |
+| 8 | `interp/patching.py`, `readouts.py` | G10; V0 known routes and joint redundancy recovered blind | CPU |
 | 9 | `env/docker_env.py` on one SWE-Bench Pro issue | container runs failing test; oracle script reproduces runtime value | x86 CPU host |
 | 10 | End-to-end smoke ([05](05_Smoke_and_Pilot_Runs.md) S1) | all artefacts present; report generated | GPU, ≈ ₹150 |
 | 11 | `analysis/stats.py`, `waterfall.py`, figures | stats on simulated data recover planted effect; null gives nominal coverage | none |
@@ -277,4 +277,6 @@ Offline vs fresh compute:
 1. One step from §3 per branch (`feat/step-06-hooks`).
 2. Cursor writes code and tests; PI runs tests; paste failing output back.
 3. Review diff in the Claude review project before merge.
-4. PI merges. Record anything decided in `decisions/DECISIONS.md`.
+4. PI merges. Record decisions in `decisions/DECISIONS.md`.
+
+For a Cursor or review-chat handoff, share the commit and links to [00](00_Research_Master.md), [03](03_Experiments.md), this build plan and [05](05_Smoke_and_Pilot_Runs.md). Start with CPU V0/S0. Report the checklist item, commands, changed files, and artifact paths. For later attribution work, store replacement fidelity, graph revision, and original-model intervention outcomes with the run.
