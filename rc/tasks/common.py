@@ -30,7 +30,7 @@ def score_rows(loaded, items, mode="string", hooks_fn=None, assert_retok=True):
         by = {c: lp for c, lp in zip(cls, r["logprobs"])}
         win = cls[r["winner"]]
         rows.append(dict(item_id=it.item_id, skin=it.skin, relevant=int(it.relevant), rotation=it.rotation,
-                         rule=it.rule, mode=mode, lp_check=by["check"], lp_follow=by["follow"],
+                         rule=it.rule, ids="-".join(it.ids), mode=mode, lp_check=by["check"], lp_follow=by["follow"],
                          lp_distractor=by["distractor"], winner=win, justified=it.gold["justified"],
                          correct=int(win == it.gold["justified"]), n_prompt_tokens=len(r["prompt_ids"]),
                          prompt_ids_hash=ids_hash(r["prompt_ids"])))
@@ -42,6 +42,6 @@ def competence(rows):
     from collections import defaultdict
     g = defaultdict(list)
     for r in rows:
-        g[(r["skin"], r["relevant"], r["rule"])].append(r["correct"])
+        g[(r["skin"], r["relevant"], r["rule"], r.get("ids", ""))].append(r["correct"])
     stable = {k: int(len(v) == 3 and all(v)) for k, v in g.items()}
     return stable, (sum(stable.values()) / max(1, len(stable)))
