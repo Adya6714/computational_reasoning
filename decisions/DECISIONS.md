@@ -12,6 +12,8 @@ Rules: one row per decision; never edit past rows; a reversal is a new row that 
 | P-006 | | τ values, N, harm tolerance | docs/07 §3 | |
 
 ## Open decisions (checklist 0.6)
+
+For feasibility planning, see the proposed [benchmark](../docs/01_Benchmark_and_Data.md#realistic-benchmark-gate), [checkpoint roles](../docs/02_Models_and_Compute.md), and [run checklist](../docs/05_Smoke_and_Pilot_Runs.md). The table below records the original open defaults. Proposed replacements require a PI decision row before confirmation or spending.
 When one is decided, add a P-row to the register above and set Status to "decided (P-0xx)".
 
 | ID | Decision | Default | Decide by | Status |

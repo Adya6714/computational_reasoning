@@ -11,6 +11,10 @@ How language models represent competing computational states, which state drives
 
 ---
 
+## Start here
+
+Use the [Research Master](docs/00_Research_Master.md) for research decisions, the [experiment protocols](docs/03_Experiments.md) for test contracts, and the [run checklist](docs/05_Smoke_and_Pilot_Runs.md) for execution. Share the same Git revision with Cursor and review chats. Start with Pythia CPU V0/S0.
+
 ## Read in this order
 
 | # | File | What it answers |

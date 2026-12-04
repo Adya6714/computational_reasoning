@@ -4,14 +4,14 @@ Status: **[OURS-P]**. The current design specifies supervised training arms for 
 
 ---
 
-## 1. Training data: BIND vs SHUF corpora (E4)
+## 1. Training data: BIND, SHUF and NEUTRAL corpora (E4)
 
 Source: executable excerpts from `dev` families only. Each training example:
 
 ```
 [issue summary] [code excerpt incl. consumer implementation]
 [agent diagnosis: valid or stale] [tool observation: value, entity]
-[CUE: "observation concerns <entity/component>"]    # BIND: correct; SHUF: shuffled within matched cases
+[CUE: "observation concerns <entity/component>"]    # BIND: correct; SHUF: shuffled; NEUTRAL: length-matched and uninformative
 [target: justified next action class + canonical action string]
 ```
 
@@ -22,20 +22,20 @@ Generation rules:
 - Code alone is sufficient to derive the target; the cue is auxiliary.
 - Matched across arms: example count, token count, label distribution, cue frequency, corruption rate, valid/stale diagnosis mix.
 - Shortcut audit before training: train a bag-of-tokens classifier on cue tokens alone; it must be at chance for the action class.
-- Held-out evaluation set: other families, renamed identifiers, unseen operator/binding combinations, balanced answers.
+- Cue-free held-out evaluation set: other families, renamed identifiers, unseen operator/binding combinations, balanced answers.
 
 ## 2. Supervised training protocol
 
 | Setting | Proposal |
 |---|---|
-| Base | Qwen3.5-0.8B (seeds), 2B (one confirmatory pair if budget allows) |
-| Method | LoRA (r 16 to 64) primary; full FT on 0.8B as robustness if cheap |
+| Base | Pinned Qwen3-4B, conditional on measured cost and seed-level precision |
+| Method | Paired-seed LoRA with rank and schedule selected on development data |
 | Seeds | ≥ 3 paired seeds per arm; seed controls init of LoRA weights and data order |
 | Data | 3 scales (e.g. 2k, 8k, 32k examples) on pilot; one frozen for confirm |
 | Loss | next-token CE on target action tokens only |
 | Compute match | identical steps, batch, LR schedule across arms |
 | Checkpoints | save end of training + 3 intermediate points for E5 |
-| Eval | identical held-out prefixes for both arms; E4 behaviour, then E5A/E5B mechanism |
+| Eval | identical cue-free held-out prefixes across arms; E4 behaviour, then E5A/E5B mechanism |
 
 Seed-level precision rule: before Paper 2 confirm, estimate seed-to-seed variance on the pilot; require a projected CI on `BIND − SHUF` that can exclude the minimum meaningful effect within the ₹2,800 allocation. If not, report as pilot only.
 
@@ -60,24 +60,13 @@ Arms if adopted:
 - `RL_DIAG`: diagnostic + outcome reward.
 - Compare with `BIND`/`SHUF` on identical held-out items and the same E5 interventions.
 
-Algorithm: GRPO-style group-relative policy optimization with LoRA on 0.8B/2B. Budget fit is doubtful inside ₹2,800 together with SFT arms; PI decides whether RL replaces or follows SFT.
+Advance RL only after supervised training produces a measurable E5 mechanism. Start both reward arms from the same checkpoint, pair seeds and match rollout budgets. Reuse E2A and E5B on held-out bindings and log clean-case harm. The PI reviews cost and whether to start this extension.
 
 Rules: rewards are computed by code from the executable oracle; no LLM judge. Reward hacking audit: check that high-reward policies do not exploit tool-call formatting.
 
-## 4. Repair levers for E6 (choose one, freeze before running)
+## 4. Repair comparison for E6
 
-| Lever | Trigger | Action | Oracle-free? | Cost |
-|---|---|---|---|---|
-| **L1 Readout-triggered recheck** | frozen E3A readout predicts `PERSIST` under relevant contradiction | scaffold injects: "Before editing, check the affected dependency" | yes | one extra turn |
-| **L2 Readout-triggered steering** | same trigger | add validated direction at the E2A site with fixed scale | yes | negligible |
-| L3 Self-donor read repair (legacy RQ4-E2 idea) | same trigger | patch state from the model's own earlier position | yes | one forward |
-
-Comparisons at matched cost (tool calls and tokens):
-
-1. Generic perturbation (random direction / generic "reconsider" prompt without trigger).
-2. Matched retry (resample next action).
-3. Reread (re-present visible history).
-4. Same-information verifier (a check that uses only visible history).
+Freeze a state-triggered targeted recheck using the E3A measurement. Compare with a strong visible-only trigger that gets the same targeted recheck. Match token, forward-pass and tool-call budgets against retry, reread, and an available verifier. Use any later activation steering, self-donor repair or persistent weight masking as separate follow-up work.
 
 Outcomes, all with executable checks:
 
@@ -92,8 +81,8 @@ Decision: E6 earns a practical claim only if net improvement beats the best matc
 
 | Approach | Where in design | Status |
 |---|---|---|
-| Inference-time scaffold recheck | E6 L1 | conditional |
-| Activation steering / patching | E6 L2/L3 | conditional |
+| State-triggered scaffold recheck | E6 | Conditional |
+| Activation steering and self-donor patching | Follow-up to E6 | Conditional |
 | Supervised cue training | E4 | Paper 2 core |
 | Outcome-rewarded RL | §3 | optional, PI decision |
 | Component-restricted LoRA, auxiliary objectives, grafting | legacy RQ4-E4/E5/E8 | deferred |

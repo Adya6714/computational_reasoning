@@ -36,9 +36,9 @@ Live checks: re-check JarvisLabs INR price on launch day; GST treatment of credi
 |---|---|---|---|---|
 | 1 | Too few eligible issues with clean diagnostic decisions | Medium | High | Candidate rate measured 3 to 6 Dec; widen families or narrow claim |
 | 2 | Only 11 public repos → few clusters, wide intervals | High | High | Family-level split; honest intervals; replication family |
-| 3 | Open model too weak as agent; low natural-event yield | Medium-high | High | P1 measurement; stronger candidate; excerpt-only fallback |
+| 3 | Open model too weak as agent; low natural-event yield | Medium-high | High | Apply the SWE/τ² feasibility gate; excerpt-only fallback |
 | 4 | Docker not runnable on JarvisLabs instance | Medium | Medium | Verify day 1; separate x86 env host |
-| 5 | Hybrid GDN tooling bugs (slow path, cache) | Medium | High | Gate G1 to G10; fallback Qwen3-8B |
+| 5 | Hook or replay mismatch | Medium | High | G1 to G10; resolve backend parity before interpretation |
 | 6 | Generic push masquerades as mechanism (Pythia precedent) | Medium | High | V0; random and unrelated-entity controls; donor reversal |
 | 7 | Forced-choice effect without free-generation effect | Medium | Medium | Always run free generation; report separately |
 | 8 | Generic probe matches readout in E3A | Medium | High | Narrow Paper 1 to controlled causal finding |
@@ -59,8 +59,8 @@ Live checks: re-check JarvisLabs INR price on launch day; GST treatment of credi
 | D4 | Primary model | Smallest candidate passing gate + yield | 10 Dec |
 | D5 | Scaffold and whether to add structured diagnosis turns | Minimal scaffold, no forced diagnosis turns | 7 Dec |
 | D6 | τ values, N, harm tolerance | From pilot | before confirm |
-| D7 | Independent family for E3B | Olmo 3 7B Think if competent, else Qwen3-8B | after E2A |
+| D7 | Independent family for E3B | Llama-3.1-8B-Instruct, substitute Olmo 3 7B Think if required | after E2A |
 | D8 | Frontier API model and budget | One model, behavioural only | after E3A |
 | D9 | RL arm in Paper 2 | Defer; SFT arms first | after E4 pilot |
-| D10 | E6 lever | Choose after Paper 1 results | after E3A |
+| D10 | E6 lever | State-triggered recheck vs identical recheck with a visible-only trigger | after E3A |
 | D11 | Second annotator on a sample | Optional | before confirm |

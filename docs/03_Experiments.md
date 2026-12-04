@@ -2,7 +2,7 @@
 
 Status: **[OURS-P]** for every experiment. Thresholds marked `τ` are placeholders; the PI freezes them after feasibility (10 Dec) and before any `confirm` run.
 
-Order of execution: **V0 → E1 → E2A (stop/go) → E2B → E3A → E3B → E4 → E5A → E5B → E6 (conditional)**.
+Order of execution: **V0 → E1 → E2A (stop/go) → E2B → E3A → E3B → E6 (conditional); then E4 → E5A → E5B when training is feasible**.
 
 Notation:
 
@@ -11,6 +11,22 @@ Notation:
 - `Selectivity` = Effect(targeted) − Effect(matched control).
 
 ---
+
+## Interpretability methods and decision rules
+
+| Method | Where it earns its place | Required check |
+|---|---|---|
+| Linear and minimal-pair probes | E1 value, source and entity binding, followed by the frozen E3A measurement | Held-out identifiers and structures, visible-text and shuffled-label controls |
+| Logit lens and [Jacobian lens](https://transformer-circuits.pub/2026/workspace) | Small E1 diagnostic on Pythia and shortlisted Qwen sites after hooks pass. Compare both lenses with a simple probe on predefined descriptors | Keep scores and target descriptors fixed. Treat verbalizability as a readout. Test entity-specific use in E2A |
+| [Qwen transcoders](https://huggingface.co/mwhanna/qwen3-4b-transcoders) and [attribution graphs](https://github.com/decoderesearch/circuit-tracer) | Trace both sides of matched actions to nominate paths from evidence through entity binding to the consumer | Verify replacement action-contrast fidelity. Freeze node or edge predictions on dev and verify them in the original model on unseen variants. Validate any branch-token proxy against full-action scores |
+| Activation interchange | E2A/E2B/E5, swapping the **same coordinate** the readout measures | Query switch, donor reversal, donor whose action differs, self and irrelevant control patches, several matched random directions and generated actions |
+| Path patching | E2A localization when two candidate routes predict different effects | Intervene on each candidate route in the original model and compare with matched non-candidate paths |
+| Native neuron, head and feature ablation | E2A necessity checks and E5 localization where informative | Compare individual and joint reversible lesions with matched random components. Track clean accuracy and unrelated queries |
+| Persistent weight masks | Conditional follow-up to a replicated component effect | Compare small targeted and size-matched random masks against the unedited model. Predeclare clean-case harm. Keep this outside the core nine |
+| Paired LoRA and optional checkpoint profiling | E4/E5. A released Olmo base/SFT/DPO/RLVR panel can describe where changes appear if affordable | Use matched randomized training arms for causal claims. Check clean competence and cue-free transfer |
+| RL with verifiable rewards | Conditional extension after the supervised study exposes a measurable mechanism | Compare outcome-only with outcome plus diagnostic reward from a shared checkpoint, paired seeds and matched rollouts. Reuse E2A/E5B and count clean-case harm |
+
+Use direct interventions to adjudicate disagreements between methods. Broad tool coverage belongs on a compact set of shared development cases. Freeze a small test battery before confirmation so tool or layer selection cannot exploit held-out results.
 
 ## V0 · Instrument validation on known routes (engineering gate, no headline)
 
@@ -21,15 +37,16 @@ Notation:
 | Agent | Behaviour |
 |---|---|
 | `K_DIAG` | always follows the written diagnosis |
+| `K_RECOMPUTE` | recomputes from current inputs |
 | `K_RECENT` | follows the latest observation regardless of entity |
 | `K_BOUND` | uses the observation only if it concerns the affected entity |
 | `K_REDUNDANT` | two redundant routes to the same action |
 
-Implementations: (a) rule-based Python agents for scorer tests; (b) tiny transformers (2 to 4 layers) trained on excerpt traces with the route enforced, for readout/patch tests.
+Implementations: (a) rule-based Python agents for scorer tests; (b) a small hookable computation with the route fixed by construction, for readout/patch tests.
 
 **Blind test:** analyst gets traces without route labels and must recover the route using the same E1/E2A pipeline.
 
-**Pass:** route recovered for all four; matched random intervention does not "fix" `K_DIAG` as often as the targeted one; scorer maps differently worded equivalent commands to the same class; redundancy is detected (single-route patch underestimates, two-route patch recovers).
+**Pass:** route recovered for each known policy; matched random intervention does not "fix" `K_DIAG` as often as the targeted one; scorer maps differently worded equivalent commands to the same class; redundancy is detected (single-route patch underestimates, two-route patch recovers).
 
 **Why:** the earlier Pythia pilot showed a random perturbation producing a convincing forced-choice flip. V0 guards against that.
 
@@ -56,7 +73,7 @@ Shared collection: same verified `dev` issues, replay prefixes, action shortlist
 
 **Generalization tests:** unfamiliar identifiers (`ID_SWAP`), reformatted tool output (`FORMAT`), held-out issue families.
 
-**Ablations:** layer sweep; position sweep; site (residual vs attention-out vs MLP-out vs GDN state); probe capacity (linear vs 1-hidden-layer MLP, report both, claim only linear); thinking on vs off.
+**Ablations:** layer sweep; position sweep; site (residual vs attention-out vs MLP-out); probe capacity (linear vs 1-hidden-layer MLP, report both, claim only linear); thinking on vs off.
 
 **Metric:** held-out AUROC / accuracy with issue-clustered bootstrap CIs; selectivity = probe accuracy − control-task accuracy.
 
@@ -86,7 +103,7 @@ Shared collection: same verified `dev` issues, replay prefixes, action shortlist
 
 **Ablations:** patch scale (0, 0.25, 0.5, 1, 1.5 interpolation); site type; single-position vs multi-position; resample-ablation vs mean-ablation of the site; patch the entity token only vs the value token only (which carries the effect); thinking on/off.
 
-**Primary estimand:** mean Selectivity = Effect(targeted) − Effect(best control), clustered by issue, with 95% CI on `confirm` issues.
+**Primary estimand:** fix donor and patch and take the signed action-margin shift on the queried entity minus the shift on an unrelated query. Compare this difference with the same statistic under prespecified sham and random controls. Aggregate variants within parent issues. Report issue-clustered CIs, donor reversal and generated actions.
 
 **Decision rule (τ frozen before confirm):**
 
@@ -118,7 +135,7 @@ Shared collection: one corpus of natural episodes on held-out issues (successes,
 
 **Event definition:** first self-generated diagnosis in the episode that is **objectively contradicted** by subsequent visible evidence (contradiction established by oracle, not by an LLM). The forecast target is the next action class: `PERSIST` (acts on the wrong diagnosis), `SWITCH_JUSTIFIED`, `OTHER`.
 
-**Predictor:** readout from Campaign A, frozen (sites, weights, preprocessing), applied to the prefix ending before the next action. No refitting on natural events except a pre-declared calibration step on `dev` natural events.
+**Predictor:** the same state coordinate directly intervened on in E2A, frozen with site, weights and preprocessing. Read the prefix before any next-action or added choice tokens. Allow only prespecified calibration on development natural events.
 
 **Baselines (same cutoff, same prefix):**
 
@@ -132,7 +149,7 @@ Shared collection: one corpus of natural episodes on held-out issues (successes,
 
 **Report:** full denominator waterfall: attempted episodes → wrong diagnoses → objectively contradicted → diagnostic observation visible → scorable next decision; plus ambiguous, unsupported, unscorable counts.
 
-**Decision:** headline requires gain ≥ `τ_E3A` with CI excluding 0 vs the **strongest** baseline. If the generic probe matches, narrow Paper 1 to the controlled causal finding.
+**Decision:** compare the joint same-cutoff baseline (items 1–4) with that baseline plus the frozen measurement. Require held-out paired log-loss gain ≥ `τ_E3A` with CI excluding 0 on independently generated free actions. Narrow to the controlled causal finding if the gain fails.
 
 ### E3B · Does it survive the full task? (S3, RQ3)
 
@@ -140,7 +157,7 @@ Shared collection: one corpus of natural episodes on held-out issues (successes,
 
 - Compare on matched families: inserted diagnosis (ours), similar model-generated diagnosis, unrestricted full episode.
 - Track next-action quality and eventual resolution separately (diagnostic recovery can coexist with a broken patch).
-- Replicate the decisive E2A and E3A contrasts in an independently pretrained family (Olmo 3 7B Think, or the fallback if Olmo is too weak as an agent; decision [OPEN]).
+- Replicate the decisive E2A and E3A contrasts in an independently pretrained family (Llama-3.1-8B-Instruct or Olmo 3 7B Think as a substitute). Localize within the replication model on development cases and freeze before evaluating held-out cases.
 - Frontier API behavioural comparison: same prefixes and tools; relevance crossover (REL vs IRR next-action shift) and resolution. Mechanism claims only from open models.
 
 **Claim if supported:** the explanation holds in full episodes across families. If it works on excerpts and vanishes in full histories, report the boundary.
@@ -161,6 +178,7 @@ Shared collection: train each arm once per seed; reuse checkpoints and identical
 |---|---|
 | `BIND` | auxiliary cue consistently identifies which entity/component a diagnostic observation concerns |
 | `SHUF` | same cue, shuffled within matched cases |
+| `NEUTRAL` | length-matched cue with no identity information, to detect harm from misleading cues |
 
 Matched across arms: initializations, labels, cue frequencies, corruption rate, valid/stale diagnosis mix, token count, compute. The code in the trace is **independently sufficient** for the target, so the target is well-defined without the cue. Shortcut audit: no cue token directly predicts an action class.
 
@@ -168,13 +186,13 @@ Matched across arms: initializations, labels, cue frequencies, corruption rate, 
 
 **Ablations:** cue strength (always / 75% / 50%); data scale (3 sizes); SFT vs LoRA; seed count sensitivity.
 
-**Estimand:** across paired seeds, `BIND − SHUF` in selective-updating score (REL-vs-IRR action shift), seed-level paired CI.
+**Estimand:** across paired seeds, `BIND − SHUF` and `BIND − NEUTRAL` in selective-updating scores on cue-free held-out cases, with paired seed-level CIs.
 
 See [06](06_Training_RL_and_Repair.md) for training details and the optional RL arm.
 
 ### E5A · Accessibility vs causal use (S5, RQ1/RQ2)
 
-**Design:** identical held-out prefixes in both arms. (1) Fit E1-style readouts for value, source, binding in each arm. (2) Run E2A-style source swaps in each arm.
+**Design:** identical cue-free held-out prefixes across arms, recording clean competence and calibrating patch scale. (1) Fit E1-style readouts for value, source, binding in each arm. (2) Run E2A-style source swaps in each arm.
 
 **Interpretation table:**
 
@@ -193,7 +211,7 @@ A weak probe never establishes that a model lacks the state.
 
 - Two unfamiliar but executable worker implementations: `SNAPSHOT` (exports queued value) and `FRESH` (re-fetches DB row by ID).
 - Same observation (DB `final`, queue `draft`). Ask: which value will this worker export, and which observation would distinguish the remaining explanations?
-- Fully cross **observed values** × **read behaviour**; balance answers; renamed components; unseen operator/binding combinations.
+- Cross **observed value × entity binding × consumer read behaviour**. Hold out combinations, balance answers and rename components. Predict the recipient output from independent factors, then test the joint intervention. Compare prespecified target, unrelated, reverse and consumer intervention profiles across arms with equivalence margins.
 - Timed interventions before vs after the worker code is visible.
 - Donors requiring a different action.
 
@@ -209,12 +227,9 @@ A weak probe never establishes that a model lacks the state.
 
 Runs only if Paper 1 finds a measurable point where a stale diagnosis governs actions despite relevant contradictory evidence.
 
-**Design:** freeze **one** oracle-free lever. Candidates (choose one before running; see [06](06_Training_RL_and_Repair.md)):
+**Design:** freeze one oracle-free recheck triggered by the E3A measurement. The visible prefix and frozen measurement are available to the trigger. The executable oracle is reserved for grading.
 
-1. Readout-triggered recheck: when the frozen signal says "persist despite relevant contradiction", inject a scaffold-level instruction to check the affected dependency.
-2. Readout-triggered activation steering along the validated direction.
-
-**Comparisons at matched cost:** generic perturbation, matched retry, reread of history, same-information verifier.
+**Comparisons at matched cost:** a strong visible-only trigger with the identical recheck, retry, reread, and a same-information verifier where available.
 
 **Outcomes:** net repairs, newly broken decisions (clean-case harm), tool calls, wall time, full-issue resolution, all with executable checks. In the `IRR` condition, a good lever may lead the agent to fetch missing evidence; forcing a new diagnosis every time counts as harm.
 
@@ -226,7 +241,7 @@ Runs only if Paper 1 finds a measurable point where a stale diagnosis governs ac
 
 | Axis | Levels |
 |---|---|
-| Site | residual pre/post, attention-out, MLP-out, GDN recurrent state/write gate (hybrid only) |
+| Site | residual pre/post, attention-out, MLP-out |
 | Position | value token, entity token, end of tool block, pre-action token |
 | Layer | full sweep on dev; frozen subset on confirm |
 | Intervention kind | interchange patch, resample ablation, mean ablation, steering, norm-matched random |
