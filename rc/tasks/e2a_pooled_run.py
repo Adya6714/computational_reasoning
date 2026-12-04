@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from rc.model.load import from_checkpoint
 from rc.store.run import Run
@@ -9,7 +10,20 @@ from rc.tasks import e4
 from rc.tasks.e2a import aggregate, build_triples, freeze_site, run_sweep, split_sets
 from rc.tasks.e2a_pooled import LAYERS, competence_screen, pooled_eval, summarize_pooled
 
-UNITS = [("s1_BIND", "runs/ckpt/70m/s1_BIND/final"), ("s1_SHUF", "runs/ckpt/70m/s1_SHUF/final")]
+UNITS = [("s1_BIND", "runs/ckpt/70m_det/s1_BIND/final"), ("s1_SHUF", "runs/ckpt/70m_det/s1_SHUF/final")]
+
+CACHE = Path("runs/cache/e2a_pooled")
+
+
+def cached(name, fn):
+    """Stage cache so a killed process resumes after the last finished stage (stage outputs are deterministic given their inputs)."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    p = CACHE / f"{name}.json"
+    if p.exists():
+        return json.loads(p.read_text())
+    v = fn()
+    p.write_text(json.dumps(v))
+    return v
 
 
 def run_pooled(n_ids=4, n_random=100, threads=1, units=UNITS, log=print):
@@ -34,7 +48,7 @@ def run_pooled(n_ids=4, n_random=100, threads=1, units=UNITS, log=print):
             lines.append("**BLOCKED**: competence gate failed; patch results would be diagnostics only and are not computed here.\n")
             continue
         trA = build_triples(A, test_pool, n_ids, seed=21)
-        sweep = run_sweep(L, trA, LAYERS, n_random=5, tag=f"pooled|{unit}")
+        sweep = cached(f"{unit}_sweepA", lambda: run_sweep(L, trA, LAYERS, n_random=5, tag=f"pooled|{unit}"))
         agg = aggregate(sweep)
         site, layer = freeze_site(agg)
         run.table(f"{unit}_sweepA_agg", agg)
@@ -42,7 +56,7 @@ def run_pooled(n_ids=4, n_random=100, threads=1, units=UNITS, log=print):
         lines.append(f"Frozen on set A (max selectivity vs best control): site **{site}**, layer **{layer}**; donor REL -> recipient IRR; direction = full donor-minus-recipient residual.\n")
         for label, skins, seed in (("B", B, 22), ("confirm", conf, 23)):
             tr = build_triples(skins, test_pool, n_ids, seed=seed)
-            rows = pooled_eval(L, tr, site, layer, n_random, seed=seed)
+            rows = cached(f"{unit}_{label}_{site}_{layer}", lambda: pooled_eval(L, tr, site, layer, n_random, seed=seed))
             s = summarize_pooled(rows, n_random)
             out[unit][label] = s
             flat = [dict({k: v for k, v in r.items() if k != "rand_contrast"}, rand_contrast_mean=sum(r["rand_contrast"]) / len(r["rand_contrast"])) for r in rows]
