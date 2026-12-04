@@ -84,6 +84,8 @@ def patch_residual(model, layers_path, patches):
 def position_patch(positions, values, scale: float = 1.0):
     """fn(h): h[:, positions] <- (1-scale)*h + scale*values.  values: [len(pos),H] or [B,len(pos),H]."""
     def fn(h):
+        if h.shape[1] <= max(positions):   # cached decoding steps (length 1): nothing to patch
+            return h
         h = h.clone()
         v = values.to(h.dtype).to(h.device)
         if v.dim() == 2:

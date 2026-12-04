@@ -102,3 +102,20 @@ def test_sequence_logprob_matches_manual_and_padding(fam):
         assert abs(man - g) < 1e-4
     # batch-of-1 equals batched
     assert abs(sequence_logprobs(m, prompt, [conts[1]])[0] - got[1]) < 1e-4
+
+
+@pytest.mark.parametrize("fam", FAMS)
+def test_cached_scorer_equals_uncached(fam):
+    from rc.score.logprob import sequence_logprobs_cached
+    m, path = tiny(fam)
+    prompt = IDS[0, :9].tolist()
+    conts = [[5, 6, 7, 8], [9, 8], [3]]
+    a = sequence_logprobs(m, prompt, conts)
+    b = sequence_logprobs_cached(m, prompt, conts)
+    assert max(abs(x - y) for x, y in zip(a, b)) < 1e-4
+    pos = [4]
+    with torch.no_grad():
+        v = torch.randn(1, 32)
+    a = sequence_logprobs(m, prompt, conts, patch_residual(m, path, {1: position_patch(pos, v)}))
+    b = sequence_logprobs_cached(m, prompt, conts, patch_residual(m, path, {1: position_patch(pos, v)}))
+    assert max(abs(x - y) for x, y in zip(a, b)) < 1e-4

@@ -51,3 +51,26 @@ def class_logprob(per_string: dict[str, list[float]]) -> dict[str, float]:
         m = max(v)
         out[k] = m + math.log(sum(math.exp(x - m) for x in v))
     return out
+
+
+def sequence_logprobs_cached(model, prompt_ids: list[int], conts: list[list[int]], hooks=None, device="cpu"):
+    """Same quantity as ``sequence_logprobs`` but runs the prompt once (hooks active) and scores each
+    continuation from a copy of the KV cache. ~2-3x cheaper for E2A sweeps. Equality is tested."""
+    import contextlib, copy
+    import torch
+    ids = torch.tensor([prompt_ids], device=device)
+    with torch.no_grad(), (hooks or contextlib.nullcontext()):
+        out = model(input_ids=ids, use_cache=True)
+    last = torch.log_softmax(out.logits[0, -1].float(), -1)
+    res = []
+    for c in conts:
+        total = last[c[0]].item()
+        if len(c) > 1:
+            kv = copy.deepcopy(out.past_key_values)
+            cid = torch.tensor([c[:-1]], device=device)
+            with torch.no_grad():
+                lg = model(input_ids=cid, past_key_values=kv, use_cache=True).logits[0].float()
+            lp = torch.log_softmax(lg, -1)
+            total += sum(lp[i, t].item() for i, t in enumerate(c[1:]))
+        res.append(total)
+    return res
