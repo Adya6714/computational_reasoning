@@ -16,3 +16,4 @@
 - `20261204-0935-planted_wrong_value-41227c72` — toy, Pythia free generations, synthetic fixture — pythia multiple — see `reports/20261204-0935-planted_wrong_value-41227c72/report.md`
 - `20261204-1245-e2a_pooled-a6ea18b9` — toy, Pythia 70m E4 checkpoints, synthetic, EXPLORATORY — pythia70m_e4 pythia-70m-deduped E4 checkpoints — see `reports/20261204-1245-e2a_pooled-a6ea18b9/report.md`
 - `20261204-1452-e2a_pooled-3dd47a04` — toy, Pythia 70m E4 checkpoints, synthetic, EXPLORATORY — pythia70m_e4 pythia-70m-deduped E4 checkpoints — see `reports/20261204-1452-e2a_pooled-3dd47a04/report.md`
+- `20261204-1822-e1_readouts-343cde7e` — toy, Pythia, synthetic — hf_open det_s1_BIND — see `reports/20261204-1822-e1_readouts-343cde7e/report.md`

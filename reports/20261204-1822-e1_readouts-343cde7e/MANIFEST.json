@@ -1,0 +1,14 @@
+{
+  "config_hash": "343cde7edbe3f4f9548531c717cb3b02f729a12dd37e374d4effba656a608058",
+  "files": {
+    "config.json": "14d7e25d12cb9efb11d68040195f424d6043a941f2ab0fbdb599e5bc7d0a6096",
+    "env.json": "e33265d7e98bbdb4b1a6b72816a0eece8ca8c5d5ecd3d52fb8c559b0b64825a9",
+    "report.md": "3ea9a7e2be9cffc8cd7bb3cab94f7f9e7865c9cf01c7a2235a9d9116b5a230a5",
+    "tables/baselines.csv": "d74f7f13053bed60c7a2ea053eb0230ef50814778942fcfd85cd2f23a71e6104",
+    "tables/frozen_confirm.csv": "8cf3a97fa5997e2c2ed1a6cb0bd04203b4e4e447ecb125ba668db28d1521ae43",
+    "tables/sweep.csv": "1d4431291feefc848edcc88c870242a7c2245bc89a946206b81637ad31402de3"
+  },
+  "git_commit": "6874dc42a06aa7725d5a69801dc7f678225a58fb",
+  "run_id": "20261204-1822-e1_readouts-343cde7e",
+  "wall_seconds": 175.45
+}
