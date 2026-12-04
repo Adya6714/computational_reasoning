@@ -17,3 +17,6 @@
 - `20261204-1245-e2a_pooled-a6ea18b9` — toy, Pythia 70m E4 checkpoints, synthetic, EXPLORATORY — pythia70m_e4 pythia-70m-deduped E4 checkpoints — see `reports/20261204-1245-e2a_pooled-a6ea18b9/report.md`
 - `20261204-1452-e2a_pooled-3dd47a04` — toy, Pythia 70m E4 checkpoints, synthetic, EXPLORATORY — pythia70m_e4 pythia-70m-deduped E4 checkpoints — see `reports/20261204-1452-e2a_pooled-3dd47a04/report.md`
 - `20261204-1822-e1_readouts-343cde7e` — toy, Pythia, synthetic — hf_open det_s1_BIND — see `reports/20261204-1822-e1_readouts-343cde7e/report.md`
+- `20261204-1825-e1_readouts-55a0a654` — toy, Pythia, synthetic — hf_open det_s1_SHUF — see `reports/20261204-1825-e1_readouts-55a0a654/report.md`
+- `20261204-1828-e1_readouts-eb49b750` — toy, Pythia, synthetic — hf_open det_s2_BIND — see `reports/20261204-1828-e1_readouts-eb49b750/report.md`
+- `20261204-1822-e3a_e6_rehearsal-f1db4bca` — toy, Pythia-70m trained, synthetic, REHEARSAL, EXPLORATORY — pythia70m_trained pythia-70m-deduped — see `reports/20261204-1822-e3a_e6_rehearsal-f1db4bca/report.md`
