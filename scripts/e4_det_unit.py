@@ -24,7 +24,11 @@ def run_unit(size, seed, arm):
     disc = sorted(s for s, v in split_skins().items() if v == "discovery")
     ex = build_corpus(disc, train_pool, e4.N_PAIRS, seed)
     arm_ex = arm_examples(ex, arm, seed)
-    audit = shortcut_audit(arm_ex, ex)
+    if (d / "audit.json").exists():      # the audit is slow (grouped-CV classifiers) and identical on resume
+        audit = json.loads((d / "audit.json").read_text())
+    else:
+        audit = shortcut_audit(arm_ex, ex)
+        (d / "audit.json").write_text(json.dumps(audit, default=float))
     items = e4.heldout_items(L.tok, disc)
     t0 = time.time()
     res = dict(size=size, seed=seed, arm=arm, n_train=len(arm_ex), epochs=4, lr=1e-4, threads=1, deterministic=True, audit=audit, evals={})
