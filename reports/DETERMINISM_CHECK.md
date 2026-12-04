@@ -33,3 +33,18 @@ Single-thread, torch.use_deterministic_algorithms(True), OMP/MKL=1, fresh proces
 - final eval: 0.5000 vs 0.5000; S 0.0023 vs 0.0023
 - train seconds: 7561.7 vs 7561.7
 - **first mismatch: NONE (bit-for-bit reproducible)**
+
+## Thread-count-only variation (added 2026-12-04 20:00 UTC)
+
+Same unit (70m, seed 1, BIND, config C), fresh process, `torch.use_deterministic_algorithms(True)`, only the thread count changed: `70m_s1_BIND_r1` (1 thread) vs `70m_s1_BIND_t2` (2 threads; `runs/det/70m_s1_BIND_t2/`).
+
+| quantity | identical? |
+|---|---|
+| initial weights hash | yes |
+| corpus hash, batch-order hash | yes |
+| state hash after step 1 | **no** (first mismatch: the first optimizer step) |
+| loss at step 10 | no (0.1257 vs 0.2025) |
+| state hashes at steps 10, 48, 158, 316 and final | no |
+| final held-out accuracy | 0.979 vs 0.979 (same) |
+
+Conclusion: inputs, initialisation and batch order do not depend on thread count; the numerics do, from the first update (different reduction order in CPU kernels). Training is bit-reproducible only at a fixed thread count. Final behavioural accuracy matched in this one pair, which is one pair only. Any unit must be reported with its thread count; cross-thread comparisons of trained checkpoints are not bit-comparable.
