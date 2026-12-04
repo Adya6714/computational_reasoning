@@ -1,0 +1,9 @@
+# SWARM-GENERATED | role=pipeline | item=4.x | date=2026-12-04   PENDING-PI: NOT RUN (no GPU, no spend authorised)
+model: qwen3-4b            # configs/models/qwen3-4b.yaml; revision resolved at run time and pinned
+mode: non_thinking
+stages: [clean_competence_gate, replay_fidelity_G7, v0_known_routes, e1, e2a_pilot]
+items: PENDING-PI            # PI-labelled SWE-Bench Pro decision cards required
+seeds: PENDING-PI
+random_draws: 20
+budget_rupees: {feasibility: 800, paper1: 4800, paper2_pilot: 2800, repair: 600, reserve: 1000}
+thresholds: {tau_E2A: PENDING-PI, tau_rev: PENDING-PI, tau_E3A: PENDING-PI, tau_harm: PENDING-PI, N: PENDING-PI}
