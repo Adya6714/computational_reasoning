@@ -17,7 +17,7 @@ Branch `pythia-run`. Everything below is a toy, synthetic, CPU-only result on Py
 | Exp | Status | Basis |
 |---|---|---|
 | S0 smoke | PASS | Deterministic hash `c9459d63...`, reproduced in a fresh checkout (run IDs `20261204-2005-smoke_fixtures-6e6cc736`, `-f787ce5a`). |
-| V0 known routes | PASS with caveat | 3/3 routes recovered on rerun, but the BOUND numbers do not reproduce across thread counts (see DEVIATIONS). Fresh-checkout V0: see section 6. |
+| V0 known routes | PASS with caveat | 3/3 routes recovered on rerun and in a fresh checkout, but the BOUND numbers do not reproduce across thread counts (see DEVIATIONS). |
 | E1 | EXPLORATORY | 11 trained units + untrained models. Binding 0.78-1.00, source 0.97-1.00, value 0.47-0.82. Confirm split exposed. |
 | E2A | EXPLORATORY, no reliable effect | Pooled: legacy s1_BIND contrast -0.02 (null); det s5_SHUF set B -0.58, confirm +1.01 (opposite signs). |
 | E2B | BLOCKED (by design) | Only meaningful if E2A clears on dev; it did not. |
@@ -80,7 +80,7 @@ The toy confirmation skins (`deploy`, `export`, `sched`, `tenant`) have been rea
 
 ## 6. Independent verification
 
-In a fresh clone of `pythia-run` with a new virtualenv (it reuses this container's installed torch/transformers, so dependency versions were not independently re-resolved): 45/45 light tests pass; smoke reproduces the hash `c9459d63...`. The fresh V0 rerun is recorded in `reports/FRESH_VERIFICATION.md` when complete. Not yet done independently: recomputing margins, competence and paired contrasts from raw outputs in a separate script, and a split-overlap check; the E4 aggregate recomputes competence from stored checkpoints, which is one recomputation but not an independent implementation.
+In a fresh clone of `pythia-run` with a new virtualenv (it reuses this container's installed torch/transformers, so dependency versions were not independently re-resolved): 45/45 light tests pass; smoke reproduces the hash `c9459d63...`. Fresh V0 reproduced the in-place rerun (3/3 routes recovered; see `reports/FRESH_VERIFICATION.md`). `scripts/independent_recompute.py` re-scores all 10 E4 units with a separate scoring implementation: accuracy and S agree with the stored values to 1.1e-4 (`reports/INDEPENDENT_RECOMPUTE.md`), and skin and entity-ID splits do not overlap. Not done: an independent E2A slice rerun in the fresh checkout, and failure-path tests beyond the existing suite.
 
 Versions: Python 3.13.18, torch 2.6.0+cu124 (CPU use), transformers 4.57.6, numpy 2.5.3, scikit-learn 1.9.1. Model configs: `configs/models/*.yaml` (pinned revisions; sha256 prefixes 70m `5f9d1fc3...`, 160m `4616e869...`, 410m `9810dbaa...`).
 
