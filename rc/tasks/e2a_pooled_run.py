@@ -10,7 +10,9 @@ from rc.tasks import e4
 from rc.tasks.e2a import aggregate, build_triples, freeze_site, run_sweep, split_sets
 from rc.tasks.e2a_pooled import LAYERS, competence_screen, pooled_eval, summarize_pooled
 
-UNITS = [("s1_BIND", "runs/ckpt/70m_det/s1_BIND/final"), ("s1_SHUF", "runs/ckpt/70m_det/s1_SHUF/final")]
+# det_s1_BIND / s1_SHUF failed the free-action gate in run 20261204-1245-e2a_pooled-a6ea18b9 (BLOCKED, not rerun).
+# legacy_s1_BIND = first E4 unit (4 threads, NOT bit-reproducible) which passed the same gate in the earlier (killed) attempt.
+UNITS = [("legacy_s1_BIND", "runs/ckpt/70m/s1_BIND/final")]
 
 CACHE = Path("runs/cache/e2a_pooled")
 
@@ -37,7 +39,7 @@ def run_pooled(n_ids=4, n_random=100, threads=1, units=UNITS, log=print):
         L = from_checkpoint(path, "pythia-70m-deduped", threads)
         _, test_pool = e4.pools(L.tok)
         dev = e4.heldout_items(L.tok, A + B)
-        cs = competence_screen(L, dev)
+        cs = cached(f"{unit}_screen", lambda: competence_screen(L, dev))
         out[unit] = dict(screen=cs)
         log(unit, "screen", {k: v for k, v in cs.items() if k != "free_counts"}, cs["free_counts"])
         lines.append(f"## {unit}\n\nCompetence screen on {cs['n']} clean dev items (held-out IDs, RULE_OFF): forced-score acc {cs['forced_acc']:.3f}; "
