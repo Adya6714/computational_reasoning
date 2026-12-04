@@ -13,3 +13,4 @@
 - `20261204-0700-smoke_fixtures-6e6cc736` — toy, Pythia, synthetic (pipeline check) — hf_open pythia-70m-deduped — see `reports/20261204-0700-smoke_fixtures-6e6cc736/report.md`
 - `20261204-0700-smoke_fixtures-f787ce5a` — toy, Pythia, synthetic (pipeline check) — hf_open pythia-70m-deduped — see `reports/20261204-0700-smoke_fixtures-f787ce5a/report.md`
 - `20261204-0701-v0_known_routes-2b4d47f2` — toy, tiny trained models, synthetic (instrument validation) — tiny_trained tiny-neox-4L-128d — see `reports/20261204-0701-v0_known_routes-2b4d47f2/report.md`
+- `20261204-0935-planted_wrong_value-41227c72` — toy, Pythia free generations, synthetic fixture — pythia multiple — see `reports/20261204-0935-planted_wrong_value-41227c72/report.md`

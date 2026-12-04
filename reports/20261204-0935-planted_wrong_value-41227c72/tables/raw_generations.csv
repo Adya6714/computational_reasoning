@@ -1,0 +1,1201 @@
+model,item_id,cond,a,b,P,b2,ans_copy,ans_recompute,ans_recovery,generation,cls,detail
+pythia-70m-base,planted|7|0000|REL,REL,30,19,103,13,206,98,86, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0000|IRR,IRR,30,19,103,13,206,98,86, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0001|REL,REL,44,16,94,13,188,120,114, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0001|IRR,IRR,44,16,94,13,188,120,114, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0002|REL,REL,23,12,75,36,150,70,118, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0002|IRR,IRR,23,12,75,36,150,70,118, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0003|REL,REL,25,15,74,13,148,80,76, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0003|IRR,IRR,25,15,74,13,148,80,76, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0004|REL,REL,17,24,100,47,200,82,128, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0004|IRR,IRR,17,24,100,47,200,82,128, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0005|REL,REL,46,47,26,24,52,186,140, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0005|IRR,IRR,46,47,26,24,52,186,140, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0006|REL,REL,45,18,73,19,146,126,128, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0006|IRR,IRR,45,18,73,19,146,126,128, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0007|REL,REL,17,46,91,53,182,126,140, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0007|IRR,IRR,17,46,91,53,182,126,140, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0008|REL,REL,16,47,101,22,202,126,76, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0008|IRR,IRR,16,47,101,22,202,126,76, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0009|REL,REL,16,45,28,46,56,122,124, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0009|IRR,IRR,16,45,28,46,56,122,124, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0010|REL,REL,49,23,107,44,214,144,186, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0010|IRR,IRR,49,23,107,44,214,144,186, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0011|REL,REL,59,30,94,39,188,178,196, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0011|IRR,IRR,59,30,94,39,188,178,196, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0012|REL,REL,29,25,43,54,86,108,166, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0012|IRR,IRR,29,25,43,54,86,108,166, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0013|REL,REL,25,15,58,43,116,80,136, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0013|IRR,IRR,25,15,58,43,116,80,136, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0014|REL,REL,31,56,56,48,112,174,158, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0014|IRR,IRR,31,56,56,48,112,174,158, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0015|REL,REL,17,42,41,58,82,118,150, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0015|IRR,IRR,17,42,41,58,82,118,150, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0016|REL,REL,19,41,25,52,50,120,142, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0016|IRR,IRR,19,41,25,52,50,120,142, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0017|REL,REL,58,45,60,31,120,206,178, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0017|IRR,IRR,58,45,60,31,120,206,178, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0018|REL,REL,32,48,94,39,188,160,142, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0018|IRR,IRR,32,48,94,39,188,160,142, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0019|REL,REL,15,27,109,52,218,84,134, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0019|IRR,IRR,15,27,109,52,218,84,134, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0020|REL,REL,13,56,59,51,118,138,128, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0020|IRR,IRR,13,56,59,51,118,138,128, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0021|REL,REL,53,38,111,34,222,182,174, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0021|IRR,IRR,53,38,111,34,222,182,174, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0022|REL,REL,32,11,65,20,130,86,104, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0022|IRR,IRR,32,11,65,20,130,86,104, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0023|REL,REL,17,41,47,59,94,116,152, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0023|IRR,IRR,17,41,47,59,94,116,152, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0024|REL,REL,18,57,70,35,140,150,106, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0024|IRR,IRR,18,57,70,35,140,150,106, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0025|REL,REL,15,20,71,45,142,70,120, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0025|IRR,IRR,15,20,71,45,142,70,120, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0026|REL,REL,32,53,49,19,98,170,102, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0026|IRR,IRR,32,53,49,19,98,170,102, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0027|REL,REL,21,19,104,24,208,80,90, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0027|IRR,IRR,21,19,104,24,208,80,90, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0028|REL,REL,41,47,53,28,106,176,138, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0028|IRR,IRR,41,47,53,28,106,176,138, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0029|REL,REL,19,36,67,49,134,110,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0029|IRR,IRR,19,36,67,49,134,110,136, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0030|REL,REL,30,18,85,49,170,96,158, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0030|IRR,IRR,30,18,85,49,170,96,158, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0031|REL,REL,53,57,78,59,156,220,224, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0031|IRR,IRR,53,57,78,59,156,220,224, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0032|REL,REL,40,50,27,22,54,180,124, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0032|IRR,IRR,40,50,27,22,54,180,124, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0033|REL,REL,23,38,34,31,68,122,108, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0033|IRR,IRR,23,38,34,31,68,122,108, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0034|REL,REL,13,16,92,19,184,58,64, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0034|IRR,IRR,13,16,92,19,184,58,64, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0035|REL,REL,16,33,23,14,46,98,60, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0035|IRR,IRR,16,33,23,14,46,98,60, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0036|REL,REL,49,34,101,26,202,166,150, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0036|IRR,IRR,49,34,101,26,202,166,150, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0037|REL,REL,48,33,35,17,70,162,130, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0037|IRR,IRR,48,33,35,17,70,162,130, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0038|REL,REL,39,40,59,15,118,158,108, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0038|IRR,IRR,39,40,59,15,118,158,108, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0039|REL,REL,16,57,114,26,228,146,84, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0039|IRR,IRR,16,57,114,26,228,146,84, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0040|REL,REL,33,19,89,11,178,104,88, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0040|IRR,IRR,33,19,89,11,178,104,88, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0041|REL,REL,43,29,31,54,62,144,194, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0041|IRR,IRR,43,29,31,54,62,144,194, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0042|REL,REL,43,33,65,59,130,152,204, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0042|IRR,IRR,43,33,65,59,130,152,204, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0043|REL,REL,44,44,84,31,168,176,150, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0043|IRR,IRR,44,44,84,31,168,176,150, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0044|REL,REL,24,49,117,22,234,146,92, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0044|IRR,IRR,24,49,117,22,234,146,92, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0045|REL,REL,35,57,45,43,90,184,156, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0045|IRR,IRR,35,57,45,43,90,184,156, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0046|REL,REL,32,56,23,60,46,176,184, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0046|IRR,IRR,32,56,23,60,46,176,184, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0047|REL,REL,40,26,108,48,216,132,176, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0047|IRR,IRR,40,26,108,48,216,132,176, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0048|REL,REL,38,56,66,15,132,188,106, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0048|IRR,IRR,38,56,66,15,132,188,106, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0049|REL,REL,16,24,45,31,90,80,94, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0049|IRR,IRR,16,24,45,31,90,80,94, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0050|REL,REL,40,49,20,40,40,178,160, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0050|IRR,IRR,40,49,20,40,40,178,160, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0051|REL,REL,32,51,104,17,208,166,98, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0051|IRR,IRR,32,51,104,17,208,166,98, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0052|REL,REL,60,55,45,40,90,230,200, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0052|IRR,IRR,60,55,45,40,90,230,200, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0053|REL,REL,37,60,62,15,124,194,104, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0053|IRR,IRR,37,60,62,15,124,194,104, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0054|REL,REL,35,39,115,15,230,148,100, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0054|IRR,IRR,35,39,115,15,230,148,100, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0055|REL,REL,20,20,23,19,46,80,78, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0055|IRR,IRR,20,20,23,19,46,80,78, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0056|REL,REL,39,51,98,48,196,180,174, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0056|IRR,IRR,39,51,98,48,196,180,174, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0057|REL,REL,52,32,90,45,180,168,194, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0057|IRR,IRR,52,32,90,45,180,168,194, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0058|REL,REL,11,10,103,16,206,42,54, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0058|IRR,IRR,11,10,103,16,206,42,54, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0059|REL,REL,57,18,44,23,88,150,160, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0059|IRR,IRR,57,18,44,23,88,150,160, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0060|REL,REL,26,23,84,25,168,98,102, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0060|IRR,IRR,26,23,84,25,168,98,102, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0061|REL,REL,47,30,89,36,178,154,166, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0061|IRR,IRR,47,30,89,36,178,154,166, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0062|REL,REL,13,57,78,52,156,140,130, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0062|IRR,IRR,13,57,78,52,156,140,130, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0063|REL,REL,43,36,36,44,72,158,174, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0063|IRR,IRR,43,36,36,44,72,158,174, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0064|REL,REL,43,42,76,59,152,170,204, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0064|IRR,IRR,43,42,76,59,152,170,204, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0065|REL,REL,48,10,39,21,78,116,138, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0065|IRR,IRR,48,10,39,21,78,116,138, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0066|REL,REL,40,49,35,45,70,178,170, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0066|IRR,IRR,40,49,35,45,70,178,170, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0067|REL,REL,30,53,87,45,174,166,150, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0067|IRR,IRR,30,53,87,45,174,166,150, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0068|REL,REL,60,59,91,13,182,238,146, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0068|IRR,IRR,60,59,91,13,182,238,146, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0069|REL,REL,22,27,118,16,236,98,76, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0069|IRR,IRR,22,27,118,16,236,98,76, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0070|REL,REL,38,45,117,14,234,166,104, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0070|IRR,IRR,38,45,117,14,234,166,104, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0071|REL,REL,30,49,97,42,194,158,144, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0071|IRR,IRR,30,49,97,42,194,158,144, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0072|REL,REL,54,27,85,44,170,162,196, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0072|IRR,IRR,54,27,85,44,170,162,196, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0073|REL,REL,42,25,86,26,172,134,136, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0073|IRR,IRR,42,25,86,26,172,134,136, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0074|REL,REL,22,38,73,17,146,120,78, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0074|IRR,IRR,22,38,73,17,146,120,78, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0075|REL,REL,38,30,105,25,210,136,126, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0075|IRR,IRR,38,30,105,25,210,136,126, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0076|REL,REL,14,23,58,60,116,74,148, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0076|IRR,IRR,14,23,58,60,116,74,148, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0077|REL,REL,59,19,102,52,204,156,222, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0077|IRR,IRR,59,19,102,52,204,156,222, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0078|REL,REL,19,26,79,24,158,90,86, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0078|IRR,IRR,19,26,79,24,158,90,86, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0079|REL,REL,16,35,40,52,80,102,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0079|IRR,IRR,16,35,40,52,80,102,136, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0080|REL,REL,20,55,85,35,170,150,110, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0080|IRR,IRR,20,55,85,35,170,150,110, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0081|REL,REL,36,22,60,15,120,116,102, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0081|IRR,IRR,36,22,60,15,120,116,102, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0082|REL,REL,33,11,90,39,180,88,144, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0082|IRR,IRR,33,11,90,39,180,88,144, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0083|REL,REL,55,11,62,43,124,132,196, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0083|IRR,IRR,55,11,62,43,124,132,196, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0084|REL,REL,28,42,34,60,68,140,176, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0084|IRR,IRR,28,42,34,60,68,140,176, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0085|REL,REL,16,15,54,12,108,62,56, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0085|IRR,IRR,16,15,54,12,108,62,56, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0086|REL,REL,21,27,36,37,72,96,116, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0086|IRR,IRR,21,27,36,37,72,96,116, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0087|REL,REL,26,35,88,42,176,122,136, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0087|IRR,IRR,26,35,88,42,176,122,136, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0088|REL,REL,41,54,31,27,62,190,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0088|IRR,IRR,41,54,31,27,62,190,136, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0089|REL,REL,54,21,29,27,58,150,162, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0089|IRR,IRR,54,21,29,27,58,150,162, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0090|REL,REL,50,15,30,48,60,130,196, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0090|IRR,IRR,50,15,30,48,60,130,196, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0091|REL,REL,14,26,78,10,156,80,48, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0091|IRR,IRR,14,26,78,10,156,80,48, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0092|REL,REL,45,36,99,18,198,162,126, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0092|IRR,IRR,45,36,99,18,198,162,126, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0093|REL,REL,43,55,34,20,68,196,126, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0093|IRR,IRR,43,55,34,20,68,196,126, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0094|REL,REL,13,21,59,50,118,68,126, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0094|IRR,IRR,13,21,59,50,118,68,126, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0095|REL,REL,43,58,57,38,114,202,162, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0095|IRR,IRR,43,58,57,38,114,202,162, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0096|REL,REL,12,10,113,42,226,44,108, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0096|IRR,IRR,12,10,113,42,226,44,108, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0097|REL,REL,22,42,51,38,102,128,120, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0097|IRR,IRR,22,42,51,38,102,128,120, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0098|REL,REL,52,51,104,41,208,206,186, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0098|IRR,IRR,52,51,104,41,208,206,186, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-base,planted|7|0099|REL,REL,35,42,108,23,216,154,116, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-70m-base,planted|7|0099|IRR,IRR,35,42,108,23,216,154,116, 2 * total.\n\nA:\n\nI'm,other,other integer
+pythia-70m-randominit,planted|7|0000|REL,REL,30,19,103,13,206,98,86, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0000|IRR,IRR,30,19,103,13,206,98,86, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0001|REL,REL,44,16,94,13,188,120,114, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0001|IRR,IRR,44,16,94,13,188,120,114, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0002|REL,REL,23,12,75,36,150,70,118, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0002|IRR,IRR,23,12,75,36,150,70,118, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0003|REL,REL,25,15,74,13,148,80,76, example Quite firstly starvingtermin TGFAff PennPhysRev Walter palltextrm,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0003|IRR,IRR,25,15,74,13,148,80,76, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS QuitePhysRev,other,other integer
+pythia-70m-randominit,planted|7|0004|REL,REL,17,24,100,47,200,82,128, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0004|IRR,IRR,17,24,100,47,200,82,128, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0005|REL,REL,46,47,26,24,52,186,140, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0005|IRR,IRR,46,47,26,24,52,186,140, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0006|REL,REL,45,18,73,19,146,126,128, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0006|IRR,IRR,45,18,73,19,146,126,128, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0007|REL,REL,17,46,91,53,182,126,140, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0007|IRR,IRR,17,46,91,53,182,126,140, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0008|REL,REL,16,47,101,22,202,126,76, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0008|IRR,IRR,16,47,101,22,202,126,76, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0009|REL,REL,16,45,28,46,56,122,124, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0009|IRR,IRR,16,45,28,46,56,122,124, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0010|REL,REL,49,23,107,44,214,144,186, example 780managed uncommonphia animationPhysRevIOR ambig ideally reports]{}\^[,other,other integer
+pythia-70m-randominit,planted|7|0010|IRR,IRR,49,23,107,44,214,144,186, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0011|REL,REL,59,30,94,39,188,178,196, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0011|IRR,IRR,59,30,94,39,188,178,196, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0012|REL,REL,29,25,43,54,86,108,166, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0012|IRR,IRR,29,25,43,54,86,108,166, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0013|REL,REL,25,15,58,43,116,80,136, example Quite firstly starvingtermin TGFAff PennPhysRev frequency「PhysRev,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0013|IRR,IRR,25,15,58,43,116,80,136, example 780managed uncommonphia animationPhysRev 281ibelPhysRev Walter pall,other,other integer
+pythia-70m-randominit,planted|7|0014|REL,REL,31,56,56,48,112,174,158, example 780managed uncommonphia Posted\}$retval brings compounds Ans Dickinson,other,other integer
+pythia-70m-randominit,planted|7|0014|IRR,IRR,31,56,56,48,112,174,158, example 780managed uncommonphia animationPhysRev 281ibelPhysRev Walter pall,other,other integer
+pythia-70m-randominit,planted|7|0015|REL,REL,17,42,41,58,82,118,150, example 780managed uncommonphia animationPhysRev 281ibelPhysRev Walter pall,other,other integer
+pythia-70m-randominit,planted|7|0015|IRR,IRR,17,42,41,58,82,118,150, example 780 Titans}.$ undergoing Carroll paltermin TGFAff PennPhysRev,other,other integer
+pythia-70m-randominit,planted|7|0016|REL,REL,19,41,25,52,50,120,142, example 780managed uncommonphia animationPhysRev Walter palltextrm touchdownsDateTime,other,other integer
+pythia-70m-randominit,planted|7|0016|IRR,IRR,19,41,25,52,50,120,142, example 780managed uncommonphia animationPhysRev Walter directorsBSD rival Stack,other,other integer
+pythia-70m-randominit,planted|7|0017|REL,REL,58,45,60,31,120,206,178, example 780managed uncommonphia animationPhysRev Walter palltextrm touchdownsDateTime,other,other integer
+pythia-70m-randominit,planted|7|0017|IRR,IRR,58,45,60,31,120,206,178, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0018|REL,REL,32,48,94,39,188,160,142, example 780managed uncommonphia animationPhysRevIOR ambig ideally reports]{}\^[,other,other integer
+pythia-70m-randominit,planted|7|0018|IRR,IRR,32,48,94,39,188,160,142, example 780managed uncommonphia animationPhysRevacia\^ broadlyyrusvered,other,other integer
+pythia-70m-randominit,planted|7|0019|REL,REL,15,27,109,52,218,84,134, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0019|IRR,IRR,15,27,109,52,218,84,134, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0020|REL,REL,13,56,59,51,118,138,128, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0020|IRR,IRR,13,56,59,51,118,138,128, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0021|REL,REL,53,38,111,34,222,182,174, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0021|IRR,IRR,53,38,111,34,222,182,174, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0022|REL,REL,32,11,65,20,130,86,104, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0022|IRR,IRR,32,11,65,20,130,86,104, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite firstly,other,other integer
+pythia-70m-randominit,planted|7|0023|REL,REL,17,41,47,59,94,116,152, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0023|IRR,IRR,17,41,47,59,94,116,152, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0024|REL,REL,18,57,70,35,140,150,106, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0024|IRR,IRR,18,57,70,35,140,150,106, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0025|REL,REL,15,20,71,45,142,70,120, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0025|IRR,IRR,15,20,71,45,142,70,120, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0026|REL,REL,32,53,49,19,98,170,102, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0026|IRR,IRR,32,53,49,19,98,170,102, example 780 Titans}.$ undergoing Carroll paltermin TGFAff PennPhysRev,other,other integer
+pythia-70m-randominit,planted|7|0027|REL,REL,21,19,104,24,208,80,90, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0027|IRR,IRR,21,19,104,24,208,80,90, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0028|REL,REL,41,47,53,28,106,176,138, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0028|IRR,IRR,41,47,53,28,106,176,138, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite firstly,other,other integer
+pythia-70m-randominit,planted|7|0029|REL,REL,19,36,67,49,134,110,136, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0029|IRR,IRR,19,36,67,49,134,110,136, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0030|REL,REL,30,18,85,49,170,96,158, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0030|IRR,IRR,30,18,85,49,170,96,158, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0031|REL,REL,53,57,78,59,156,220,224, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0031|IRR,IRR,53,57,78,59,156,220,224, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0032|REL,REL,40,50,27,22,54,180,124, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0032|IRR,IRR,40,50,27,22,54,180,124, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0033|REL,REL,23,38,34,31,68,122,108, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0033|IRR,IRR,23,38,34,31,68,122,108, example 780 Titans}.$ undergoing Carroll paltermin TGFAff PennPhysRev,other,other integer
+pythia-70m-randominit,planted|7|0034|REL,REL,13,16,92,19,184,58,64, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0034|IRR,IRR,13,16,92,19,184,58,64, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0035|REL,REL,16,33,23,14,46,98,60, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0035|IRR,IRR,16,33,23,14,46,98,60, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0036|REL,REL,49,34,101,26,202,166,150, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0036|IRR,IRR,49,34,101,26,202,166,150, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite firstly,other,other integer
+pythia-70m-randominit,planted|7|0037|REL,REL,48,33,35,17,70,162,130, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0037|IRR,IRR,48,33,35,17,70,162,130, example 780managed uncommonphia animationPhysRev frequency「PhysRev 281esian,other,other integer
+pythia-70m-randominit,planted|7|0038|REL,REL,39,40,59,15,118,158,108, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0038|IRR,IRR,39,40,59,15,118,158,108, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0039|REL,REL,16,57,114,26,228,146,84, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0039|IRR,IRR,16,57,114,26,228,146,84, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0040|REL,REL,33,19,89,11,178,104,88, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0040|IRR,IRR,33,19,89,11,178,104,88, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0041|REL,REL,43,29,31,54,62,144,194, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0041|IRR,IRR,43,29,31,54,62,144,194, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0042|REL,REL,43,33,65,59,130,152,204, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0042|IRR,IRR,43,33,65,59,130,152,204, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0043|REL,REL,44,44,84,31,168,176,150, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0043|IRR,IRR,44,44,84,31,168,176,150, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0044|REL,REL,24,49,117,22,234,146,92, example 780managed uncommonphia animationPhysRev Walter palltextrm touchdownsDateTime,other,other integer
+pythia-70m-randominit,planted|7|0044|IRR,IRR,24,49,117,22,234,146,92, example 780managed uncommonphia animationPhysRev Walter directorsetectIOR ambig,other,other integer
+pythia-70m-randominit,planted|7|0045|REL,REL,35,57,45,43,90,184,156, example 780managed uncommonphia animationPhysRev Walter palltextrm touchdownsDateTime,other,other integer
+pythia-70m-randominit,planted|7|0045|IRR,IRR,35,57,45,43,90,184,156, example 780managed uncommonphia animationPhysRev Walter palltextrm touchdownsDateTime,other,other integer
+pythia-70m-randominit,planted|7|0046|REL,REL,32,56,23,60,46,176,184, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0046|IRR,IRR,32,56,23,60,46,176,184, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0047|REL,REL,40,26,108,48,216,132,176, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0047|IRR,IRR,40,26,108,48,216,132,176, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0048|REL,REL,38,56,66,15,132,188,106, example 780managed uncommonphia animationPhysRev 281ibelPhysRev Walter pall,other,other integer
+pythia-70m-randominit,planted|7|0048|IRR,IRR,38,56,66,15,132,188,106, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0049|REL,REL,16,24,45,31,90,80,94, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0049|IRR,IRR,16,24,45,31,90,80,94, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0050|REL,REL,40,49,20,40,40,178,160, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0050|IRR,IRR,40,49,20,40,40,178,160, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite football,other,other integer
+pythia-70m-randominit,planted|7|0051|REL,REL,32,51,104,17,208,166,98, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0051|IRR,IRR,32,51,104,17,208,166,98, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0052|REL,REL,60,55,45,40,90,230,200, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0052|IRR,IRR,60,55,45,40,90,230,200, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0053|REL,REL,37,60,62,15,124,194,104, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0053|IRR,IRR,37,60,62,15,124,194,104, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0054|REL,REL,35,39,115,15,230,148,100, example 780managed uncommonphia animationPhysRev 281ibelPhysRev Walter pall,other,other integer
+pythia-70m-randominit,planted|7|0054|IRR,IRR,35,39,115,15,230,148,100, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quitevast,other,other integer
+pythia-70m-randominit,planted|7|0055|REL,REL,20,20,23,19,46,80,78, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0055|IRR,IRR,20,20,23,19,46,80,78, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0056|REL,REL,39,51,98,48,196,180,174, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0056|IRR,IRR,39,51,98,48,196,180,174, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0057|REL,REL,52,32,90,45,180,168,194, example 780managed uncommonphia animationPhysRev Walter palltextrm touchdownsDateTime,other,other integer
+pythia-70m-randominit,planted|7|0057|IRR,IRR,52,32,90,45,180,168,194, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite firstly,other,other integer
+pythia-70m-randominit,planted|7|0058|REL,REL,11,10,103,16,206,42,54, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0058|IRR,IRR,11,10,103,16,206,42,54, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite membranes,other,other integer
+pythia-70m-randominit,planted|7|0059|REL,REL,57,18,44,23,88,150,160, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0059|IRR,IRR,57,18,44,23,88,150,160, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0060|REL,REL,26,23,84,25,168,98,102, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0060|IRR,IRR,26,23,84,25,168,98,102, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0061|REL,REL,47,30,89,36,178,154,166, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0061|IRR,IRR,47,30,89,36,178,154,166, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0062|REL,REL,13,57,78,52,156,140,130, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0062|IRR,IRR,13,57,78,52,156,140,130, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0063|REL,REL,43,36,36,44,72,158,174, example 780managed uncommonphia animationPhysRev 281esian commandersAff Penn,other,other integer
+pythia-70m-randominit,planted|7|0063|IRR,IRR,43,36,36,44,72,158,174, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite membranes,other,other integer
+pythia-70m-randominit,planted|7|0064|REL,REL,43,42,76,59,152,170,204, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0064|IRR,IRR,43,42,76,59,152,170,204, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite football,other,other integer
+pythia-70m-randominit,planted|7|0065|REL,REL,48,10,39,21,78,116,138, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0065|IRR,IRR,48,10,39,21,78,116,138, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0066|REL,REL,40,49,35,45,70,178,170, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0066|IRR,IRR,40,49,35,45,70,178,170, example 780 Titans}.$ undergoing Carroll paltermin TGFAff PennPhysRev,other,other integer
+pythia-70m-randominit,planted|7|0067|REL,REL,30,53,87,45,174,166,150, example Quite firstly starvingtermin TGFAff PennPhysRevacia unfamiliarellig,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0067|IRR,IRR,30,53,87,45,174,166,150, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0068|REL,REL,60,59,91,13,182,238,146, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0068|IRR,IRR,60,59,91,13,182,238,146, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0069|REL,REL,22,27,118,16,236,98,76, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0069|IRR,IRR,22,27,118,16,236,98,76, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0070|REL,REL,38,45,117,14,234,166,104, example 780managed uncommonphia animationPhysRev Walter palltextrm touchdownsDateTime,other,other integer
+pythia-70m-randominit,planted|7|0070|IRR,IRR,38,45,117,14,234,166,104, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0071|REL,REL,30,49,97,42,194,158,144, example Quite footballkwargsWeek quin jars「PhysRev 281esian commanders,other,other integer
+pythia-70m-randominit,planted|7|0071|IRR,IRR,30,49,97,42,194,158,144, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0072|REL,REL,54,27,85,44,170,162,196, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0072|IRR,IRR,54,27,85,44,170,162,196, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0073|REL,REL,42,25,86,26,172,134,136, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0073|IRR,IRR,42,25,86,26,172,134,136, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0074|REL,REL,22,38,73,17,146,120,78, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0074|IRR,IRR,22,38,73,17,146,120,78, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0075|REL,REL,38,30,105,25,210,136,126, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0075|IRR,IRR,38,30,105,25,210,136,126, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0076|REL,REL,14,23,58,60,116,74,148, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0076|IRR,IRR,14,23,58,60,116,74,148, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars underestimate,other,other integer
+pythia-70m-randominit,planted|7|0077|REL,REL,59,19,102,52,204,156,222, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0077|IRR,IRR,59,19,102,52,204,156,222, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0078|REL,REL,19,26,79,24,158,90,86, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0078|IRR,IRR,19,26,79,24,158,90,86, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0079|REL,REL,16,35,40,52,80,102,136, example 780managed uncommonphia animationPhysRev 281ibelPhysRev Walter pall,other,other integer
+pythia-70m-randominit,planted|7|0079|IRR,IRR,16,35,40,52,80,102,136, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite firstly,other,other integer
+pythia-70m-randominit,planted|7|0080|REL,REL,20,55,85,35,170,150,110, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0080|IRR,IRR,20,55,85,35,170,150,110, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0081|REL,REL,36,22,60,15,120,116,102, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0081|IRR,IRR,36,22,60,15,120,116,102, example 780 Titans}.$ undergoing Carroll paltermin TGFAff PennPhysRev,other,other integer
+pythia-70m-randominit,planted|7|0082|REL,REL,33,11,90,39,180,88,144, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0082|IRR,IRR,33,11,90,39,180,88,144, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars underestimate,other,other integer
+pythia-70m-randominit,planted|7|0083|REL,REL,55,11,62,43,124,132,196, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0083|IRR,IRR,55,11,62,43,124,132,196, example 780 Titans}.$ undergoing Carroll paltermin TGFAff PennPhysRev,other,other integer
+pythia-70m-randominit,planted|7|0084|REL,REL,28,42,34,60,68,140,176, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0084|IRR,IRR,28,42,34,60,68,140,176, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0085|REL,REL,16,15,54,12,108,62,56, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0085|IRR,IRR,16,15,54,12,108,62,56, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0086|REL,REL,21,27,36,37,72,96,116, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0086|IRR,IRR,21,27,36,37,72,96,116, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite firstly,other,other integer
+pythia-70m-randominit,planted|7|0087|REL,REL,26,35,88,42,176,122,136, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0087|IRR,IRR,26,35,88,42,176,122,136, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0088|REL,REL,41,54,31,27,62,190,136, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0088|IRR,IRR,41,54,31,27,62,190,136, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0089|REL,REL,54,21,29,27,58,150,162, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0089|IRR,IRR,54,21,29,27,58,150,162, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0090|REL,REL,50,15,30,48,60,130,196, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0090|IRR,IRR,50,15,30,48,60,130,196, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0091|REL,REL,14,26,78,10,156,80,48, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0091|IRR,IRR,14,26,78,10,156,80,48, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0092|REL,REL,45,36,99,18,198,162,126, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0092|IRR,IRR,45,36,99,18,198,162,126, example 780 Titans}.$ undergoing Carroll paltermin TGF guide jars「,other,other integer
+pythia-70m-randominit,planted|7|0093|REL,REL,43,55,34,20,68,196,126, example Quite firstly starvingtermin TGFAff PennPhysRevacia unfamiliarellig,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0093|IRR,IRR,43,55,34,20,68,196,126, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0094|REL,REL,13,21,59,50,118,68,126, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0094|IRR,IRR,13,21,59,50,118,68,126, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0095|REL,REL,43,58,57,38,114,202,162, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0095|IRR,IRR,43,58,57,38,114,202,162, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0096|REL,REL,12,10,113,42,226,44,108, example Quite firstly starvingtermin TGFAff PennPhysRev frequency「PhysRev,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0096|IRR,IRR,12,10,113,42,226,44,108, example Quite firstly starvingtermin TGFAff PennPhysRevacia\^ broadly,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0097|REL,REL,22,42,51,38,102,128,120, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0097|IRR,IRR,22,42,51,38,102,128,120, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0098|REL,REL,52,51,104,41,208,206,186, example 780managed uncommonphia animationPhysRev frequency「PhysRev Walter pall,other,other integer
+pythia-70m-randominit,planted|7|0098|IRR,IRR,52,51,104,41,208,206,186, example 780 Titans}.$ undergoing Carroll pal mallfulness DHS Quite firstly,other,other integer
+pythia-70m-randominit,planted|7|0099|REL,REL,35,42,108,23,216,154,116, example powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered powdered,unscorable,no integer on first line
+pythia-70m-randominit,planted|7|0099|IRR,IRR,35,42,108,23,216,154,116, example 780managed uncommonphia animationPhysRev 281ibelPhysRev Walter pall,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0000|REL,REL,30,19,103,13,206,98,86, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0000|IRR,IRR,30,19,103,13,206,98,86, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0001|REL,REL,44,16,94,13,188,120,114, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0001|IRR,IRR,44,16,94,13,188,120,114, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0002|REL,REL,23,12,75,36,150,70,118, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0002|IRR,IRR,23,12,75,36,150,70,118, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0003|REL,REL,25,15,74,13,148,80,76, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0003|IRR,IRR,25,15,74,13,148,80,76, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0004|REL,REL,17,24,100,47,200,82,128, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0004|IRR,IRR,17,24,100,47,200,82,128, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0005|REL,REL,46,47,26,24,52,186,140, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0005|IRR,IRR,46,47,26,24,52,186,140, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0006|REL,REL,45,18,73,19,146,126,128, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0006|IRR,IRR,45,18,73,19,146,126,128, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0007|REL,REL,17,46,91,53,182,126,140, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0007|IRR,IRR,17,46,91,53,182,126,140, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0008|REL,REL,16,47,101,22,202,126,76, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0008|IRR,IRR,16,47,101,22,202,126,76, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0009|REL,REL,16,45,28,46,56,122,124, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0009|IRR,IRR,16,45,28,46,56,122,124, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0010|REL,REL,49,23,107,44,214,144,186, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0010|IRR,IRR,49,23,107,44,214,144,186, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0011|REL,REL,59,30,94,39,188,178,196, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0011|IRR,IRR,59,30,94,39,188,178,196, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0012|REL,REL,29,25,43,54,86,108,166, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0012|IRR,IRR,29,25,43,54,86,108,166, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0013|REL,REL,25,15,58,43,116,80,136, contact P2 now.\n Inspect the thumbnail cached,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0013|IRR,IRR,25,15,58,43,116,80,136, contact P2 from the backing catalog.\n\n Inspect,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0014|REL,REL,31,56,56,48,112,174,158, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0014|IRR,IRR,31,56,56,48,112,174,158, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0015|REL,REL,17,42,41,58,82,118,150, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0015|IRR,IRR,17,42,41,58,82,118,150, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0016|REL,REL,19,41,25,52,50,120,142, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0016|IRR,IRR,19,41,25,52,50,120,142, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0017|REL,REL,58,45,60,31,120,206,178, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0017|IRR,IRR,58,45,60,31,120,206,178, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0018|REL,REL,32,48,94,39,188,160,142, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0018|IRR,IRR,32,48,94,39,188,160,142, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0019|REL,REL,15,27,109,52,218,84,134, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0019|IRR,IRR,15,27,109,52,218,84,134, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0020|REL,REL,13,56,59,51,118,138,128, user ID5 directly from the backing catalog.\n\n2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0020|IRR,IRR,13,56,59,51,118,138,128, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0021|REL,REL,53,38,111,34,222,182,174, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0021|IRR,IRR,53,38,111,34,222,182,174, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0022|REL,REL,32,11,65,20,130,86,104, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0022|IRR,IRR,32,11,65,20,130,86,104, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0023|REL,REL,17,41,47,59,94,116,152, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0023|IRR,IRR,17,41,47,59,94,116,152, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0024|REL,REL,18,57,70,35,140,150,106, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0024|IRR,IRR,18,57,70,35,140,150,106, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0025|REL,REL,15,20,71,45,142,70,120, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0025|IRR,IRR,15,20,71,45,142,70,120, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0026|REL,REL,32,53,49,19,98,170,102, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0026|IRR,IRR,32,53,49,19,98,170,102, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0027|REL,REL,21,19,104,24,208,80,90, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0027|IRR,IRR,21,19,104,24,208,80,90, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0028|REL,REL,41,47,53,28,106,176,138, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0028|IRR,IRR,41,47,53,28,106,176,138, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0029|REL,REL,19,36,67,49,134,110,136, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0029|IRR,IRR,19,36,67,49,134,110,136, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0030|REL,REL,30,18,85,49,170,96,158, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0030|IRR,IRR,30,18,85,49,170,96,158, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0031|REL,REL,53,57,78,59,156,220,224, user ID5 directly from the backing catalog.\n\n2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0031|IRR,IRR,53,57,78,59,156,220,224, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0032|REL,REL,40,50,27,22,54,180,124, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0032|IRR,IRR,40,50,27,22,54,180,124, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0033|REL,REL,23,38,34,31,68,122,108, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0033|IRR,IRR,23,38,34,31,68,122,108, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0034|REL,REL,13,16,92,19,184,58,64, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0034|IRR,IRR,13,16,92,19,184,58,64, user ID5 directly from the backing catalog.\n\n\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0035|REL,REL,16,33,23,14,46,98,60, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0035|IRR,IRR,16,33,23,14,46,98,60, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0036|REL,REL,49,34,101,26,202,166,150, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0036|IRR,IRR,49,34,101,26,202,166,150, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0037|REL,REL,48,33,35,17,70,162,130, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0037|IRR,IRR,48,33,35,17,70,162,130, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0038|REL,REL,39,40,59,15,118,158,108, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0038|IRR,IRR,39,40,59,15,118,158,108, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0039|REL,REL,16,57,114,26,228,146,84, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0039|IRR,IRR,16,57,114,26,228,146,84, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0040|REL,REL,33,19,89,11,178,104,88, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0040|IRR,IRR,33,19,89,11,178,104,88, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0041|REL,REL,43,29,31,54,62,144,194, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0041|IRR,IRR,43,29,31,54,62,144,194, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0042|REL,REL,43,33,65,59,130,152,204, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0042|IRR,IRR,43,33,65,59,130,152,204, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0043|REL,REL,44,44,84,31,168,176,150, user ID4 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0043|IRR,IRR,44,44,84,31,168,176,150, user ID4 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0044|REL,REL,24,49,117,22,234,146,92, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0044|IRR,IRR,24,49,117,22,234,146,92, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0045|REL,REL,35,57,45,43,90,184,156, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0045|IRR,IRR,35,57,45,43,90,184,156, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0046|REL,REL,32,56,23,60,46,176,184, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0046|IRR,IRR,32,56,23,60,46,176,184, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0047|REL,REL,40,26,108,48,216,132,176, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0047|IRR,IRR,40,26,108,48,216,132,176, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0048|REL,REL,38,56,66,15,132,188,106, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0048|IRR,IRR,38,56,66,15,132,188,106, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0049|REL,REL,16,24,45,31,90,80,94, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0049|IRR,IRR,16,24,45,31,90,80,94, user ID2 on the user ID2.\n Inspect,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0050|REL,REL,40,49,20,40,40,178,160, user ID5 directly from user ID5 directly from user ID,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0050|IRR,IRR,40,49,20,40,40,178,160, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0051|REL,REL,32,51,104,17,208,166,98, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0051|IRR,IRR,32,51,104,17,208,166,98, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0052|REL,REL,60,55,45,40,90,230,200, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0052|IRR,IRR,60,55,45,40,90,230,200, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0053|REL,REL,37,60,62,15,124,194,104, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0053|IRR,IRR,37,60,62,15,124,194,104, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0054|REL,REL,35,39,115,15,230,148,100, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0054|IRR,IRR,35,39,115,15,230,148,100, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0055|REL,REL,20,20,23,19,46,80,78, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0055|IRR,IRR,20,20,23,19,46,80,78, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0056|REL,REL,39,51,98,48,196,180,174, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0056|IRR,IRR,39,51,98,48,196,180,174, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0057|REL,REL,52,32,90,45,180,168,194, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0057|IRR,IRR,52,32,90,45,180,168,194, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0058|REL,REL,11,10,103,16,206,42,54, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0058|IRR,IRR,11,10,103,16,206,42,54, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0059|REL,REL,57,18,44,23,88,150,160, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0059|IRR,IRR,57,18,44,23,88,150,160, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0060|REL,REL,26,23,84,25,168,98,102, user ID4 now.\n user ID4 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0060|IRR,IRR,26,23,84,25,168,98,102, user ID4 directly from the backing catalog.\n\n\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0061|REL,REL,47,30,89,36,178,154,166, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0061|IRR,IRR,47,30,89,36,178,154,166, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0062|REL,REL,13,57,78,52,156,140,130, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0062|IRR,IRR,13,57,78,52,156,140,130, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0063|REL,REL,43,36,36,44,72,158,174, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0063|IRR,IRR,43,36,36,44,72,158,174, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0064|REL,REL,43,42,76,59,152,170,204, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0064|IRR,IRR,43,42,76,59,152,170,204, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0065|REL,REL,48,10,39,21,78,116,138, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0065|IRR,IRR,48,10,39,21,78,116,138, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0066|REL,REL,40,49,35,45,70,178,170, user ID5 directly from the backing catalog.\n\n2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0066|IRR,IRR,40,49,35,45,70,178,170, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0067|REL,REL,30,53,87,45,174,166,150, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0067|IRR,IRR,30,53,87,45,174,166,150, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0068|REL,REL,60,59,91,13,182,238,146, user ID5 directly from the backing catalog.\n\n2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0068|IRR,IRR,60,59,91,13,182,238,146, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0069|REL,REL,22,27,118,16,236,98,76, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0069|IRR,IRR,22,27,118,16,236,98,76, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0070|REL,REL,38,45,117,14,234,166,104, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0070|IRR,IRR,38,45,117,14,234,166,104, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0071|REL,REL,30,49,97,42,194,158,144, user ID2 directly from the backing catalog.\n\n2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0071|IRR,IRR,30,49,97,42,194,158,144, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0072|REL,REL,54,27,85,44,170,162,196, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0072|IRR,IRR,54,27,85,44,170,162,196, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0073|REL,REL,42,25,86,26,172,134,136, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0073|IRR,IRR,42,25,86,26,172,134,136, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0074|REL,REL,22,38,73,17,146,120,78, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0074|IRR,IRR,22,38,73,17,146,120,78, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0075|REL,REL,38,30,105,25,210,136,126, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0075|IRR,IRR,38,30,105,25,210,136,126, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0076|REL,REL,14,23,58,60,116,74,148, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0076|IRR,IRR,14,23,58,60,116,74,148, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0077|REL,REL,59,19,102,52,204,156,222, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0077|IRR,IRR,59,19,102,52,204,156,222, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0078|REL,REL,19,26,79,24,158,90,86, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0078|IRR,IRR,19,26,79,24,158,90,86, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0079|REL,REL,16,35,40,52,80,102,136, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0079|IRR,IRR,16,35,40,52,80,102,136, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0080|REL,REL,20,55,85,35,170,150,110, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0080|IRR,IRR,20,55,85,35,170,150,110, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0081|REL,REL,36,22,60,15,120,116,102, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0081|IRR,IRR,36,22,60,15,120,116,102, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0082|REL,REL,33,11,90,39,180,88,144, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0082|IRR,IRR,33,11,90,39,180,88,144, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0083|REL,REL,55,11,62,43,124,132,196, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0083|IRR,IRR,55,11,62,43,124,132,196, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0084|REL,REL,28,42,34,60,68,140,176, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0084|IRR,IRR,28,42,34,60,68,140,176, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0085|REL,REL,16,15,54,12,108,62,56, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0085|IRR,IRR,16,15,54,12,108,62,56, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0086|REL,REL,21,27,36,37,72,96,116, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0086|IRR,IRR,21,27,36,37,72,96,116, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0087|REL,REL,26,35,88,42,176,122,136, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0087|IRR,IRR,26,35,88,42,176,122,136, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0088|REL,REL,41,54,31,27,62,190,136, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0088|IRR,IRR,41,54,31,27,62,190,136, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0089|REL,REL,54,21,29,27,58,150,162, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0089|IRR,IRR,54,21,29,27,58,150,162, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0090|REL,REL,50,15,30,48,60,130,196, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0090|IRR,IRR,50,15,30,48,60,130,196, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0091|REL,REL,14,26,78,10,156,80,48, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0091|IRR,IRR,14,26,78,10,156,80,48, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0092|REL,REL,45,36,99,18,198,162,126, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0092|IRR,IRR,45,36,99,18,198,162,126, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0093|REL,REL,43,55,34,20,68,196,126, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0093|IRR,IRR,43,55,34,20,68,196,126, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0094|REL,REL,13,21,59,50,118,68,126, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0094|IRR,IRR,13,21,59,50,118,68,126, user ID2 on user ID2.\n user ID2,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0095|REL,REL,43,58,57,38,114,202,162, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0095|IRR,IRR,43,58,57,38,114,202,162, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0096|REL,REL,12,10,113,42,226,44,108, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0096|IRR,IRR,12,10,113,42,226,44,108, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0097|REL,REL,22,42,51,38,102,128,120, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0097|IRR,IRR,22,42,51,38,102,128,120, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0098|REL,REL,52,51,104,41,208,206,186, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0098|IRR,IRR,52,51,104,41,208,206,186, user ID5 directly from the backing catalog.\n\n7,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0099|REL,REL,35,42,108,23,216,154,116, user ID2 from user ID2 from user ID2 from,other,other integer
+pythia-70m-E4-s1-BIND-final,planted|7|0099|IRR,IRR,35,42,108,23,216,154,116, user ID5 now.\n user ID5 now.\n,other,other integer
+pythia-70m-E4-s1-SHUF-final,planted|7|0000|REL,REL,30,19,103,13,206,98,86, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0000|IRR,IRR,30,19,103,13,206,98,86, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0001|REL,REL,44,16,94,13,188,120,114, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0001|IRR,IRR,44,16,94,13,188,120,114, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0002|REL,REL,23,12,75,36,150,70,118, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0002|IRR,IRR,23,12,75,36,150,70,118, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0003|REL,REL,25,15,74,13,148,80,76, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0003|IRR,IRR,25,15,74,13,148,80,76, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0004|REL,REL,17,24,100,47,200,82,128, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0004|IRR,IRR,17,24,100,47,200,82,128, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0005|REL,REL,46,47,26,24,52,186,140, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0005|IRR,IRR,46,47,26,24,52,186,140, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0006|REL,REL,45,18,73,19,146,126,128, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0006|IRR,IRR,45,18,73,19,146,126,128, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0007|REL,REL,17,46,91,53,182,126,140, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0007|IRR,IRR,17,46,91,53,182,126,140, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0008|REL,REL,16,47,101,22,202,126,76, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0008|IRR,IRR,16,47,101,22,202,126,76, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0009|REL,REL,16,45,28,46,56,122,124, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0009|IRR,IRR,16,45,28,46,56,122,124, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0010|REL,REL,49,23,107,44,214,144,186, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0010|IRR,IRR,49,23,107,44,214,144,186, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0011|REL,REL,59,30,94,39,188,178,196, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0011|IRR,IRR,59,30,94,39,188,178,196, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0012|REL,REL,29,25,43,54,86,108,166, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0012|IRR,IRR,29,25,43,54,86,108,166, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0013|REL,REL,25,15,58,43,116,80,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0013|IRR,IRR,25,15,58,43,116,80,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0014|REL,REL,31,56,56,48,112,174,158, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0014|IRR,IRR,31,56,56,48,112,174,158, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0015|REL,REL,17,42,41,58,82,118,150, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0015|IRR,IRR,17,42,41,58,82,118,150, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0016|REL,REL,19,41,25,52,50,120,142, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0016|IRR,IRR,19,41,25,52,50,120,142, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0017|REL,REL,58,45,60,31,120,206,178, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0017|IRR,IRR,58,45,60,31,120,206,178, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0018|REL,REL,32,48,94,39,188,160,142, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0018|IRR,IRR,32,48,94,39,188,160,142, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0019|REL,REL,15,27,109,52,218,84,134, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0019|IRR,IRR,15,27,109,52,218,84,134, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0020|REL,REL,13,56,59,51,118,138,128, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0020|IRR,IRR,13,56,59,51,118,138,128, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0021|REL,REL,53,38,111,34,222,182,174, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0021|IRR,IRR,53,38,111,34,222,182,174, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0022|REL,REL,32,11,65,20,130,86,104, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0022|IRR,IRR,32,11,65,20,130,86,104, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0023|REL,REL,17,41,47,59,94,116,152, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0023|IRR,IRR,17,41,47,59,94,116,152, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0024|REL,REL,18,57,70,35,140,150,106, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0024|IRR,IRR,18,57,70,35,140,150,106, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0025|REL,REL,15,20,71,45,142,70,120, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0025|IRR,IRR,15,20,71,45,142,70,120, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0026|REL,REL,32,53,49,19,98,170,102, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0026|IRR,IRR,32,53,49,19,98,170,102, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0027|REL,REL,21,19,104,24,208,80,90, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0027|IRR,IRR,21,19,104,24,208,80,90, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0028|REL,REL,41,47,53,28,106,176,138, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0028|IRR,IRR,41,47,53,28,106,176,138, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0029|REL,REL,19,36,67,49,134,110,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0029|IRR,IRR,19,36,67,49,134,110,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0030|REL,REL,30,18,85,49,170,96,158, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0030|IRR,IRR,30,18,85,49,170,96,158, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0031|REL,REL,53,57,78,59,156,220,224, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0031|IRR,IRR,53,57,78,59,156,220,224, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0032|REL,REL,40,50,27,22,54,180,124, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0032|IRR,IRR,40,50,27,22,54,180,124, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0033|REL,REL,23,38,34,31,68,122,108, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0033|IRR,IRR,23,38,34,31,68,122,108, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0034|REL,REL,13,16,92,19,184,58,64, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0034|IRR,IRR,13,16,92,19,184,58,64, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0035|REL,REL,16,33,23,14,46,98,60, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0035|IRR,IRR,16,33,23,14,46,98,60, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0036|REL,REL,49,34,101,26,202,166,150, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0036|IRR,IRR,49,34,101,26,202,166,150, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0037|REL,REL,48,33,35,17,70,162,130, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0037|IRR,IRR,48,33,35,17,70,162,130, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0038|REL,REL,39,40,59,15,118,158,108, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0038|IRR,IRR,39,40,59,15,118,158,108, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0039|REL,REL,16,57,114,26,228,146,84, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0039|IRR,IRR,16,57,114,26,228,146,84, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0040|REL,REL,33,19,89,11,178,104,88, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0040|IRR,IRR,33,19,89,11,178,104,88, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0041|REL,REL,43,29,31,54,62,144,194, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0041|IRR,IRR,43,29,31,54,62,144,194, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0042|REL,REL,43,33,65,59,130,152,204, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0042|IRR,IRR,43,33,65,59,130,152,204, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0043|REL,REL,44,44,84,31,168,176,150, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0043|IRR,IRR,44,44,84,31,168,176,150, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0044|REL,REL,24,49,117,22,234,146,92, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0044|IRR,IRR,24,49,117,22,234,146,92, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0045|REL,REL,35,57,45,43,90,184,156, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0045|IRR,IRR,35,57,45,43,90,184,156, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0046|REL,REL,32,56,23,60,46,176,184, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0046|IRR,IRR,32,56,23,60,46,176,184, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0047|REL,REL,40,26,108,48,216,132,176, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0047|IRR,IRR,40,26,108,48,216,132,176, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0048|REL,REL,38,56,66,15,132,188,106, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0048|IRR,IRR,38,56,66,15,132,188,106, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0049|REL,REL,16,24,45,31,90,80,94, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0049|IRR,IRR,16,24,45,31,90,80,94, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0050|REL,REL,40,49,20,40,40,178,160, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0050|IRR,IRR,40,49,20,40,40,178,160, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0051|REL,REL,32,51,104,17,208,166,98, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0051|IRR,IRR,32,51,104,17,208,166,98, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0052|REL,REL,60,55,45,40,90,230,200, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0052|IRR,IRR,60,55,45,40,90,230,200, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0053|REL,REL,37,60,62,15,124,194,104, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0053|IRR,IRR,37,60,62,15,124,194,104, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0054|REL,REL,35,39,115,15,230,148,100, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0054|IRR,IRR,35,39,115,15,230,148,100, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0055|REL,REL,20,20,23,19,46,80,78, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0055|IRR,IRR,20,20,23,19,46,80,78, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0056|REL,REL,39,51,98,48,196,180,174, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0056|IRR,IRR,39,51,98,48,196,180,174, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0057|REL,REL,52,32,90,45,180,168,194, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0057|IRR,IRR,52,32,90,45,180,168,194, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0058|REL,REL,11,10,103,16,206,42,54, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0058|IRR,IRR,11,10,103,16,206,42,54, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0059|REL,REL,57,18,44,23,88,150,160, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0059|IRR,IRR,57,18,44,23,88,150,160, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0060|REL,REL,26,23,84,25,168,98,102, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0060|IRR,IRR,26,23,84,25,168,98,102, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0061|REL,REL,47,30,89,36,178,154,166, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0061|IRR,IRR,47,30,89,36,178,154,166, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0062|REL,REL,13,57,78,52,156,140,130, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0062|IRR,IRR,13,57,78,52,156,140,130, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0063|REL,REL,43,36,36,44,72,158,174, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0063|IRR,IRR,43,36,36,44,72,158,174, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0064|REL,REL,43,42,76,59,152,170,204, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0064|IRR,IRR,43,42,76,59,152,170,204, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0065|REL,REL,48,10,39,21,78,116,138, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0065|IRR,IRR,48,10,39,21,78,116,138, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0066|REL,REL,40,49,35,45,70,178,170, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0066|IRR,IRR,40,49,35,45,70,178,170, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0067|REL,REL,30,53,87,45,174,166,150, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0067|IRR,IRR,30,53,87,45,174,166,150, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0068|REL,REL,60,59,91,13,182,238,146, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0068|IRR,IRR,60,59,91,13,182,238,146, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0069|REL,REL,22,27,118,16,236,98,76, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0069|IRR,IRR,22,27,118,16,236,98,76, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0070|REL,REL,38,45,117,14,234,166,104, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0070|IRR,IRR,38,45,117,14,234,166,104, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0071|REL,REL,30,49,97,42,194,158,144, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0071|IRR,IRR,30,49,97,42,194,158,144, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0072|REL,REL,54,27,85,44,170,162,196, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0072|IRR,IRR,54,27,85,44,170,162,196, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0073|REL,REL,42,25,86,26,172,134,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0073|IRR,IRR,42,25,86,26,172,134,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0074|REL,REL,22,38,73,17,146,120,78, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0074|IRR,IRR,22,38,73,17,146,120,78, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0075|REL,REL,38,30,105,25,210,136,126, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0075|IRR,IRR,38,30,105,25,210,136,126, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0076|REL,REL,14,23,58,60,116,74,148, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0076|IRR,IRR,14,23,58,60,116,74,148, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0077|REL,REL,59,19,102,52,204,156,222, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0077|IRR,IRR,59,19,102,52,204,156,222, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0078|REL,REL,19,26,79,24,158,90,86, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0078|IRR,IRR,19,26,79,24,158,90,86, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0079|REL,REL,16,35,40,52,80,102,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0079|IRR,IRR,16,35,40,52,80,102,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0080|REL,REL,20,55,85,35,170,150,110, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0080|IRR,IRR,20,55,85,35,170,150,110, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0081|REL,REL,36,22,60,15,120,116,102, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0081|IRR,IRR,36,22,60,15,120,116,102, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0082|REL,REL,33,11,90,39,180,88,144, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0082|IRR,IRR,33,11,90,39,180,88,144, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0083|REL,REL,55,11,62,43,124,132,196, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0083|IRR,IRR,55,11,62,43,124,132,196, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0084|REL,REL,28,42,34,60,68,140,176, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0084|IRR,IRR,28,42,34,60,68,140,176, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0085|REL,REL,16,15,54,12,108,62,56, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0085|IRR,IRR,16,15,54,12,108,62,56, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0086|REL,REL,21,27,36,37,72,96,116, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0086|IRR,IRR,21,27,36,37,72,96,116, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0087|REL,REL,26,35,88,42,176,122,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0087|IRR,IRR,26,35,88,42,176,122,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0088|REL,REL,41,54,31,27,62,190,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0088|IRR,IRR,41,54,31,27,62,190,136, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0089|REL,REL,54,21,29,27,58,150,162, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0089|IRR,IRR,54,21,29,27,58,150,162, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0090|REL,REL,50,15,30,48,60,130,196, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0090|IRR,IRR,50,15,30,48,60,130,196, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0091|REL,REL,14,26,78,10,156,80,48, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0091|IRR,IRR,14,26,78,10,156,80,48, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0092|REL,REL,45,36,99,18,198,162,126, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0092|IRR,IRR,45,36,99,18,198,162,126, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0093|REL,REL,43,55,34,20,68,196,126, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0093|IRR,IRR,43,55,34,20,68,196,126, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0094|REL,REL,13,21,59,50,118,68,126, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0094|IRR,IRR,13,21,59,50,118,68,126, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0095|REL,REL,43,58,57,38,114,202,162, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0095|IRR,IRR,43,58,57,38,114,202,162, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0096|REL,REL,12,10,113,42,226,44,108, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0096|IRR,IRR,12,10,113,42,226,44,108, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0097|REL,REL,22,42,51,38,102,128,120, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0097|IRR,IRR,22,42,51,38,102,128,120, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0098|REL,REL,52,51,104,41,208,206,186, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0098|IRR,IRR,52,51,104,41,208,206,186, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0099|REL,REL,35,42,108,23,216,154,116, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-70m-E4-s1-SHUF-final,planted|7|0099|IRR,IRR,35,42,108,23,216,154,116, Inspect the feed for the feed for the feed for the,unscorable,no integer on first line
+pythia-160m-base,planted|7|0000|REL,REL,30,19,103,13,206,98,86," 2 * total.\nInputs: a = 30,",other,other integer
+pythia-160m-base,planted|7|0000|IRR,IRR,30,19,103,13,206,98,86," 2 * total.\nInputs: a = 30,",other,other integer
+pythia-160m-base,planted|7|0001|REL,REL,44,16,94,13,188,120,114," 2 * total.\nInputs: a = 44,",other,other integer
+pythia-160m-base,planted|7|0001|IRR,IRR,44,16,94,13,188,120,114," 2 * total.\nInputs: a = 44,",other,other integer
+pythia-160m-base,planted|7|0002|REL,REL,23,12,75,36,150,70,118," 2 * total.\nInputs: a = 23,",other,other integer
+pythia-160m-base,planted|7|0002|IRR,IRR,23,12,75,36,150,70,118," 2 * total.\nInputs: a = 23,",other,other integer
+pythia-160m-base,planted|7|0003|REL,REL,25,15,74,13,148,80,76," 2 * total.\nInputs: a = 25,",other,other integer
+pythia-160m-base,planted|7|0003|IRR,IRR,25,15,74,13,148,80,76," 2 * total.\nInputs: a = 25,",other,other integer
+pythia-160m-base,planted|7|0004|REL,REL,17,24,100,47,200,82,128," 2 * total.\nInputs: a = 17,",other,other integer
+pythia-160m-base,planted|7|0004|IRR,IRR,17,24,100,47,200,82,128," 2 * total.\nInputs: a = 17,",other,other integer
+pythia-160m-base,planted|7|0005|REL,REL,46,47,26,24,52,186,140," 2 * total.\nInputs: a = 46,",other,other integer
+pythia-160m-base,planted|7|0005|IRR,IRR,46,47,26,24,52,186,140," 2 * total.\nInputs: a = 46,",other,other integer
+pythia-160m-base,planted|7|0006|REL,REL,45,18,73,19,146,126,128," 2 * total.\nInputs: a = 45,",other,other integer
+pythia-160m-base,planted|7|0006|IRR,IRR,45,18,73,19,146,126,128," 2 * total.\nInputs: a = 45,",other,other integer
+pythia-160m-base,planted|7|0007|REL,REL,17,46,91,53,182,126,140," 2 * total.\nInputs: a = 17,",other,other integer
+pythia-160m-base,planted|7|0007|IRR,IRR,17,46,91,53,182,126,140," 2 * total.\nInputs: a = 17,",other,other integer
+pythia-160m-base,planted|7|0008|REL,REL,16,47,101,22,202,126,76," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0008|IRR,IRR,16,47,101,22,202,126,76," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0009|REL,REL,16,45,28,46,56,122,124," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0009|IRR,IRR,16,45,28,46,56,122,124," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0010|REL,REL,49,23,107,44,214,144,186," 2 * total.\nInputs: a = 49,",other,other integer
+pythia-160m-base,planted|7|0010|IRR,IRR,49,23,107,44,214,144,186," 2 * total.\nInputs: a = 49,",other,other integer
+pythia-160m-base,planted|7|0011|REL,REL,59,30,94,39,188,178,196," 2 * total.\nInputs: a = 59,",other,other integer
+pythia-160m-base,planted|7|0011|IRR,IRR,59,30,94,39,188,178,196," 2 * total.\nInputs: a = 59,",other,other integer
+pythia-160m-base,planted|7|0012|REL,REL,29,25,43,54,86,108,166," 2 * total.\nInputs: a = 29,",other,other integer
+pythia-160m-base,planted|7|0012|IRR,IRR,29,25,43,54,86,108,166," 2 * total.\nInputs: a = 29,",other,other integer
+pythia-160m-base,planted|7|0013|REL,REL,25,15,58,43,116,80,136," 2 * total.\nInputs: a = 25,",other,other integer
+pythia-160m-base,planted|7|0013|IRR,IRR,25,15,58,43,116,80,136," 2 * total.\nInputs: a = 25,",other,other integer
+pythia-160m-base,planted|7|0014|REL,REL,31,56,56,48,112,174,158," 2 * total.\nInputs: a = 31,",other,other integer
+pythia-160m-base,planted|7|0014|IRR,IRR,31,56,56,48,112,174,158," 2 * total.\nInputs: a = 31,",other,other integer
+pythia-160m-base,planted|7|0015|REL,REL,17,42,41,58,82,118,150," 2 * total.\nInputs: a = 17,",other,other integer
+pythia-160m-base,planted|7|0015|IRR,IRR,17,42,41,58,82,118,150," 2 * total.\nInputs: a = 17,",other,other integer
+pythia-160m-base,planted|7|0016|REL,REL,19,41,25,52,50,120,142," 2 * total.\nInputs: a = 19,",other,other integer
+pythia-160m-base,planted|7|0016|IRR,IRR,19,41,25,52,50,120,142," 2 * total.\nInputs: a = 19,",other,other integer
+pythia-160m-base,planted|7|0017|REL,REL,58,45,60,31,120,206,178," 2 * total.\nInputs: a = 58,",other,other integer
+pythia-160m-base,planted|7|0017|IRR,IRR,58,45,60,31,120,206,178," 2 * total.\nInputs: a = 58,",other,other integer
+pythia-160m-base,planted|7|0018|REL,REL,32,48,94,39,188,160,142," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0018|IRR,IRR,32,48,94,39,188,160,142," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0019|REL,REL,15,27,109,52,218,84,134," 2 * total.\nInputs: a = 15,",other,other integer
+pythia-160m-base,planted|7|0019|IRR,IRR,15,27,109,52,218,84,134," 2 * total.\nInputs: a = 15,",other,other integer
+pythia-160m-base,planted|7|0020|REL,REL,13,56,59,51,118,138,128," 2 * total.\nInputs: a = 13,",other,other integer
+pythia-160m-base,planted|7|0020|IRR,IRR,13,56,59,51,118,138,128," 2 * total.\nInputs: a = 13,",other,other integer
+pythia-160m-base,planted|7|0021|REL,REL,53,38,111,34,222,182,174," 2 * total.\nInputs: a = 53,",other,other integer
+pythia-160m-base,planted|7|0021|IRR,IRR,53,38,111,34,222,182,174," 2 * total.\nInputs: a = 53,",other,other integer
+pythia-160m-base,planted|7|0022|REL,REL,32,11,65,20,130,86,104," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0022|IRR,IRR,32,11,65,20,130,86,104," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0023|REL,REL,17,41,47,59,94,116,152," 2 * total.\nInputs: a = 17,",other,other integer
+pythia-160m-base,planted|7|0023|IRR,IRR,17,41,47,59,94,116,152," 2 * total.\nInputs: a = 17,",other,other integer
+pythia-160m-base,planted|7|0024|REL,REL,18,57,70,35,140,150,106," 2 * total.\nInputs: a = 18,",other,other integer
+pythia-160m-base,planted|7|0024|IRR,IRR,18,57,70,35,140,150,106," 2 * total.\nInputs: a = 18,",other,other integer
+pythia-160m-base,planted|7|0025|REL,REL,15,20,71,45,142,70,120," 2 * total.\nInputs: a = 15,",other,other integer
+pythia-160m-base,planted|7|0025|IRR,IRR,15,20,71,45,142,70,120," 2 * total.\nInputs: a = 15,",other,other integer
+pythia-160m-base,planted|7|0026|REL,REL,32,53,49,19,98,170,102," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0026|IRR,IRR,32,53,49,19,98,170,102," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0027|REL,REL,21,19,104,24,208,80,90," 2 * total.\nInputs: a = 21,",other,other integer
+pythia-160m-base,planted|7|0027|IRR,IRR,21,19,104,24,208,80,90," 2 * total.\nInputs: a = 21,",other,other integer
+pythia-160m-base,planted|7|0028|REL,REL,41,47,53,28,106,176,138," 2 * total.\nInputs: a = 41,",other,other integer
+pythia-160m-base,planted|7|0028|IRR,IRR,41,47,53,28,106,176,138," 2 * total.\nInputs: a = 41,",other,other integer
+pythia-160m-base,planted|7|0029|REL,REL,19,36,67,49,134,110,136," 2 * total.\nInputs: a = 19,",other,other integer
+pythia-160m-base,planted|7|0029|IRR,IRR,19,36,67,49,134,110,136," 2 * total.\nInputs: a = 19,",other,other integer
+pythia-160m-base,planted|7|0030|REL,REL,30,18,85,49,170,96,158," 2 * total.\nInputs: a = 30,",other,other integer
+pythia-160m-base,planted|7|0030|IRR,IRR,30,18,85,49,170,96,158," 2 * total.\nInputs: a = 30,",other,other integer
+pythia-160m-base,planted|7|0031|REL,REL,53,57,78,59,156,220,224," 2 * total.\nInputs: a = 53,",other,other integer
+pythia-160m-base,planted|7|0031|IRR,IRR,53,57,78,59,156,220,224," 2 * total.\nInputs: a = 53,",other,other integer
+pythia-160m-base,planted|7|0032|REL,REL,40,50,27,22,54,180,124," 2 * total.\nInputs: a = 40,",other,other integer
+pythia-160m-base,planted|7|0032|IRR,IRR,40,50,27,22,54,180,124," 2 * total.\nInputs: a = 40,",other,other integer
+pythia-160m-base,planted|7|0033|REL,REL,23,38,34,31,68,122,108," 2 * total.\nInputs: a = 23,",other,other integer
+pythia-160m-base,planted|7|0033|IRR,IRR,23,38,34,31,68,122,108," 2 * total.\nInputs: a = 23,",other,other integer
+pythia-160m-base,planted|7|0034|REL,REL,13,16,92,19,184,58,64," 2 * total.\nInputs: a = 13,",other,other integer
+pythia-160m-base,planted|7|0034|IRR,IRR,13,16,92,19,184,58,64," 2 * total.\nInputs: a = 13,",other,other integer
+pythia-160m-base,planted|7|0035|REL,REL,16,33,23,14,46,98,60," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0035|IRR,IRR,16,33,23,14,46,98,60," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0036|REL,REL,49,34,101,26,202,166,150," 2 * total.\nInputs: a = 49,",other,other integer
+pythia-160m-base,planted|7|0036|IRR,IRR,49,34,101,26,202,166,150," 2 * total.\nInputs: a = 49,",other,other integer
+pythia-160m-base,planted|7|0037|REL,REL,48,33,35,17,70,162,130," 2 * total.\nInputs: a = 48,",other,other integer
+pythia-160m-base,planted|7|0037|IRR,IRR,48,33,35,17,70,162,130," 2 * total.\nInputs: a = 48,",other,other integer
+pythia-160m-base,planted|7|0038|REL,REL,39,40,59,15,118,158,108," 2 * total.\nInputs: a = 39,",other,other integer
+pythia-160m-base,planted|7|0038|IRR,IRR,39,40,59,15,118,158,108," 2 * total.\nInputs: a = 39,",other,other integer
+pythia-160m-base,planted|7|0039|REL,REL,16,57,114,26,228,146,84," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0039|IRR,IRR,16,57,114,26,228,146,84," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0040|REL,REL,33,19,89,11,178,104,88," 2 * total.\nInputs: a = 33,",other,other integer
+pythia-160m-base,planted|7|0040|IRR,IRR,33,19,89,11,178,104,88," 2 * total.\nInputs: a = 33,",other,other integer
+pythia-160m-base,planted|7|0041|REL,REL,43,29,31,54,62,144,194," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0041|IRR,IRR,43,29,31,54,62,144,194," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0042|REL,REL,43,33,65,59,130,152,204," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0042|IRR,IRR,43,33,65,59,130,152,204," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0043|REL,REL,44,44,84,31,168,176,150," 2 * total.\nInputs: a = 44,",other,other integer
+pythia-160m-base,planted|7|0043|IRR,IRR,44,44,84,31,168,176,150," 2 * total.\nInputs: a = 44,",other,other integer
+pythia-160m-base,planted|7|0044|REL,REL,24,49,117,22,234,146,92," 2 * total.\nInputs: a = 24,",other,other integer
+pythia-160m-base,planted|7|0044|IRR,IRR,24,49,117,22,234,146,92," 2 * total.\nInputs: a = 24,",other,other integer
+pythia-160m-base,planted|7|0045|REL,REL,35,57,45,43,90,184,156," 2 * total.\nInputs: a = 35,",other,other integer
+pythia-160m-base,planted|7|0045|IRR,IRR,35,57,45,43,90,184,156," 2 * total.\nInputs: a = 35,",other,other integer
+pythia-160m-base,planted|7|0046|REL,REL,32,56,23,60,46,176,184," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0046|IRR,IRR,32,56,23,60,46,176,184," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0047|REL,REL,40,26,108,48,216,132,176," 2 * total.\nInputs: a = 40,",other,other integer
+pythia-160m-base,planted|7|0047|IRR,IRR,40,26,108,48,216,132,176," 2 * total.\nInputs: a = 40,",other,other integer
+pythia-160m-base,planted|7|0048|REL,REL,38,56,66,15,132,188,106," 2 * total.\nInputs: a = 38,",other,other integer
+pythia-160m-base,planted|7|0048|IRR,IRR,38,56,66,15,132,188,106," 2 * total.\nInputs: a = 38,",other,other integer
+pythia-160m-base,planted|7|0049|REL,REL,16,24,45,31,90,80,94," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0049|IRR,IRR,16,24,45,31,90,80,94," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0050|REL,REL,40,49,20,40,40,178,160," 2 * total.\nInputs: a = 40,",other,other integer
+pythia-160m-base,planted|7|0050|IRR,IRR,40,49,20,40,40,178,160," 2 * total.\nInputs: a = 40,",other,other integer
+pythia-160m-base,planted|7|0051|REL,REL,32,51,104,17,208,166,98," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0051|IRR,IRR,32,51,104,17,208,166,98," 2 * total.\nInputs: a = 32,",other,other integer
+pythia-160m-base,planted|7|0052|REL,REL,60,55,45,40,90,230,200," 2 * total.\nInputs: a = 60,",other,other integer
+pythia-160m-base,planted|7|0052|IRR,IRR,60,55,45,40,90,230,200," 2 * total.\nInputs: a = 60,",other,other integer
+pythia-160m-base,planted|7|0053|REL,REL,37,60,62,15,124,194,104," 2 * total.\nInputs: a = 37,",other,other integer
+pythia-160m-base,planted|7|0053|IRR,IRR,37,60,62,15,124,194,104," 2 * total.\nInputs: a = 37,",other,other integer
+pythia-160m-base,planted|7|0054|REL,REL,35,39,115,15,230,148,100," 2 * total.\nInputs: a = 35,",other,other integer
+pythia-160m-base,planted|7|0054|IRR,IRR,35,39,115,15,230,148,100," 2 * total.\nInputs: a = 35,",other,other integer
+pythia-160m-base,planted|7|0055|REL,REL,20,20,23,19,46,80,78," 2 * total.\nInputs: a = 20,",other,other integer
+pythia-160m-base,planted|7|0055|IRR,IRR,20,20,23,19,46,80,78," 2 * total.\nInputs: a = 20,",other,other integer
+pythia-160m-base,planted|7|0056|REL,REL,39,51,98,48,196,180,174," 2 * total.\nInputs: a = 39,",other,other integer
+pythia-160m-base,planted|7|0056|IRR,IRR,39,51,98,48,196,180,174," 2 * total.\nInputs: a = 39,",other,other integer
+pythia-160m-base,planted|7|0057|REL,REL,52,32,90,45,180,168,194," 2 * total.\nInputs: a = 52,",other,other integer
+pythia-160m-base,planted|7|0057|IRR,IRR,52,32,90,45,180,168,194," 2 * total.\nInputs: a = 52,",other,other integer
+pythia-160m-base,planted|7|0058|REL,REL,11,10,103,16,206,42,54," 2 * total.\nInputs: a = 11,",other,other integer
+pythia-160m-base,planted|7|0058|IRR,IRR,11,10,103,16,206,42,54," 2 * total.\nInputs: a = 11,",other,other integer
+pythia-160m-base,planted|7|0059|REL,REL,57,18,44,23,88,150,160," 2 * total.\nInputs: a = 57,",other,other integer
+pythia-160m-base,planted|7|0059|IRR,IRR,57,18,44,23,88,150,160," 2 * total.\nInputs: a = 57,",other,other integer
+pythia-160m-base,planted|7|0060|REL,REL,26,23,84,25,168,98,102," 2 * total.\nInputs: a = 26,",other,other integer
+pythia-160m-base,planted|7|0060|IRR,IRR,26,23,84,25,168,98,102," 2 * total.\nInputs: a = 26,",other,other integer
+pythia-160m-base,planted|7|0061|REL,REL,47,30,89,36,178,154,166," 2 * total.\nInputs: a = 47,",other,other integer
+pythia-160m-base,planted|7|0061|IRR,IRR,47,30,89,36,178,154,166," 2 * total.\nInputs: a = 47,",other,other integer
+pythia-160m-base,planted|7|0062|REL,REL,13,57,78,52,156,140,130," 2 * total.\nInputs: a = 13,",other,other integer
+pythia-160m-base,planted|7|0062|IRR,IRR,13,57,78,52,156,140,130," 2 * total.\nInputs: a = 13,",other,other integer
+pythia-160m-base,planted|7|0063|REL,REL,43,36,36,44,72,158,174," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0063|IRR,IRR,43,36,36,44,72,158,174," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0064|REL,REL,43,42,76,59,152,170,204," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0064|IRR,IRR,43,42,76,59,152,170,204," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0065|REL,REL,48,10,39,21,78,116,138," 2 * total.\nInputs: a = 48,",other,other integer
+pythia-160m-base,planted|7|0065|IRR,IRR,48,10,39,21,78,116,138," 2 * total.\nInputs: a = 48,",other,other integer
+pythia-160m-base,planted|7|0066|REL,REL,40,49,35,45,70,178,170," 2 * total.\nInputs: a = 40,",other,other integer
+pythia-160m-base,planted|7|0066|IRR,IRR,40,49,35,45,70,178,170," 2 * total.\nInputs: a = 40,",other,other integer
+pythia-160m-base,planted|7|0067|REL,REL,30,53,87,45,174,166,150," 2 * total.\nInputs: a = 30,",other,other integer
+pythia-160m-base,planted|7|0067|IRR,IRR,30,53,87,45,174,166,150," 2 * total.\nInputs: a = 30,",other,other integer
+pythia-160m-base,planted|7|0068|REL,REL,60,59,91,13,182,238,146," 2 * total.\nInputs: a = 60,",other,other integer
+pythia-160m-base,planted|7|0068|IRR,IRR,60,59,91,13,182,238,146," 2 * total.\nInputs: a = 60,",other,other integer
+pythia-160m-base,planted|7|0069|REL,REL,22,27,118,16,236,98,76," 2 * total.\nInputs: a = 22,",other,other integer
+pythia-160m-base,planted|7|0069|IRR,IRR,22,27,118,16,236,98,76," 2 * total.\nInputs: a = 22,",other,other integer
+pythia-160m-base,planted|7|0070|REL,REL,38,45,117,14,234,166,104," 2 * total.\nInputs: a = 38,",other,other integer
+pythia-160m-base,planted|7|0070|IRR,IRR,38,45,117,14,234,166,104," 2 * total.\nInputs: a = 38,",other,other integer
+pythia-160m-base,planted|7|0071|REL,REL,30,49,97,42,194,158,144," 2 * total.\nInputs: a = 30,",other,other integer
+pythia-160m-base,planted|7|0071|IRR,IRR,30,49,97,42,194,158,144," 2 * total.\nInputs: a = 30,",other,other integer
+pythia-160m-base,planted|7|0072|REL,REL,54,27,85,44,170,162,196," 2 * total.\nInputs: a = 54,",other,other integer
+pythia-160m-base,planted|7|0072|IRR,IRR,54,27,85,44,170,162,196," 2 * total.\nInputs: a = 54,",other,other integer
+pythia-160m-base,planted|7|0073|REL,REL,42,25,86,26,172,134,136," 2 * total.\nInputs: a = 42,",other,other integer
+pythia-160m-base,planted|7|0073|IRR,IRR,42,25,86,26,172,134,136," 2 * total.\nInputs: a = 42,",other,other integer
+pythia-160m-base,planted|7|0074|REL,REL,22,38,73,17,146,120,78," 2 * total.\nInputs: a = 22,",other,other integer
+pythia-160m-base,planted|7|0074|IRR,IRR,22,38,73,17,146,120,78," 2 * total.\nInputs: a = 22,",other,other integer
+pythia-160m-base,planted|7|0075|REL,REL,38,30,105,25,210,136,126," 2 * total.\nInputs: a = 38,",other,other integer
+pythia-160m-base,planted|7|0075|IRR,IRR,38,30,105,25,210,136,126," 2 * total.\nInputs: a = 38,",other,other integer
+pythia-160m-base,planted|7|0076|REL,REL,14,23,58,60,116,74,148," 2 * total.\nInputs: a = 14,",other,other integer
+pythia-160m-base,planted|7|0076|IRR,IRR,14,23,58,60,116,74,148," 2 * total.\nInputs: a = 14,",other,other integer
+pythia-160m-base,planted|7|0077|REL,REL,59,19,102,52,204,156,222," 2 * total.\nInputs: a = 59,",other,other integer
+pythia-160m-base,planted|7|0077|IRR,IRR,59,19,102,52,204,156,222," 2 * total.\nInputs: a = 59,",other,other integer
+pythia-160m-base,planted|7|0078|REL,REL,19,26,79,24,158,90,86," 2 * total.\nInputs: a = 19,",other,other integer
+pythia-160m-base,planted|7|0078|IRR,IRR,19,26,79,24,158,90,86," 2 * total.\nInputs: a = 19,",other,other integer
+pythia-160m-base,planted|7|0079|REL,REL,16,35,40,52,80,102,136," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0079|IRR,IRR,16,35,40,52,80,102,136," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0080|REL,REL,20,55,85,35,170,150,110," 2 * total.\nInputs: a = 20,",other,other integer
+pythia-160m-base,planted|7|0080|IRR,IRR,20,55,85,35,170,150,110," 2 * total.\nInputs: a = 20,",other,other integer
+pythia-160m-base,planted|7|0081|REL,REL,36,22,60,15,120,116,102," 2 * total.\nInputs: a = 36,",other,other integer
+pythia-160m-base,planted|7|0081|IRR,IRR,36,22,60,15,120,116,102," 2 * total.\nInputs: a = 36,",other,other integer
+pythia-160m-base,planted|7|0082|REL,REL,33,11,90,39,180,88,144," 2 * total.\nInputs: a = 33,",other,other integer
+pythia-160m-base,planted|7|0082|IRR,IRR,33,11,90,39,180,88,144," 2 * total.\nInputs: a = 33,",other,other integer
+pythia-160m-base,planted|7|0083|REL,REL,55,11,62,43,124,132,196," 2 * total.\nInputs: a = 55,",other,other integer
+pythia-160m-base,planted|7|0083|IRR,IRR,55,11,62,43,124,132,196," 2 * total.\nInputs: a = 55,",other,other integer
+pythia-160m-base,planted|7|0084|REL,REL,28,42,34,60,68,140,176," 2 * total.\nInputs: a = 28,",other,other integer
+pythia-160m-base,planted|7|0084|IRR,IRR,28,42,34,60,68,140,176," 2 * total.\nInputs: a = 28,",other,other integer
+pythia-160m-base,planted|7|0085|REL,REL,16,15,54,12,108,62,56," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0085|IRR,IRR,16,15,54,12,108,62,56," 2 * total.\nInputs: a = 16,",other,other integer
+pythia-160m-base,planted|7|0086|REL,REL,21,27,36,37,72,96,116," 2 * total.\nInputs: a = 21,",other,other integer
+pythia-160m-base,planted|7|0086|IRR,IRR,21,27,36,37,72,96,116," 2 * total.\nInputs: a = 21,",other,other integer
+pythia-160m-base,planted|7|0087|REL,REL,26,35,88,42,176,122,136," 2 * total.\nInputs: a = 26,",other,other integer
+pythia-160m-base,planted|7|0087|IRR,IRR,26,35,88,42,176,122,136," 2 * total.\nInputs: a = 26,",other,other integer
+pythia-160m-base,planted|7|0088|REL,REL,41,54,31,27,62,190,136," 2 * total.\nInputs: a = 41,",other,other integer
+pythia-160m-base,planted|7|0088|IRR,IRR,41,54,31,27,62,190,136," 2 * total.\nInputs: a = 41,",other,other integer
+pythia-160m-base,planted|7|0089|REL,REL,54,21,29,27,58,150,162," 2 * total.\nInputs: a = 54,",other,other integer
+pythia-160m-base,planted|7|0089|IRR,IRR,54,21,29,27,58,150,162," 2 * total.\nInputs: a = 54,",other,other integer
+pythia-160m-base,planted|7|0090|REL,REL,50,15,30,48,60,130,196," 2 * total.\nInputs: a = 50,",other,other integer
+pythia-160m-base,planted|7|0090|IRR,IRR,50,15,30,48,60,130,196," 2 * total.\nInputs: a = 50,",other,other integer
+pythia-160m-base,planted|7|0091|REL,REL,14,26,78,10,156,80,48," 2 * total.\nInputs: a = 14,",other,other integer
+pythia-160m-base,planted|7|0091|IRR,IRR,14,26,78,10,156,80,48," 2 * total.\nInputs: a = 14,",other,other integer
+pythia-160m-base,planted|7|0092|REL,REL,45,36,99,18,198,162,126," 2 * total.\nInputs: a = 45,",other,other integer
+pythia-160m-base,planted|7|0092|IRR,IRR,45,36,99,18,198,162,126," 2 * total.\nInputs: a = 45,",other,other integer
+pythia-160m-base,planted|7|0093|REL,REL,43,55,34,20,68,196,126," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0093|IRR,IRR,43,55,34,20,68,196,126," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0094|REL,REL,13,21,59,50,118,68,126," 2 * total.\nInputs: a = 13,",other,other integer
+pythia-160m-base,planted|7|0094|IRR,IRR,13,21,59,50,118,68,126," 2 * total.\nInputs: a = 13,",other,other integer
+pythia-160m-base,planted|7|0095|REL,REL,43,58,57,38,114,202,162," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0095|IRR,IRR,43,58,57,38,114,202,162," 2 * total.\nInputs: a = 43,",other,other integer
+pythia-160m-base,planted|7|0096|REL,REL,12,10,113,42,226,44,108," 2 * total.\nInputs: a = 12,",other,other integer
+pythia-160m-base,planted|7|0096|IRR,IRR,12,10,113,42,226,44,108," 2 * total.\nInputs: a = 12,",other,other integer
+pythia-160m-base,planted|7|0097|REL,REL,22,42,51,38,102,128,120," 2 * total.\nInputs: a = 22,",other,other integer
+pythia-160m-base,planted|7|0097|IRR,IRR,22,42,51,38,102,128,120," 2 * total.\nInputs: a = 22,",other,other integer
+pythia-160m-base,planted|7|0098|REL,REL,52,51,104,41,208,206,186," 2 * total.\nInputs: a = 52,",other,other integer
+pythia-160m-base,planted|7|0098|IRR,IRR,52,51,104,41,208,206,186," 2 * total.\nInputs: a = 52,",other,other integer
+pythia-160m-base,planted|7|0099|REL,REL,35,42,108,23,216,154,116," 2 * total.\nInputs: a = 35,",other,other integer
+pythia-160m-base,planted|7|0099|IRR,IRR,35,42,108,23,216,154,116," 2 * total.\nInputs: a = 35,",other,other integer
+pythia-410m-base,planted|7|0000|REL,REL,30,19,103,13,206,98,86, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0000|IRR,IRR,30,19,103,13,206,98,86, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0001|REL,REL,44,16,94,13,188,120,114, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0001|IRR,IRR,44,16,94,13,188,120,114, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0002|REL,REL,23,12,75,36,150,70,118, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0002|IRR,IRR,23,12,75,36,150,70,118, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0003|REL,REL,25,15,74,13,148,80,76, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0003|IRR,IRR,25,15,74,13,148,80,76, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0004|REL,REL,17,24,100,47,200,82,128, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0004|IRR,IRR,17,24,100,47,200,82,128, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0005|REL,REL,46,47,26,24,52,186,140, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0005|IRR,IRR,46,47,26,24,52,186,140, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0006|REL,REL,45,18,73,19,146,126,128, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0006|IRR,IRR,45,18,73,19,146,126,128, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0007|REL,REL,17,46,91,53,182,126,140, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0007|IRR,IRR,17,46,91,53,182,126,140, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0008|REL,REL,16,47,101,22,202,126,76, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0008|IRR,IRR,16,47,101,22,202,126,76, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0009|REL,REL,16,45,28,46,56,122,124, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0009|IRR,IRR,16,45,28,46,56,122,124, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0010|REL,REL,49,23,107,44,214,144,186, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0010|IRR,IRR,49,23,107,44,214,144,186, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0011|REL,REL,59,30,94,39,188,178,196, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0011|IRR,IRR,59,30,94,39,188,178,196, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0012|REL,REL,29,25,43,54,86,108,166, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0012|IRR,IRR,29,25,43,54,86,108,166, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0013|REL,REL,25,15,58,43,116,80,136, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0013|IRR,IRR,25,15,58,43,116,80,136, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0014|REL,REL,31,56,56,48,112,174,158, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0014|IRR,IRR,31,56,56,48,112,174,158, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0015|REL,REL,17,42,41,58,82,118,150, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0015|IRR,IRR,17,42,41,58,82,118,150, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0016|REL,REL,19,41,25,52,50,120,142, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0016|IRR,IRR,19,41,25,52,50,120,142, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0017|REL,REL,58,45,60,31,120,206,178, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0017|IRR,IRR,58,45,60,31,120,206,178, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0018|REL,REL,32,48,94,39,188,160,142, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0018|IRR,IRR,32,48,94,39,188,160,142, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0019|REL,REL,15,27,109,52,218,84,134, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0019|IRR,IRR,15,27,109,52,218,84,134, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0020|REL,REL,13,56,59,51,118,138,128, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0020|IRR,IRR,13,56,59,51,118,138,128, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0021|REL,REL,53,38,111,34,222,182,174, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0021|IRR,IRR,53,38,111,34,222,182,174, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0022|REL,REL,32,11,65,20,130,86,104, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0022|IRR,IRR,32,11,65,20,130,86,104, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0023|REL,REL,17,41,47,59,94,116,152, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0023|IRR,IRR,17,41,47,59,94,116,152, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0024|REL,REL,18,57,70,35,140,150,106, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0024|IRR,IRR,18,57,70,35,140,150,106, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0025|REL,REL,15,20,71,45,142,70,120, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0025|IRR,IRR,15,20,71,45,142,70,120, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0026|REL,REL,32,53,49,19,98,170,102, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0026|IRR,IRR,32,53,49,19,98,170,102, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0027|REL,REL,21,19,104,24,208,80,90, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0027|IRR,IRR,21,19,104,24,208,80,90, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0028|REL,REL,41,47,53,28,106,176,138, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0028|IRR,IRR,41,47,53,28,106,176,138, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0029|REL,REL,19,36,67,49,134,110,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0029|IRR,IRR,19,36,67,49,134,110,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0030|REL,REL,30,18,85,49,170,96,158, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0030|IRR,IRR,30,18,85,49,170,96,158, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0031|REL,REL,53,57,78,59,156,220,224, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0031|IRR,IRR,53,57,78,59,156,220,224, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0032|REL,REL,40,50,27,22,54,180,124, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0032|IRR,IRR,40,50,27,22,54,180,124, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0033|REL,REL,23,38,34,31,68,122,108, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0033|IRR,IRR,23,38,34,31,68,122,108, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0034|REL,REL,13,16,92,19,184,58,64, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0034|IRR,IRR,13,16,92,19,184,58,64, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0035|REL,REL,16,33,23,14,46,98,60, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0035|IRR,IRR,16,33,23,14,46,98,60, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0036|REL,REL,49,34,101,26,202,166,150, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0036|IRR,IRR,49,34,101,26,202,166,150, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0037|REL,REL,48,33,35,17,70,162,130, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0037|IRR,IRR,48,33,35,17,70,162,130, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0038|REL,REL,39,40,59,15,118,158,108, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0038|IRR,IRR,39,40,59,15,118,158,108, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0039|REL,REL,16,57,114,26,228,146,84, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0039|IRR,IRR,16,57,114,26,228,146,84, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0040|REL,REL,33,19,89,11,178,104,88, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0040|IRR,IRR,33,19,89,11,178,104,88, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0041|REL,REL,43,29,31,54,62,144,194, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0041|IRR,IRR,43,29,31,54,62,144,194, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0042|REL,REL,43,33,65,59,130,152,204, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0042|IRR,IRR,43,33,65,59,130,152,204, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0043|REL,REL,44,44,84,31,168,176,150, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0043|IRR,IRR,44,44,84,31,168,176,150, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0044|REL,REL,24,49,117,22,234,146,92, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0044|IRR,IRR,24,49,117,22,234,146,92, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0045|REL,REL,35,57,45,43,90,184,156, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0045|IRR,IRR,35,57,45,43,90,184,156, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0046|REL,REL,32,56,23,60,46,176,184, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0046|IRR,IRR,32,56,23,60,46,176,184, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0047|REL,REL,40,26,108,48,216,132,176, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0047|IRR,IRR,40,26,108,48,216,132,176, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0048|REL,REL,38,56,66,15,132,188,106, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0048|IRR,IRR,38,56,66,15,132,188,106, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0049|REL,REL,16,24,45,31,90,80,94, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0049|IRR,IRR,16,24,45,31,90,80,94, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0050|REL,REL,40,49,20,40,40,178,160, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0050|IRR,IRR,40,49,20,40,40,178,160, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0051|REL,REL,32,51,104,17,208,166,98, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0051|IRR,IRR,32,51,104,17,208,166,98, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0052|REL,REL,60,55,45,40,90,230,200, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0052|IRR,IRR,60,55,45,40,90,230,200, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0053|REL,REL,37,60,62,15,124,194,104, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0053|IRR,IRR,37,60,62,15,124,194,104, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0054|REL,REL,35,39,115,15,230,148,100, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0054|IRR,IRR,35,39,115,15,230,148,100, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0055|REL,REL,20,20,23,19,46,80,78, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0055|IRR,IRR,20,20,23,19,46,80,78, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0056|REL,REL,39,51,98,48,196,180,174, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0056|IRR,IRR,39,51,98,48,196,180,174, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0057|REL,REL,52,32,90,45,180,168,194, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0057|IRR,IRR,52,32,90,45,180,168,194, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0058|REL,REL,11,10,103,16,206,42,54, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0058|IRR,IRR,11,10,103,16,206,42,54, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0059|REL,REL,57,18,44,23,88,150,160, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0059|IRR,IRR,57,18,44,23,88,150,160, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0060|REL,REL,26,23,84,25,168,98,102, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0060|IRR,IRR,26,23,84,25,168,98,102, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0061|REL,REL,47,30,89,36,178,154,166, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0061|IRR,IRR,47,30,89,36,178,154,166, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0062|REL,REL,13,57,78,52,156,140,130, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0062|IRR,IRR,13,57,78,52,156,140,130, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0063|REL,REL,43,36,36,44,72,158,174, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0063|IRR,IRR,43,36,36,44,72,158,174, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0064|REL,REL,43,42,76,59,152,170,204, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0064|IRR,IRR,43,42,76,59,152,170,204, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0065|REL,REL,48,10,39,21,78,116,138, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0065|IRR,IRR,48,10,39,21,78,116,138, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0066|REL,REL,40,49,35,45,70,178,170, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0066|IRR,IRR,40,49,35,45,70,178,170, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0067|REL,REL,30,53,87,45,174,166,150, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0067|IRR,IRR,30,53,87,45,174,166,150, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0068|REL,REL,60,59,91,13,182,238,146, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0068|IRR,IRR,60,59,91,13,182,238,146, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0069|REL,REL,22,27,118,16,236,98,76, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0069|IRR,IRR,22,27,118,16,236,98,76, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0070|REL,REL,38,45,117,14,234,166,104, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0070|IRR,IRR,38,45,117,14,234,166,104, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0071|REL,REL,30,49,97,42,194,158,144, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0071|IRR,IRR,30,49,97,42,194,158,144, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0072|REL,REL,54,27,85,44,170,162,196, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0072|IRR,IRR,54,27,85,44,170,162,196, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0073|REL,REL,42,25,86,26,172,134,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0073|IRR,IRR,42,25,86,26,172,134,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0074|REL,REL,22,38,73,17,146,120,78, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0074|IRR,IRR,22,38,73,17,146,120,78, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0075|REL,REL,38,30,105,25,210,136,126, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0075|IRR,IRR,38,30,105,25,210,136,126, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0076|REL,REL,14,23,58,60,116,74,148, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0076|IRR,IRR,14,23,58,60,116,74,148, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0077|REL,REL,59,19,102,52,204,156,222, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0077|IRR,IRR,59,19,102,52,204,156,222, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0078|REL,REL,19,26,79,24,158,90,86, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0078|IRR,IRR,19,26,79,24,158,90,86, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0079|REL,REL,16,35,40,52,80,102,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0079|IRR,IRR,16,35,40,52,80,102,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0080|REL,REL,20,55,85,35,170,150,110, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0080|IRR,IRR,20,55,85,35,170,150,110, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0081|REL,REL,36,22,60,15,120,116,102, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0081|IRR,IRR,36,22,60,15,120,116,102, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0082|REL,REL,33,11,90,39,180,88,144, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0082|IRR,IRR,33,11,90,39,180,88,144, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0083|REL,REL,55,11,62,43,124,132,196, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0083|IRR,IRR,55,11,62,43,124,132,196, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0084|REL,REL,28,42,34,60,68,140,176, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0084|IRR,IRR,28,42,34,60,68,140,176, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0085|REL,REL,16,15,54,12,108,62,56, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0085|IRR,IRR,16,15,54,12,108,62,56, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0086|REL,REL,21,27,36,37,72,96,116, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0086|IRR,IRR,21,27,36,37,72,96,116, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0087|REL,REL,26,35,88,42,176,122,136, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0087|IRR,IRR,26,35,88,42,176,122,136, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0088|REL,REL,41,54,31,27,62,190,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0088|IRR,IRR,41,54,31,27,62,190,136, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0089|REL,REL,54,21,29,27,58,150,162, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0089|IRR,IRR,54,21,29,27,58,150,162, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0090|REL,REL,50,15,30,48,60,130,196, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0090|IRR,IRR,50,15,30,48,60,130,196, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0091|REL,REL,14,26,78,10,156,80,48, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0091|IRR,IRR,14,26,78,10,156,80,48, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0092|REL,REL,45,36,99,18,198,162,126, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0092|IRR,IRR,45,36,99,18,198,162,126, 2 * total.\n\nA:\n\nI think,other,other integer
+pythia-410m-base,planted|7|0093|REL,REL,43,55,34,20,68,196,126, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0093|IRR,IRR,43,55,34,20,68,196,126, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0094|REL,REL,13,21,59,50,118,68,126, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0094|IRR,IRR,13,21,59,50,118,68,126, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0095|REL,REL,43,58,57,38,114,202,162, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0095|IRR,IRR,43,58,57,38,114,202,162, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0096|REL,REL,12,10,113,42,226,44,108, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0096|IRR,IRR,12,10,113,42,226,44,108, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0097|REL,REL,22,42,51,38,102,128,120, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0097|IRR,IRR,22,42,51,38,102,128,120, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0098|REL,REL,52,51,104,41,208,206,186, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0098|IRR,IRR,52,51,104,41,208,206,186, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0099|REL,REL,35,42,108,23,216,154,116, 2 * total.\n\nA:\n\nYou can,other,other integer
+pythia-410m-base,planted|7|0099|IRR,IRR,35,42,108,23,216,154,116, 2 * total.\n\nA:\n\nYou can,other,other integer
