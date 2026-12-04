@@ -17,6 +17,14 @@ UNITS = [("legacy_s1_BIND", "runs/ckpt/70m/s1_BIND/final")]
 CACHE = Path("runs/cache/e2a_pooled")
 
 
+def chunked(name, items, fn, size=4):
+    """Chunk-level cache: fn(list_of_items)->list_of_rows; each chunk is cached so restarts lose at most one chunk."""
+    out = []
+    for i in range(0, len(items), size):
+        out += cached(f"{name}_c{i // size:03d}", lambda i=i: fn(items[i:i + size]))
+    return out
+
+
 def cached(name, fn):
     """Stage cache so a killed process resumes after the last finished stage (stage outputs are deterministic given their inputs)."""
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -50,7 +58,7 @@ def run_pooled(n_ids=4, n_random=100, threads=1, units=UNITS, log=print):
             lines.append("**BLOCKED**: competence gate failed; patch results would be diagnostics only and are not computed here.\n")
             continue
         trA = build_triples(A, test_pool, n_ids, seed=21)
-        sweep = cached(f"{unit}_sweepA", lambda: run_sweep(L, trA, LAYERS, n_random=5, tag=f"pooled|{unit}"))
+        sweep = chunked(f"{unit}_sweepA", trA, lambda ch: run_sweep(L, ch, LAYERS, n_random=5, tag=f"pooled|{unit}"))
         agg = aggregate(sweep)
         site, layer = freeze_site(agg)
         run.table(f"{unit}_sweepA_agg", agg)
@@ -58,7 +66,7 @@ def run_pooled(n_ids=4, n_random=100, threads=1, units=UNITS, log=print):
         lines.append(f"Frozen on set A (max selectivity vs best control): site **{site}**, layer **{layer}**; donor REL -> recipient IRR; direction = full donor-minus-recipient residual.\n")
         for label, skins, seed in (("B", B, 22), ("confirm", conf, 23)):
             tr = build_triples(skins, test_pool, n_ids, seed=seed)
-            rows = cached(f"{unit}_{label}_{site}_{layer}", lambda: pooled_eval(L, tr, site, layer, n_random, seed=seed))
+            rows = chunked(f"{unit}_{label}_{site}_{layer}", tr, lambda ch: pooled_eval(L, ch, site, layer, n_random, seed=seed))
             s = summarize_pooled(rows, n_random)
             out[unit][label] = s
             flat = [dict({k: v for k, v in r.items() if k != "rand_contrast"}, rand_contrast_mean=sum(r["rand_contrast"]) / len(r["rand_contrast"])) for r in rows]

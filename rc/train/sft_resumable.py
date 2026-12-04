@@ -9,7 +9,7 @@ from rc.train.sft import encode_example, make_batches
 
 
 def train_resumable(model, tok, arm_ex, seed, resume_path, lr=1e-4, batch_size=16, epochs=4, ckpt_fracs=(0.33, 0.66),
-                    save_cb=None, log=None, save_every=40, stop_after=None, device="cpu"):
+                    save_cb=None, log=None, save_every=20, stop_after=None, device="cpu"):
     import torch
     torch.manual_seed(seed)
     model.train()
