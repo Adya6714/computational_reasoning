@@ -1,0 +1,14 @@
+{
+  "config_hash": "85870770d496f7041c4cdb8ce8f743213ea02a2dcf902dcac9371d302d47dad4",
+  "files": {
+    "config.json": "6732e950bb928473a1042a66256e07bac25841d75a05ac89afb904609f1b6113",
+    "env.json": "3276a0bcb79f7fa32bbf480c2f8ba14085a0435048251f6b0b00b4dfe4b98caa",
+    "events.jsonl": "2d6569aa5cb1994fb3c2009504c2e813ddb46341d75457f636f96c97a080a46e",
+    "report.md": "84755cb38b9625bf61a49394e5cf5a6d089440dc842fef466694de996e9abc35",
+    "tables/actions_by_rotation.csv": "9afd8e0084590400720b019d086bd4a71345ba4d5207c7ce1c8ce30fb86a9660",
+    "tables/scores.csv": "4025bcb2ce8921c3af83ac244cece5193c4d75b13d3018042dddafdbf5a883fb"
+  },
+  "git_commit": "0e45a2bb59d39b9823ebc244008e836f113c99fd",
+  "run_id": "20261204-0107-smoke_fixtures-85870770",
+  "wall_seconds": 4.64
+}

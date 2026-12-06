@@ -1,0 +1,2 @@
+unit,n,forced_acc,stable_competent_groups,free_acc_all,free_scorable,free_acc_scorable,unscorable_rate,baseline_always_follow,baseline_always_check,oracle,eligible,free_counts
+det_s5_SHUF,144,1,1,0.986111111,142,1,0.0138888889,0.5,0.5,1,True,"{""follow"": 70, ""check"": 72, ""UNSCORABLE"": 2}"

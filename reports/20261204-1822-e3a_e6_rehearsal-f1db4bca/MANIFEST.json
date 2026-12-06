@@ -1,0 +1,11 @@
+{
+  "config_hash": "f1db4bca47f656f20fec7702a309a53af1bd798423d434d6d745fddf3f15d5da",
+  "files": {
+    "config.json": "a2bdd9566414582ca2f93863fd5ad570396a3950a037f4df02cc59988239aca5",
+    "env.json": "e33265d7e98bbdb4b1a6b72816a0eece8ca8c5d5ecd3d52fb8c559b0b64825a9",
+    "report.md": "b1c0c768186157fb12539ab8b62fed9b0672b7870d9a6be566a9422d48c20db1"
+  },
+  "git_commit": "2760fc74e12d4c0b684cf80c49d06c31dd25293a",
+  "run_id": "20261204-1822-e3a_e6_rehearsal-f1db4bca",
+  "wall_seconds": 570.45
+}

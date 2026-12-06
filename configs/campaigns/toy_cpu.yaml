@@ -1,0 +1,12 @@
+# SWARM-GENERATED | role=pipeline | item=2.4 | date=2026-12-04   TOY CPU CAMPAIGN (claim ceiling L2)
+budget_hours: 24
+min_free_disk_gb: 5
+task_timeout_minutes: 120      # per task unit; training units run ~10 min each on 70m
+threads: 4
+sizes_base: [70m, 160m, 410m, 1b]       # drop order if time runs short: 1b, 410m, extra benchmarks, E2B
+sizes_train: [70m]                      # training stays on 70m (160m only if time allows)
+seeds: [1, 2, 3, 4, 5]                  # paired training seeds
+random_draws_sweep: 5
+random_draws_eval: 20
+e2a_layers: {70m: [0, 1, 2, 3, 4, 5], 160m: [0, 2, 4, 6, 8, 10, 11], 410m: [0, 4, 8, 12, 16, 20, 23], 1b: [0, 3, 6, 9, 12, 15]}
+gpu_prepared_not_run: [configs/campaigns/gpu_qwen3_4b_feasibility.yaml]

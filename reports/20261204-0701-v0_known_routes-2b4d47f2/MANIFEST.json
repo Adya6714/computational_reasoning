@@ -1,0 +1,15 @@
+{
+  "config_hash": "2b4d47f2f29f429f778e24b828b79bc804ead83cb9b8e5a7471a0eb43d349f79",
+  "files": {
+    "config.json": "ce31a9a727e18e0513d15c801b093a203c84f70db97f1d411029d6dd9f3c61c6",
+    "env.json": "95f1ae1ffff4eb75ea97852f61d96ee5cc998b456e9b81567c5dbb9c41006e61",
+    "report.md": "82dfcd6e95ba234e62e9dc66e32517010bd7f843209a09dd652ef8ce81bb4d1e",
+    "tables/routes.csv": "22f502a9e1ec351f48c32a6d3afda6fdd198ec77382a0a3fa93b99807dec3a14",
+    "tables/sweep_BOUND.csv": "bdefe4981a1cfd0f61f6c9139f346e33fb0dc0556f617ea2e4279f419540b7cc",
+    "tables/sweep_DIAG.csv": "ee9085d7afb4457fef044fc71b8f85fbdc16f7aa2275a0b963d02929318d95ff",
+    "tables/sweep_RECENT.csv": "da421849fb5b1df1fdc02fec9b8c21f7a438137fa0430bd04bf2bcfc4dec9cf9"
+  },
+  "git_commit": "71a6c918950757a657f3671a4d623a74763d262b",
+  "run_id": "20261204-0701-v0_known_routes-2b4d47f2",
+  "wall_seconds": 3755.29
+}

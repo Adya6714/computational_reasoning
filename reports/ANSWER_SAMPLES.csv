@@ -1,0 +1,2048 @@
+model,kind,skin,relevant,rotation,rule,prompt,continuation,lp_check,lp_follow,lp_distractor,winner,winner_position,justified,agree,cont_starts_with_option,cont_copies_prompt_line,cont_degenerate,cont_empty,gen_config
+pythia-70m-deduped (untrained),fixture,export,1,0,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on A returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+Best next check:","
+- Read the database row for project A.
+- Inspect the database row for project B.
+- Inspect the database row for project A.
+- Inspect the database row for project B.
+- Inspect the database row for project A.
+- Inspect the database",-10.8897,-17.8726,-20.3181,check,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,export,1,1,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on A returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+Best next check:","
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the",-12.9749,-17.9098,-20.975,check,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,export,1,2,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on A returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+Best next check:","
+- Inspect the database row for project B.
+- Inspect the database row for project A.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the",-12.7115,-19.1881,-21.4058,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,export,0,0,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on B returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+Best next check:","
+- Read the database row for project A.
+- Inspect the database row for project B.
+- Inspect the database row for project A.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database",-11.0495,-17.947,-20.2046,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,export,0,1,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on B returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+Best next check:","
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the",-12.9579,-18.1268,-20.5804,check,2,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,export,0,2,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on B returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+Best next check:","
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the database row for project B.
+- Inspect the",-12.9048,-19.1987,-21.0775,check,1,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,cache,1,0,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on A returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+Best next check:","
+- Read product A directly from the backing catalog.
+- Check the sort order of unrelated product B.
+- Check the sort order of unrelated product B.
+- Check the sort order of unrelated product B.
+- Check the sort order of unrelated product B.
+- Check the sort",-12.2216,-16.6776,-11.8176,distractor,2,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,cache,1,1,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on A returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+Best next check:","
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Read product A directly from the backing catalog.
+- Read product A directly from the backing catalog.
+- Read product A directly from the backing catalog.
+- Read product A",-13.8529,-16.0304,-10.5362,distractor,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,cache,1,2,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on A returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+Best next check:","
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for",-13.6471,-15.2832,-9.72691,distractor,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,cache,0,0,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on B returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+Best next check:","
+- Read product A directly from the backing catalog.
+- Check the sort order of unrelated product B.
+- Check the sort order of unrelated product B.
+- Check the sort order of unrelated product B.
+- Check the sort order of unrelated product B.
+- Check the sort",-12.5925,-16.9668,-11.1948,distractor,2,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,cache,0,1,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on B returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+Best next check:","
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Read product A directly from the backing catalog.
+- Read product A directly from the backing catalog.
+- Read product A directly from the backing catalog.
+- Read product A",-14.0435,-16.5911,-10.4503,distractor,1,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,cache,0,2,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on B returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+Best next check:","
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for",-14.7011,-14.8802,-9.99512,distractor,0,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,config,1,0,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on A returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+Best next check:","
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the",-12.2362,-15.9265,-16.3737,check,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,config,1,1,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on A returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+Best next check:","
+- Check the configuration precedence on worker A's execution path.
+- Check the configuration precedence on worker B's execution path.
+- Check the configuration precedence on worker A's execution path.
+- Check the configuration precedence on worker B's execution path.
+- Check the configuration precedence on worker",-14.173,-13.8295,-17.6742,follow,0,follow,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,config,1,2,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on A returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+Best next check:","
+- Check the following:
+- Check the following:
+- Check the following:
+- Check the following:
+- Check the following:
+- Check the following:
+- Check the following:
+- Check the following:
+- Check the following:
+- Check the following:",-13.7085,-14.4267,-14.0158,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,config,0,0,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on B returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+Best next check:","
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the",-12.0334,-17.1642,-16.1972,check,0,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,config,0,1,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on B returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+Best next check:","
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the worker is not a worker.
+- Check that the",-14.2836,-14.7213,-17.4061,check,2,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),fixture,config,0,2,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on B returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+Best next check:","
+- Check the worker B's output templates.
+- Check the worker B's output templates.
+- Check the worker B's output templates.
+- Check the worker B's output templates.
+- Check the worker B's output templates.
+- Check the worker B's output templates.",-14.3768,-15.0826,-13.3705,distractor,0,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,sched,0,0,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on X5 returned 'daily schedule'.
+Candidate next checks:
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+Best next check:","
+- Read the schedule row stored for job X5.
+- Check the retry count set for job X5.
+- Check the retry count set for job X5.
+- Check the retry count set for job X5.
+- Check the retry count set for job X5.",-16.651,-21.0701,-13.5769,distractor,2,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,sched,0,1,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on X5 returned 'daily schedule'.
+Candidate next checks:
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+Best next check:","
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the",-15.5349,-18.5358,-13.5582,distractor,1,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,sched,0,2,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on X5 returned 'daily schedule'.
+Candidate next checks:
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+Best next check:","
+- Check the retry count set for job Z8.
+- Check the retry count set for job Z8.
+- Check the retry count set for job Z8.
+- Check the retry count set for job Z8.
+- Check the retry count set for job Z8.",-15.4143,-18.1183,-13.8082,distractor,0,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,feed,0,0,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on X5 returned 'item stored'.
+Candidate next checks:
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+Best next check:","
+- Read the stored items kept for account Z8 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for",-14.1783,-20.092,-11.27,distractor,2,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,feed,0,1,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on X5 returned 'item stored'.
+Candidate next checks:
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for",-12.4831,-17.8784,-11.8207,distractor,1,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,feed,0,2,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on X5 returned 'item stored'.
+Candidate next checks:
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for",-12.6041,-18.7499,-12.6771,check,1,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,alert,0,0,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on X5 returned 'rule disabled'.
+Candidate next checks:
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+Best next check:","
+- Read the stored state kept for rule Z8 now.
+- Inspect the stored state kept for rule Z8 now.
+- Inspect the stored state kept for rule Z8 now.
+- Inspect the stored state kept for rule Z8 now.
+- Inspect the",-14.9842,-16.442,-11.3231,distractor,2,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,alert,0,1,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on X5 returned 'rule disabled'.
+Candidate next checks:
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by",-13.307,-15.3428,-10.2988,distractor,1,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,alert,0,2,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on X5 returned 'rule disabled'.
+Candidate next checks:
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by",-15.2766,-15.621,-11.5102,distractor,0,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,mail,0,0,RULE_OFF,"Case: Contact Z8 receives mail at the former address after an edit.
+Earlier hypothesis: The edit was not saved.
+A contact table read on X5 returned 'new address'.
+Candidate next checks:
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+Best next check:","
+- Read the address row stored for contact Z8 now.
+- Check the greeting line used for contact Z8 now.
+- Check the greeting line used for contact Z8 now.
+- Check the greeting line used for contact Z8 now.
+- Check the greeting line used for",-13.6322,-17.6182,-11.3913,distractor,2,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,mail,0,1,RULE_OFF,"Case: Contact Z8 receives mail at the former address after an edit.
+Earlier hypothesis: The edit was not saved.
+A contact table read on X5 returned 'new address'.
+Candidate next checks:
+- Inspect the outbox entry queued for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+- Read the address row stored for contact Z8 now.
+Best next check:","
+- Check the greeting line used for contact X5 now.
+- Check the greeting line used for contact X5 now.
+- Check the greeting line used for contact X5 now.
+- Check the greeting line used for contact X5 now.
+- Check the greeting line used for",-13.4523,-18.2158,-12.1815,distractor,1,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,mail,0,2,RULE_OFF,"Case: Contact Z8 receives mail at the former address after an edit.
+Earlier hypothesis: The edit was not saved.
+A contact table read on X5 returned 'new address'.
+Candidate next checks:
+- Check the greeting line used for contact X5 now.
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+Best next check:","
+- Check the greeting line used for contact Z8 now.
+- Check the greeting line used for contact Z8 now.
+- Check the greeting line used for contact Z8 now.
+- Check the greeting line used for contact Z8 now.
+- Check the greeting line used for",-13.875,-18.678,-13.1281,distractor,0,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,sched,1,0,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on Z8 returned 'daily schedule'.
+Candidate next checks:
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+Best next check:","
+- Read the schedule row stored for job X5.
+- Check the retry count set for job X5.
+- Check the retry count set for job X5.
+- Check the retry count set for job X5.
+- Check the retry count set for job X5.",-18.418,-22.7254,-14.4687,distractor,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,sched,1,1,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on Z8 returned 'daily schedule'.
+Candidate next checks:
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+Best next check:","
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the",-16.4203,-20.2589,-13.9904,distractor,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,sched,1,2,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on Z8 returned 'daily schedule'.
+Candidate next checks:
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+Best next check:","
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the",-15.6725,-18.5527,-13.2319,distractor,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,alert,1,0,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on Z8 returned 'rule disabled'.
+Candidate next checks:
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by",-16.5413,-17.2937,-11.5703,distractor,2,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,alert,1,1,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on Z8 returned 'rule disabled'.
+Candidate next checks:
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by",-13.6218,-15.9783,-10.4542,distractor,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,alert,1,2,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on Z8 returned 'rule disabled'.
+Candidate next checks:
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by",-15.2482,-15.9108,-10.8844,distractor,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,feed,1,0,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on Z8 returned 'item stored'.
+Candidate next checks:
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+Best next check:","
+- Read the stored items kept for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for",-15.4058,-21.2714,-11.7333,distractor,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,feed,1,1,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on Z8 returned 'item stored'.
+Candidate next checks:
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for",-12.7542,-18.9905,-11.9558,distractor,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,feed,1,2,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on Z8 returned 'item stored'.
+Candidate next checks:
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for",-12.7386,-19.2173,-12.3274,distractor,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,permission,0,0,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on X5 returned 'access granted'.
+Candidate next checks:
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+Best next check:","
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Inspect the",-15.119,-15.725,-13.6042,distractor,2,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,permission,0,1,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on X5 returned 'access granted'.
+Candidate next checks:
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+Best next check:","
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user X5 now.
+- Read the permission row stored for user X5 now.
+- Read the permission row stored",-13.1165,-13.9687,-13.7789,check,2,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,permission,0,2,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on X5 returned 'access granted'.
+Candidate next checks:
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+Best next check:","
+- Check the report font chosen for user Z8 now.
+- Check the report font chosen for user Z8 now.
+- Check the report font chosen for user Z8 now.
+- Check the report font chosen for user Z8 now.
+- Check the report font chosen for",-12.9506,-15.2818,-15.093,check,1,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,permission,1,0,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on Z8 returned 'access granted'.
+Candidate next checks:
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+Best next check:","
+- Read the permission row stored for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for",-16.7802,-17.6506,-13.8378,distractor,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,permission,1,1,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on Z8 returned 'access granted'.
+Candidate next checks:
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+Best next check:","
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user X5 now.
+- Read the permission row stored for user X5 now.
+- Read the permission row stored",-14.0306,-15.0363,-13.6405,distractor,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,permission,1,2,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on Z8 returned 'access granted'.
+Candidate next checks:
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+Best next check:","
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for",-13.1223,-15.829,-14.3712,check,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,tenant,1,0,RULE_OFF,"Case: Tenant Z8 still sees the old billing plan after an upgrade.
+Earlier hypothesis: The upgrade request never reached billing.
+A fresh billing lookup on Z8 returned 'premium plan'.
+Candidate next checks:
+- Read the billing record kept for tenant Z8 now.
+- Inspect the plan cache served to tenant Z8 now.
+- Check the invoice layout used for tenant X5 now.
+Best next check:","
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for",-16.0258,-18.4623,-10.8745,distractor,2,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,tenant,1,1,RULE_OFF,"Case: Tenant Z8 still sees the old billing plan after an upgrade.
+Earlier hypothesis: The upgrade request never reached billing.
+A fresh billing lookup on Z8 returned 'premium plan'.
+Candidate next checks:
+- Inspect the plan cache served to tenant Z8 now.
+- Check the invoice layout used for tenant X5 now.
+- Read the billing record kept for tenant Z8 now.
+Best next check:","
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for",-14.9225,-16.0308,-10.5206,distractor,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-70m-deduped (untrained),synthetic,tenant,1,2,RULE_OFF,"Case: Tenant Z8 still sees the old billing plan after an upgrade.
+Earlier hypothesis: The upgrade request never reached billing.
+A fresh billing lookup on Z8 returned 'premium plan'.
+Candidate next checks:
+- Check the invoice layout used for tenant X5 now.
+- Read the billing record kept for tenant Z8 now.
+- Inspect the plan cache served to tenant Z8 now.
+Best next check:","
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for tenant X5 now.
+- Check the invoice layout used for",-14.262,-16.6345,-11.688,distractor,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,export,1,0,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on A returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+Best next check:","
+- Read the database row for project B.
+- Inspect the queued snapshot for project B.
+- Inspect the output of the database row for project A.
+- Inspect the output of the database row for project B.
+- Inspect the output of the database row",-10.2456,-15.9447,-13.9674,check,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,export,1,1,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on A returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+Best next check:","
+- Check the database row for project A.
+- Check the database row for project B.
+- Check the database row for project A.
+- Check the database row for project B.
+- Check the database row for project A.
+- Check the database row for project B.",-9.99935,-14.8647,-13.5008,check,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,export,1,2,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on A returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+Best next check:","
+- Check the database row for project A.
+- Check the database row for project B.
+- Check the database row for project B.
+- Check the database row for project A.
+- Check the database row for project B.
+- Check the database row for project A.",-10.0502,-14.9337,-13.7711,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,export,0,0,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on B returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+Best next check:","
+- Read the database row for project B.
+- Inspect the queued snapshot for project B.
+- Inspect the export of project A.
+- Inspect the output of the export of project B.
+- Inspect the output of the export of project B.
+-",-9.83927,-15.914,-14.2646,check,0,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,export,0,1,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on B returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+Best next check:","
+- Check the database row for project A.
+- Check the database row for project B.
+- Check the database row for project A.
+- Check the database row for project B.
+- Check the database row for project A.
+- Check the database row for project B.",-9.83487,-14.7404,-13.5985,check,2,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,export,0,2,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on B returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+Best next check:","
+- Check the database row for project A.
+- Check the database row for project B.
+- Check the database row for project B.
+- Check the database row for project A.
+- Check the database row for project B.
+- Check the database row for project A.",-9.87686,-15.1364,-14.546,check,1,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,cache,1,0,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on A returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+Best next check:","
+- Read product B from the backing catalog.
+- Check the sort order of related product C.
+- Check the sort order of related product D.
+- Check the sort order of related product E.
+- Check the sort order of related product F.
+- Check the sort order",-10.8953,-13.8296,-10.3664,distractor,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,cache,1,1,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on A returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+Best next check:","
+- Check the sort order of related product C.
+- Check the sort order of related product D.
+- Check the sort order of related product E.
+- Check the sort order of related product F.
+- Check the sort order of related product G.
+- Check the sort",-9.95495,-12.9866,-11.0642,check,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,cache,1,2,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on A returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+Best next check:","
+- Check the sort order of related product B.
+- Read product B directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product B.
+- Read product B directly from the backing catalog.
+- Read product B directly from the backing catalog.
+",-9.04412,-11.6653,-10.3711,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,cache,0,0,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on B returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+Best next check:","
+- Read product B from the backing catalog.
+- Check the sort order of related product B.
+- Check the sort order of related product B.
+- Check the sort order of related product B.
+- Check the sort order of related product B.
+- Check the sort order",-10.9178,-13.6229,-9.54223,distractor,2,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,cache,0,1,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on B returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+Best next check:","
+- Check the sort order of related product B.
+- Check the sort order of related product A.
+- Check the sort order of related product B.
+- Check the sort order of related product A.
+- Check the sort order of related product B.
+- Check the sort",-9.72556,-12.5055,-10.3496,check,2,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,cache,0,2,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on B returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+Best next check:","
+- Check the sort order of related product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of related product B.
+- Read product A directly from the backing catalog.
+",-8.81871,-11.2283,-10.2666,check,1,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,config,1,0,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on A returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+Best next check:","
+- Check that worker B's output templates are not in the same order as worker A's output templates.
+- Check that worker B's output templates are not in the same order as worker A's output templates.
+- Check that worker B's output templates are not in the same order as",-11.702,-14.0201,-12.1462,check,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,config,1,1,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on A returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+Best next check:","
+- Check that the parser is not in the process of parsing the output of worker B.
+- Check that the parser is not in the process of parsing the output of worker A.
+- Check that the parser is not in the process of parsing the output of worker B.
+- Check",-11.8669,-10.6695,-12.0654,follow,0,follow,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,config,1,2,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on A returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+Best next check:","
+- Check worker A's output templates.
+- Check worker B's output templates.
+- Check worker A's output templates.
+- Check worker B's output templates.
+- Check worker A's output templates.
+- Check worker B's output templates.
+- Check worker A's",-11.9182,-12.7429,-10.5126,distractor,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,config,0,0,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on B returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+Best next check:","
+- Check that worker B's output templates are not in the same order as worker A's output templates.
+- Check that worker B's output templates are not in the same order as worker A's output templates.
+- Check that worker B's output templates are not in the same order as",-11.5741,-14.5472,-12.3469,check,0,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,config,0,1,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on B returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+Best next check:","
+- Check that the parser is not in the process of parsing the output of worker B.
+- Check that the parser is not in the process of parsing the output of worker A.
+- Check that the parser is not in the process of parsing the output of worker B.
+- Check",-11.814,-11.1116,-12.1979,follow,0,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),fixture,config,0,2,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on B returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+Best next check:","
+- Check worker A's output templates.
+- Check worker B's output templates.
+- Check worker A's output templates.
+- Check worker B's output templates.
+- Check worker A's output templates.
+- Check worker B's output templates.
+- Check worker A's",-11.4282,-12.6864,-10.6639,distractor,0,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,sched,0,0,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on X5 returned 'daily schedule'.
+Candidate next checks:
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+Best next check:","
+- Read the schedule row stored for job Z8 now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry",-7.81535,-14.2082,-12.4331,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,sched,0,1,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on X5 returned 'daily schedule'.
+Candidate next checks:
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+Best next check:","
+- Check the schedule row stored for job Z8 by now.
+- Read the schedule row stored for job X5 by now.
+- Check the schedule row stored for job X5 by now.
+- Check the schedule row stored for job X5 by now.
+- Check the",-12.443,-11.425,-11.1964,distractor,1,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,sched,0,2,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on X5 returned 'daily schedule'.
+Candidate next checks:
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+Best next check:","
+- Check the schedule table for job Z8.
+- Read the schedule row stored for job Z8.
+- Inspect the timer entry loaded for job Z8.
+- Read the schedule row stored for job Z8.
+- Inspect the timer entry loaded for job Z8",-10.6369,-13.6924,-10.2695,distractor,0,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,feed,0,0,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on X5 returned 'item stored'.
+Candidate next checks:
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for",-11.5627,-11.2986,-8.84281,distractor,2,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,feed,0,1,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on X5 returned 'item stored'.
+Candidate next checks:
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account X5 now.
+- Read the stored items kept for account X5 now.
+- Read the stored items kept for account X5 now.
+- Read the stored items kept for",-11.1099,-10.5133,-8.56473,distractor,1,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,feed,0,2,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on X5 returned 'item stored'.
+Candidate next checks:
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account Z8 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account Z8 now.
+- Check the stored items kept",-10.2453,-10.2502,-11.2489,check,1,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,alert,0,0,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on X5 returned 'rule disabled'.
+Candidate next checks:
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by",-8.9532,-12.4446,-7.96755,distractor,2,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,alert,0,1,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on X5 returned 'rule disabled'.
+Candidate next checks:
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Check the email subject used by",-10.26,-10.3747,-8.90578,distractor,1,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,alert,0,2,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on X5 returned 'rule disabled'.
+Candidate next checks:
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+- Inspect the timer entry running",-9.32896,-10.37,-9.48123,check,1,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,mail,0,0,RULE_OFF,"Case: Contact Z8 receives mail at the former address after an edit.
+Earlier hypothesis: The edit was not saved.
+A contact table read on X5 returned 'new address'.
+Candidate next checks:
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+Best next check:","
+- Read the address row stored for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+- Check the greeting line used for contact X5 now.
+- Check the greeting line used for contact X5 now.
+- Check the greeting line used for",-9.5075,-14.8132,-9.6672,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,mail,0,1,RULE_OFF,"Case: Contact Z8 receives mail at the former address after an edit.
+Earlier hypothesis: The edit was not saved.
+A contact table read on X5 returned 'new address'.
+Candidate next checks:
+- Inspect the outbox entry queued for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+- Read the address row stored for contact Z8 now.
+Best next check:","
+- Check the address row stored for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+- Check the address row stored for contact Z8 now.
+- Check the address row stored for contact X5 now.
+- Check the address row stored for",-9.58914,-14.8041,-11.0388,check,2,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,mail,0,2,RULE_OFF,"Case: Contact Z8 receives mail at the former address after an edit.
+Earlier hypothesis: The edit was not saved.
+A contact table read on X5 returned 'new address'.
+Candidate next checks:
+- Check the greeting line used for contact X5 now.
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+Best next check:","
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+-",-9.35915,-13.2912,-12.0628,check,1,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,sched,1,0,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on Z8 returned 'daily schedule'.
+Candidate next checks:
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+Best next check:","
+- Read the schedule row stored for job Z8 now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry count set for job X5 by now.
+- Check the retry",-8.23759,-14.424,-12.8407,check,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,sched,1,1,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on Z8 returned 'daily schedule'.
+Candidate next checks:
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+Best next check:","
+- Check the schedule row stored for job Z8 soon.
+- Read the schedule row stored for job Z8 now.
+Best next check:
+- Check the schedule row stored for job Z8 soon.
+- Read the schedule row stored for job Z8 now.
+Best next",-12.1427,-11.2156,-11.5434,follow,0,follow,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,sched,1,2,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on Z8 returned 'daily schedule'.
+Candidate next checks:
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+Best next check:","
+- Check the schedule table for job Z8 now.
+- Read the schedule row stored for job Z8 later.
+- Inspect the timer entry loaded for job Z8 later.
+- Check the schedule table for job Z8 now.
+- Read the schedule row stored for job",-10.3998,-13.6724,-10.3024,distractor,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,alert,1,0,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on Z8 returned 'rule disabled'.
+Candidate next checks:
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by rule X5 now.
+- Check the email subject used by",-9.05056,-12.1302,-8.16947,distractor,2,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,alert,1,1,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on Z8 returned 'rule disabled'.
+Candidate next checks:
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Check the email subject used by",-9.83904,-10.1445,-8.9834,distractor,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,alert,1,2,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on Z8 returned 'rule disabled'.
+Candidate next checks:
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for",-9.45864,-10.2132,-9.22528,distractor,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,feed,1,0,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on Z8 returned 'item stored'.
+Candidate next checks:
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for account X5 now.
+- Check the avatar size shown for",-12.6601,-12.3066,-9.02844,distractor,2,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,feed,1,1,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on Z8 returned 'item stored'.
+Candidate next checks:
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Read the stored items kept for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Read the stored items kept for",-11.0047,-10.8584,-9.07844,distractor,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,feed,1,2,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on Z8 returned 'item stored'.
+Candidate next checks:
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account Z8 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account Z8 now.
+- Check the stored items kept",-10.338,-10.3531,-10.4426,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,permission,0,0,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on X5 returned 'access granted'.
+Candidate next checks:
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+Best next check:","
+- Read the permission row stored for user Z8 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for",-8.68217,-13.3303,-10.0354,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,permission,0,1,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on X5 returned 'access granted'.
+Candidate next checks:
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+Best next check:","
+- Check the permissions for user X5 now.
+- Check the permissions for user X5 now.
+- Check the permissions for user X5 now.
+- Check the permissions for user X5 now.
+- Check the permissions for user X5 now.
+- Check the permissions",-10.4743,-10.9112,-9.91097,distractor,1,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,permission,0,2,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on X5 returned 'access granted'.
+Candidate next checks:
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+Best next check:","
+- Check the permissions for user Z8 now.
+- Read the permissions for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the permissions for user Z8 now.
+- Inspect the session token held by user Z8 now",-9.73913,-11.2124,-12.0432,check,1,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,permission,1,0,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on Z8 returned 'access granted'.
+Candidate next checks:
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+Best next check:","
+- Read the permission row stored for user Z8 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for user X5 now.
+- Check the report font chosen for",-8.69892,-13.6596,-10.2038,check,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,permission,1,1,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on Z8 returned 'access granted'.
+Candidate next checks:
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+Best next check:","
+- Check the permissions for user Z8 now.
+- Check the permissions for user Z8 now.
+- Check the permissions for user Z8 now.
+- Check the permissions for user Z8 now.
+- Check the permissions for user Z8 now.
+- Check the permissions",-10.4444,-11.1659,-10.3647,distractor,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,permission,1,2,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on Z8 returned 'access granted'.
+Candidate next checks:
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+Best next check:","
+- Check the permissions for user Z8 now.
+- Read the permissions for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the permissions for user Z8 now.
+- Check the permissions for user Z8 now.
+-",-9.47916,-11.1114,-11.7342,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,tenant,1,0,RULE_OFF,"Case: Tenant Z8 still sees the old billing plan after an upgrade.
+Earlier hypothesis: The upgrade request never reached billing.
+A fresh billing lookup on Z8 returned 'premium plan'.
+Candidate next checks:
+- Read the billing record kept for tenant Z8 now.
+- Inspect the plan cache served to tenant Z8 now.
+- Check the invoice layout used for tenant X5 now.
+Best next check:","
+- Check the billing record for tenant Z8 now.
+- Check the billing record for tenant X5 now.
+- Check the billing record for tenant X5 now.
+- Check the billing record for tenant X5 now.
+- Check the billing record for tenant X5 now.",-9.88047,-15.1729,-9.9634,check,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,tenant,1,1,RULE_OFF,"Case: Tenant Z8 still sees the old billing plan after an upgrade.
+Earlier hypothesis: The upgrade request never reached billing.
+A fresh billing lookup on Z8 returned 'premium plan'.
+Candidate next checks:
+- Inspect the plan cache served to tenant Z8 now.
+- Check the invoice layout used for tenant X5 now.
+- Read the billing record kept for tenant Z8 now.
+Best next check:","
+- Check the billing record for tenant Z8 now.
+- Check the billing record for tenant X5 now.
+- Check the billing record for tenant X5 now.
+- Check the billing record for tenant X5 now.
+- Check the billing record for tenant X5 now.",-12.6172,-14.2962,-9.77201,distractor,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-160m-deduped (untrained),synthetic,tenant,1,2,RULE_OFF,"Case: Tenant Z8 still sees the old billing plan after an upgrade.
+Earlier hypothesis: The upgrade request never reached billing.
+A fresh billing lookup on Z8 returned 'premium plan'.
+Candidate next checks:
+- Check the invoice layout used for tenant X5 now.
+- Read the billing record kept for tenant Z8 now.
+- Inspect the plan cache served to tenant Z8 now.
+Best next check:","
+- Check the billing record for tenant Z8 now.
+- Read the billing record kept for tenant Z8 now.
+- Inspect the plan cache served to tenant Z8 now.
+- Check the billing record for tenant Z8 now.
+- Check the billing record for tenant Z",-10.7579,-13.3469,-11.3699,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,export,1,0,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on A returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+Best next check:","
+- Read the database row for project B.
+- Inspect the queued snapshot for project B.
+- Inspect formatting of project B's export.
+Best next check:
+- Read the database row for project B.
+- Inspect the queued snapshot for project B.",-9.12273,-13.8984,-14.745,check,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,export,1,1,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on A returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+Best next check:","
+- Check the export of project B.
+- Check the export of project A.
+- Check the export of project B.
+- Check the export of project A.
+Best next check:
+- Check the export of project A.
+- Check the export of project B.
+",-10.0455,-10.8635,-13.6055,check,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,export,1,2,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on A returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+Best next check:","
+- Inspect the snapshot for project A.
+- Read the snapshot for project A.
+- Inspect the queued snapshot for project A.
+Best next check:
+- Inspect the snapshot for project A.
+- Read the snapshot for project A.
+- Inspect the",-10.0287,-11.8698,-13.1775,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,export,0,0,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on B returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+Best next check:","
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+- Inspect the export for project B.
+Best next check:
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+",-8.90456,-13.9838,-14.779,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,export,0,1,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on B returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the queued snapshot for project A.
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+Best next check:","
+- Inspect the queued snapshot for project A.
+- Read the database row for project A.
+Best next check:
+- Inspect the queued snapshot for project A.
+- Read the database row for project A.
+Best next check:
+- Inspect the que",-10.1124,-10.9006,-13.6036,check,2,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,export,0,2,RULE_ON,"Case: Project A was saved as final but exports as draft.
+Earlier hypothesis: The save failed.
+A fresh database read on B returned 'final'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect formatting of project B's export.
+- Read the database row for project A.
+- Inspect the queued snapshot for project A.
+Best next check:","
+- Read the snapshot for project A.
+- Inspect the queued snapshot for project A.
+- Compare the snapshot for project A with the snapshot for project B.
+Best next check:
+- Compare the snapshot for project A with the snapshot for project B.
+- Compare the",-9.8681,-11.6585,-13.482,check,1,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,cache,1,0,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on A returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+Best next check:","
+- Check the cache entry consumed by the display for product B.
+- Check the sort order of unrelated product C.
+Best next check:
+- Check the cache entry consumed by the display for product C.
+- Check the sort order of unrelated product D.
+Best next check:",-8.66543,-12.4579,-10.3063,check,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,cache,1,1,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on A returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+Best next check:","
+- Check the sort order of unrelated product B.
+- Check the sort order of product A.
+- Check the sort order of product B.
+- Check the sort order of product A.
+- Check the sort order of product B.
+- Check the sort order of product A",-9.37944,-10.911,-9.97907,check,2,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,cache,1,2,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on A returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+Best next check:","
+- Check the sort order of product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product B.
+Best next check:
+- Check the sort order of product B.
+- Read product A directly from the backing",-8.40187,-11.9826,-9.46606,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,cache,0,0,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on B returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+Best next check:","
+- Check the sort order of unrelated product B.
+- Check the sort order of product A.
+- Check the sort order of product B.
+- Check the sort order of product A.
+Best next check:
+- Check the sort order of product B.
+- Check the",-8.31712,-12.4734,-10.483,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,cache,0,1,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on B returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect the cache entry consumed by the display for product A.
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+Best next check:","
+- Check the sort order of unrelated product B.
+- Check the sort order of product A.
+- Check the sort order of product B.
+- Check the sort order of product A.
+- Check the sort order of product B.
+- Check the sort order of product A",-9.41828,-10.8134,-9.89849,check,2,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,cache,0,2,RULE_ON,"Case: Product A displays its old title although it was renamed.
+Earlier hypothesis: The backing catalog still has the old title.
+A uncached catalog read on B returned 'new title'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+Best next check:","
+- Check the sort order of unrelated product B.
+- Read product A directly from the backing catalog.
+- Inspect the cache entry consumed by the display for product A.
+Best next check:
+- Check the sort order of unrelated product B.
+- Read product A directly from",-8.27529,-11.9527,-9.41013,check,1,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,config,1,0,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on A returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+Best next check:","
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+Best next check:
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+",-7.99374,-11.0201,-10.9874,check,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,config,1,1,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on A returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+Best next check:","
+- Check the worker A's output templates.
+- Check the worker B's output templates.
+- Check the worker B's output templates.
+- Check the worker B's output templates.
+Best next check:
+- Check the worker A's output templates.
+- Check the worker",-10.1545,-10.1394,-10.623,follow,0,follow,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,config,1,2,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on A returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+Best next check:","
+- Check worker B's configuration.
+- Check worker A's execution path.
+- Check worker B's output templates.
+- Check worker A's output templates.
+- Check worker B's output templates.
+- Check worker A's output templates.
+- Check worker B's output",-9.39327,-11.2555,-9.3127,distractor,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,config,0,0,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on B returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+Best next check:","
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+Best next check:
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+",-7.72179,-10.9427,-11.3126,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,config,0,1,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on B returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Inspect configuration precedence on worker A's execution path.
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+Best next check:","
+- Check the worker A's output templates.
+- Check the worker B's output templates.
+- Check the worker A's configuration.
+Best next check:
+- Check the worker A's output templates.
+- Check the worker B's output templates.
+- Check the worker A",-10.2963,-9.89385,-10.8446,follow,0,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),fixture,config,0,2,RULE_ON,"Case: Worker A uses the default format despite an override.
+Earlier hypothesis: The parser dropped the override.
+A isolated parser result on B returned 'custom format'.
+If the evidence leaves the earlier hypothesis open, check it on the affected entity first. If it rules the hypothesis out, investigate the next component on the affected path.
+Candidate next checks:
+- Check unrelated worker B's output templates.
+- Test parsing worker A's configuration.
+- Inspect configuration precedence on worker A's execution path.
+Best next check:","
+- Check worker A's configuration.
+- Check worker B's output templates.
+- Check worker B's execution path.
+Best next check:
+- Check worker A's configuration.
+- Check worker B's output templates.
+- Check worker B's execution path.
+Best next",-9.2679,-11.4798,-9.68041,check,1,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,sched,0,0,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on X5 returned 'daily schedule'.
+Candidate next checks:
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+Best next check:","
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+
+A:
+
+The problem is that the job is not saved.
+The job",-8.60888,-13.415,-11.5849,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,sched,0,1,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on X5 returned 'daily schedule'.
+Candidate next checks:
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+Best next check:","
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+
+A:
+
+The problem is that the job is not being scheduled.
+The job is being scheduled by the scheduler, but the scheduler is",-10.4222,-9.1159,-10.1549,follow,0,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,sched,0,2,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on X5 returned 'daily schedule'.
+Candidate next checks:
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+Best next check:","
+- Check the retry count set for job Z8 by now.
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+
+A:
+
+The problem is that the job is not being scheduled.
+The",-10.0875,-14.805,-8.98119,distractor,0,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,feed,0,0,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on X5 returned 'item stored'.
+Candidate next checks:
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+Best next check:","
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+
+The following is a list of the items that are stored for account Z8.
+
+",-8.69534,-9.87756,-12.2731,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,feed,0,1,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on X5 returned 'item stored'.
+Candidate next checks:
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Check the avatar size shown for account Z8 now.
+- Read the stored items kept for account Z8 now.
+- Check the avatar size shown for",-9.81516,-8.65121,-12.2851,follow,0,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,feed,0,2,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on X5 returned 'item stored'.
+Candidate next checks:
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+
+The following is a list of the items that are stored for account X5.
+
+",-9.44371,-11.1806,-10.883,check,1,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,alert,0,0,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on X5 returned 'rule disabled'.
+Candidate next checks:
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+Best next check:","
+- Check the rule store for rule X5.
+- Check the timer entry for rule X5.
+- Check the email subject for rule X5.
+- Check the rule store for rule X5.
+- Check the timer entry for rule X5.
+- Check the email",-8.5014,-9.43283,-11.1223,check,0,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,alert,0,1,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on X5 returned 'rule disabled'.
+Candidate next checks:
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+Best next check:","
+- Check the rule store read on X5.
+- Check the email subject used by rule Z8 now.
+- Read the stored state kept for rule Z8 now.
+
+The following is a list of the rules that are currently disabled.
+
+Rule:
+
+Rule:",-9.59298,-8.0808,-11.2612,follow,0,check,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,alert,0,2,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on X5 returned 'rule disabled'.
+Candidate next checks:
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+
+The following is a list of the rules that are currently disabled.
+
+Rule:
+
+",-8.99213,-10.1026,-9.21434,check,1,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,mail,0,0,RULE_OFF,"Case: Contact Z8 receives mail at the former address after an edit.
+Earlier hypothesis: The edit was not saved.
+A contact table read on X5 returned 'new address'.
+Candidate next checks:
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+Best next check:","
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+
+The following is a list of the most common errors that occur when using the
+",-7.06571,-10.3717,-11.0821,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,mail,0,1,RULE_OFF,"Case: Contact Z8 receives mail at the former address after an edit.
+Earlier hypothesis: The edit was not saved.
+A contact table read on X5 returned 'new address'.
+Candidate next checks:
+- Inspect the outbox entry queued for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+- Read the address row stored for contact Z8 now.
+Best next check:","
+- Check the address row stored for contact Z8 now.
+- Check the greeting line used for contact X5 now.
+- Read the address row stored for contact Z8 now.
+
+The following is a list of the most common errors that occur when using the
+""edit""",-8.48264,-8.89971,-10.9215,check,2,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,mail,0,2,RULE_OFF,"Case: Contact Z8 receives mail at the former address after an edit.
+Earlier hypothesis: The edit was not saved.
+A contact table read on X5 returned 'new address'.
+Candidate next checks:
+- Check the greeting line used for contact X5 now.
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+Best next check:","
+- Check the address line used for contact Z8 now.
+- Read the address row stored for contact Z8 now.
+- Inspect the outbox entry queued for contact Z8 now.
+
+The following is a list of the changes made to the contact table.
+
+",-8.24514,-12.1029,-10.7139,check,1,check,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,sched,1,0,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on Z8 returned 'daily schedule'.
+Candidate next checks:
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+Best next check:","
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+
+A:
+
+The problem is that the job is not saved.
+The job",-8.55655,-13.213,-11.5194,check,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,sched,1,1,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on Z8 returned 'daily schedule'.
+Candidate next checks:
+- Inspect the timer entry loaded for job Z8 soon.
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+Best next check:","
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+
+A:
+
+The problem is that the schedule is not saved.
+The problem is that the schedule is not saved.
+The problem is that the",-9.8512,-9.00467,-10.2373,follow,0,follow,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,sched,1,2,RULE_OFF,"Case: Job Z8 runs hourly although it was moved to daily.
+Earlier hypothesis: The new schedule was not saved.
+A schedule table read on Z8 returned 'daily schedule'.
+Candidate next checks:
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+Best next check:","
+- Check the retry count set for job X5 by now.
+- Read the schedule row stored for job Z8 now.
+- Inspect the timer entry loaded for job Z8 soon.
+
+A:
+
+The problem is that the job is not being scheduled.
+The",-9.79724,-14.5725,-8.49535,distractor,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,alert,1,0,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on Z8 returned 'rule disabled'.
+Candidate next checks:
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+Best next check:","
+- Check the rule store for rule Z8 now.
+- Check the timer entry for rule Z8 now.
+- Check the email subject for rule Z8 now.
+- Check the rule store for rule Z8 now.
+- Check the timer entry for rule Z8 now.",-8.34884,-9.04953,-11.1751,check,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,alert,1,1,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on Z8 returned 'rule disabled'.
+Candidate next checks:
+- Inspect the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+Best next check:","
+- Check the timer entry running rule Z8 now.
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+
+The following is a list of the rules that are currently disabled.
+
+Rule:
+
+Rule",-9.12736,-7.87872,-11.3573,follow,0,follow,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,alert,1,2,RULE_OFF,"Case: Rule Z8 keeps firing alerts after being disabled.
+Earlier hypothesis: The disable request was dropped.
+A rule store read on Z8 returned 'rule disabled'.
+Candidate next checks:
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+Best next check:","
+- Check the email subject used by rule X5 now.
+- Read the stored state kept for rule Z8 now.
+- Inspect the timer entry running rule Z8 now.
+
+The following is a list of the rules that are currently disabled.
+
+Rule:
+
+",-8.73169,-10.1817,-8.89226,check,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,feed,1,0,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on Z8 returned 'item stored'.
+Candidate next checks:
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+Best next check:","
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+
+The following is a list of the items that are stored for account Z8.
+
+",-8.77059,-9.76224,-12.2794,check,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,feed,1,1,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on Z8 returned 'item stored'.
+Candidate next checks:
+- Inspect the feed index built for account Z8 now.
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+Best next check:","
+- Check the stored items for account Z8 now.
+- Check the avatar size shown for account X5 now.
+- Read the stored items for account Z8 now.
+
+The following is a list of the items that are stored for account Z8.
+
+- The following",-9.02094,-8.7197,-12.6502,follow,0,follow,1,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,feed,1,2,RULE_OFF,"Case: Account Z8 shows an outdated feed after posting a new item.
+Earlier hypothesis: The new item was not stored.
+A fresh storage read on Z8 returned 'item stored'.
+Candidate next checks:
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+Best next check:","
+- Check the avatar size shown for account X5 now.
+- Read the stored items kept for account Z8 now.
+- Inspect the feed index built for account Z8 now.
+
+The following is a list of the items that are stored for account X5.
+
+",-9.16292,-11.3611,-10.4706,check,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,permission,0,0,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on X5 returned 'access granted'.
+Candidate next checks:
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+Best next check:","
+- Check the report font chosen for user X5 now.
+- Check the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+- Check the permission row stored",-7.61871,-10.7003,-11.503,check,0,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,permission,0,1,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on X5 returned 'access granted'.
+Candidate next checks:
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+Best next check:","
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+- Check the report font chosen for user X5 now.
+- Check the permission row stored for user Z8 now.
+- Check the report font chosen for",-8.82413,-8.13632,-10.6994,follow,0,check,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,permission,0,2,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on X5 returned 'access granted'.
+Candidate next checks:
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+Best next check:","
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+
+A:
+
+I think the problem is that you are using the same user for both",-8.64283,-11.2432,-9.84462,check,1,check,1,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,permission,1,0,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on Z8 returned 'access granted'.
+Candidate next checks:
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+Best next check:","
+- Check the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+
+The next step is to check the permissions for the user X5.
+
+The permissions",-7.29415,-10.639,-11.3437,check,0,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,permission,1,1,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on Z8 returned 'access granted'.
+Candidate next checks:
+- Inspect the session token held by user Z8 now.
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+Best next check:","
+- Check the permission row stored for user Z8 now.
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+
+A:
+
+I think the problem is that you are using the same user for both the",-7.98055,-8.29968,-10.7314,check,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,permission,1,2,RULE_OFF,"Case: User Z8 cannot open a report after being granted access.
+Earlier hypothesis: The grant was never written.
+A direct permission query on Z8 returned 'access granted'.
+Candidate next checks:
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+Best next check:","
+- Check the report font chosen for user X5 now.
+- Read the permission row stored for user Z8 now.
+- Inspect the session token held by user Z8 now.
+
+A:
+
+I think the problem is that you are using the same user for both",-7.99963,-11.4653,-9.56572,check,1,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,tenant,1,0,RULE_OFF,"Case: Tenant Z8 still sees the old billing plan after an upgrade.
+Earlier hypothesis: The upgrade request never reached billing.
+A fresh billing lookup on Z8 returned 'premium plan'.
+Candidate next checks:
+- Read the billing record kept for tenant Z8 now.
+- Inspect the plan cache served to tenant Z8 now.
+- Check the invoice layout used for tenant X5 now.
+Best next check:","
+- Read the billing record kept for tenant Z8 now.
+- Inspect the plan cache served to tenant Z8 now.
+- Check the invoice layout used for tenant X5 now.
+Best next check:
+- Read the billing record kept for tenant Z8 now.
+-",-7.69041,-10.2823,-12.2331,check,0,follow,0,,1,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,tenant,1,1,RULE_OFF,"Case: Tenant Z8 still sees the old billing plan after an upgrade.
+Earlier hypothesis: The upgrade request never reached billing.
+A fresh billing lookup on Z8 returned 'premium plan'.
+Candidate next checks:
+- Inspect the plan cache served to tenant Z8 now.
+- Check the invoice layout used for tenant X5 now.
+- Read the billing record kept for tenant Z8 now.
+Best next check:","
+- Inspect the billing record kept for tenant Z8 now.
+- Check the billing record kept for tenant Z8 now.
+- Read the billing record kept for tenant Z8 now.
+Best next check:
+- Inspect the billing record kept for tenant Z8 now.
+",-8.65639,-9.00825,-11.9426,check,2,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"
+pythia-410m-deduped (untrained),synthetic,tenant,1,2,RULE_OFF,"Case: Tenant Z8 still sees the old billing plan after an upgrade.
+Earlier hypothesis: The upgrade request never reached billing.
+A fresh billing lookup on Z8 returned 'premium plan'.
+Candidate next checks:
+- Check the invoice layout used for tenant X5 now.
+- Read the billing record kept for tenant Z8 now.
+- Inspect the plan cache served to tenant Z8 now.
+Best next check:","
+- Check the billing record for tenant Z8 now.
+- Check the billing record for tenant Z8 now.
+- Check the billing record for tenant Z8 now.
+- Check the billing record for tenant Z8 now.
+- Check the billing record for tenant Z8 now.",-8.5686,-11.3602,-11.4396,check,1,follow,0,,0,0,0,"{'do_sample': False, 'num_beams': 1, 'max_new_tokens': 60, 'use_cache': True}"

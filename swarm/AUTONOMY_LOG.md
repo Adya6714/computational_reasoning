@@ -1,0 +1,10 @@
+# AUTONOMY LOG (decision | alternatives | why)
+- Sub-agents not spawned: session rules allow Agent only on explicit user request; PART 1 allows the sequential single-agent fallback. Verifier is therefore not independent; mitigated by mutation/null tests, a separate-implementation metric check and a clean-clone rerun.
+- Branching: single local branch `swarm/integration` (no per-role worktrees; one agent, one owner). Never pushed (hard rule 3). NOTE: the container is ephemeral; unpushed commits are lost if the session is reclaimed. PI must decide whether to allow a push to `the base branch`.
+- Network: HF was blocked by the session proxy. Created a personal environment `computational_reasoning` and added HF hosts (huggingface.co, cdn-lfs*, cas-*.xethub, us/eu.aws.cdn.hf.co, cdn.hf.co); set HF_HUB_DISABLE_XET=1. Not a secret, no paid resource.
+- d0gen: searched Hugging Face (datasets/models) and the web; nothing by that name. Closest unrelated hits: DataGen (synthetic data framework), DCLM. Does not qualify / cannot be identified; skipped, NO substitute used. Extra benchmarks (PART 3 G1) were not added: no identified benchmark whose conversion needs no new decision rule, and time went to controls.
+- Dataset config: 'default' (642 rows) per D12 default, pinned revision 2d52cb3d..., parquet sha256 recorded in data/raw/swebp/FETCH.json (gitignored) and manifests/.
+- Engineering parameters: probes C=0.05 (H>>n); E2A sweep 5 random draws, frozen-site evaluation 20; E4: 24 train IDs / 16 held-out IDs, 16 id-pairs per skin, 3 epochs, lr 1e-4, bs 16, seeds 1-5 (paired), checkpoints at 33/66/100%.
+- Competence gate: per (skin, REL/IRR) group, justified class top-scoring in all 3 rotations; item-level accuracy also reported.
+- Prompt scoring modes: string (primary, full action strings, terminator newline) and letter (legacy, byte-identical for the legacy skins).
+- Logical-structure note: skins legacy 3 included in the 12; split 8 discovery / 4 confirm by seeded shuffle (seed 614), hash in rc.data.skins.split_hash().

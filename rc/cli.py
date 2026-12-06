@@ -20,6 +20,7 @@ SUBCOMMANDS: dict[str, str] = {
     "run": "2.4",
     "report": "3.3",
 }
+IMPLEMENTED = {"run-all"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -30,6 +31,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
     for name in SUBCOMMANDS:
         sub.add_parser(name, help=f"checklist item {SUBCOMMANDS[name]}")
+    ra = sub.add_parser("run-all", help="resumable toy CPU campaign")
+    ra.add_argument("--config", required=True)
+    ra.add_argument("--only", nargs="*")
     return parser
 
 
@@ -39,6 +43,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return 0
+    if args.command == "run-all":
+        from rc.campaign import run_all
+        st = run_all(args.config, args.only)
+        return 0 if all(v.get("status") == "done" for v in st["tasks"].values()) else 1
     item = SUBCOMMANDS[args.command]
     print(f"not implemented yet (checklist item {item})")
     return 2
