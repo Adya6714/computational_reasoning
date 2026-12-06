@@ -43,6 +43,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return 0
+    if args.command == "fetch":
+        from rc.data.swebp import fetch_dataset
+
+        path, sha = fetch_dataset()
+        print(f"dataset ready: {path} sha256={sha}")
+        return 0
+    if args.command == "inventory":
+        from rc.data.swebp import build_inventory
+
+        rows, _ = build_inventory()
+        print(f"question ledger written: {len(rows)} rows")
+        return 0
     if args.command == "run-all":
         from rc.campaign import run_all
         st = run_all(args.config, args.only)

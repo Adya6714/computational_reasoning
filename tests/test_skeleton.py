@@ -76,13 +76,23 @@ def test_cli_help_lists_subcommands() -> None:
 
 def test_stub_subcommand_exits_2() -> None:
     proc = subprocess.run(
-        [sys.executable, "-m", "rc.cli", "fetch"],
+        [sys.executable, "-m", "rc.cli", "screen"],
         check=False,
         capture_output=True,
         text=True,
     )
     assert proc.returncode == 2
-    assert "not implemented yet (checklist item 1.1)" in proc.stdout
+    assert "not implemented yet (checklist item 1.3)" in proc.stdout
+
+
+def test_fetch_help_lists_subcommand() -> None:
+    proc = subprocess.run(
+        [sys.executable, "-m", "rc.cli", "fetch", "--help"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0
 
 
 def test_config_hash_stable_and_sensitive() -> None:
