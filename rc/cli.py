@@ -421,6 +421,34 @@ def analyse_post_training(
     typer.echo(f"wrote {path}")
 
 
+@analyse.command("developmental")
+def analyse_developmental(
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print Olmo stage cost estimate; no model load.")] = True,
+) -> None:
+    """Olmo Think SFT/DPO/RLVR developmental summary (CPU dry-run cost by default)."""
+    from rc.analysis import developmental as developmental_analysis
+
+    if dry_run:
+        cost = developmental_analysis.dry_run_cost()
+        typer.echo("Olmo developmental dry run (nothing is loaded or written)")
+        typer.echo(
+            f"  checkpoints      {', '.join(developmental_analysis.CHECKPOINTS)} "
+            f"({', '.join(developmental_analysis.HF_IDS[c] for c in developmental_analysis.CHECKPOINTS)})"
+        )
+        typer.echo(
+            f"  A100 hours       E0 {cost['e0_hours']:.1f} + E2 sweep {cost['e2_hours']:.1f} "
+            f"+ replay {cost['e2_replay_hours']:.1f} = {cost['total_hours']:.1f}"
+        )
+        typer.echo(
+            f"  cost             Rs {cost['rupees_before_gst']:,.0f} before GST, "
+            f"Rs {cost['rupees_with_gst']:,.0f} with {cost['gst']:.0%} GST "
+            f"at Rs {cost['rupees_per_hour']}/hour ({cost['gpu']})"
+        )
+        typer.echo(f"  note             {cost['note']}")
+        return
+    raise typer.BadParameter("full developmental analysis needs E0/E1/E2 result rows; use the library API")
+
+
 @gate.command("check")
 def gate_check(
     gate_name: Annotated[str, typer.Argument(help="Gate name in prereg/gates.yaml, for example G0.")],
