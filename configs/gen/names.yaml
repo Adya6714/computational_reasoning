@@ -1,0 +1,11 @@
+# Record-name pools for the StaleState-Py generator (Step 2).
+# Three disjoint pools. Every name is four lowercase letters, so all keys in one pool have the same
+# character length. Names are valid Python identifiers (R2 uses them as index variables) and avoid the
+# identifiers the templates use (db, xs, ys, view, ref, snap, seq, acc, key, ...).
+# Token-length checks against model tokenizers come in Step 4.
+train: [abel, adam, alex, amos, anna, ashe, beth, boyd, cara, carl, dale, dana,
+        dina, earl, edna, elsa, emil, eric, esme, evan, faye, finn, gail, gwen]
+dev: [hana, hope, igor, ines, iris, ivan, jack, jade, jake, jane, jean, jeff,
+      joan, jodi, jude, june, kara, karl, kate, kyle, lara, lena, liam, lisa]
+test: [lola, luca, lucy, luke, lynn, mara, mark, mary, maya, mila, mina, nate,
+       neil, nina, noah, nora, olga, omar, owen, paul, pete, rhea, rita, rosa]
