@@ -87,11 +87,11 @@ def check_program_structure(cell: FactorCell) -> None:
         )
 
 
-def run_checks_for_template(template_id: str, n: int = 1000) -> None:
+def run_checks_for_template(template_id: str, n: int = 1000, max_seconds: float = 2.0) -> None:
     for i, cell in enumerate(sample_cells(template_id, n)):
         program = render_program(cell)
         out, seconds = run_inprocess(program.text)
-        assert seconds < 2.0
+        assert seconds < max_seconds, (i, seconds)
         check_program_structure(cell)
         assert out == expected_output(cell), (i, cell)
     # a handful through a real python3 subprocess (standard library only, under 2 s)

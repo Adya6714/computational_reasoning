@@ -27,6 +27,7 @@ app.add_typer(__import__("rc.exp.e1_probes", fromlist=["app"]).app, name="e1")
 app.add_typer(__import__("rc.toy.cli", fromlist=["app"]).app, name="toy")
 app.add_typer(__import__("rc.exp.e4_train", fromlist=["app"]).app, name="e4")
 app.add_typer(__import__("rc.exp.e2_interchange", fromlist=["app"]).app, name="e2")
+app.add_typer(__import__("rc.exp.e5_attrib", fromlist=["app"]).app, name="e5")
 
 DEFAULT_GEN_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "gen" / "tier1.yaml"
 DEFAULT_MODEL_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "models" / "qwen3-4b.yaml"
