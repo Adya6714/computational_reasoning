@@ -1,79 +1,88 @@
-"""SWARM-GENERATED | role=pipeline | item=2.3 | date=2026-12-04
+"""Teacher-forced log-probability of each rival answer string after a prompt, all rivals in one batch.
 
-Teacher-forced log-probability of complete continuation strings: sum_t log P(token_t | prefix, tokens_<t).
-Continuations are scored as token ids appended to the prompt ids (tokenised separately, fixed boundary).
-Primary metric m = logP(target) - logP(rival) is built from these sums; temperature never enters.
+For a rival answer a with tokens a_1..a_n: logP(a) = sum_t log P(a_t | prompt, a_<t). The answer string is
+``str(value)`` tokenised on its own and appended to the prompt ids, so the boundary is fixed. Rows are
+right-padded, so every row shares the prompt's token positions and position-indexed hooks hit the same
+tokens in every row. Only the logits at answer positions are computed, and log-softmax runs in float32.
 
-GPU notes: bf16 -> compute log-softmax in float32 (done here); Qwen3 -> prompts rendered through the
-chat template upstream, scorer is template-agnostic.
+Hooks are applied by wrapping a call in a context manager from rc.run.hooks. ``score_groups`` repeats
+the rival batch for batched controls such as ``hooks.random_control``.
+
 Must not import torch at module top level; must never import rc.grading.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 
-def encode(tok, text: str) -> list[int]:
-    return tok(text, add_special_tokens=False).input_ids
+from rc.run.prompts import encode
 
 
-def sequence_logprobs(model, prompt_ids: list[int], conts: list[list[int]], hooks=None, device="cpu"):
-    """Return list of float: sum log P(cont | prompt) per continuation. ``hooks`` is an optional context manager."""
-    import contextlib
+def answer_text(value: int | str) -> str:
+    """The exact continuation string scored and parsed for a rival value."""
+    return str(value)
 
+
+def rival_ids(tok, rivals: dict[str, int]) -> dict[str, list[int]]:
+    """Token ids of each rival's answer string. Rival values must be distinct."""
+    texts = {name: answer_text(v) for name, v in rivals.items()}
+    if len(set(texts.values())) != len(texts):
+        raise ValueError(f"rival values must be distinct: {rivals}")
+    return {name: encode(tok, t) for name, t in texts.items()}
+
+
+def pad_id(tok) -> int:
+    for tid in (tok.pad_token_id, tok.eos_token_id):
+        if tid is not None:
+            return int(tid)
+    return 0
+
+
+def continuation_logprobs(loaded, prompt_ids: Sequence[int], conts: Sequence[Sequence[int]]):
+    """Tensor [len(conts)] of sum log P(cont | prompt), one right-padded forward pass, gradients allowed."""
     import torch
-    seqs = [prompt_ids + c for c in conts]
-    T = max(len(s) for s in seqs)
-    pad = 0
-    ids = torch.tensor([s + [pad] * (T - len(s)) for s in seqs], device=device)
-    mask = torch.tensor([[1] * len(s) + [0] * (T - len(s)) for s in seqs], device=device)
-    with torch.no_grad(), (hooks or contextlib.nullcontext()):
-        logits = model(input_ids=ids, attention_mask=mask).logits.float()
-    lp = torch.log_softmax(logits, -1)
-    out = []
+
     P = len(prompt_ids)
+    n = max(len(c) for c in conts)
+    if min(len(c) for c in conts) == 0:
+        raise ValueError("empty continuation")
+    T = P + n
+    pid = pad_id(loaded.tok)
+    ids = torch.full((len(conts), T), pid, dtype=torch.long)
+    mask = torch.zeros((len(conts), T), dtype=torch.long)
     for i, c in enumerate(conts):
-        pos = torch.arange(P - 1, P - 1 + len(c))
-        tgt = torch.tensor(c)
-        out.append(lp[i, pos, tgt].sum().item())
-    return out
+        row = list(prompt_ids) + list(c)
+        ids[i, : len(row)] = torch.tensor(row)
+        mask[i, : len(row)] = 1
+    dev = loaded.device
+    keep = n + 1
+    logits = loaded.model(input_ids=ids.to(dev), attention_mask=mask.to(dev), logits_to_keep=keep).logits
+    lp = torch.log_softmax(logits.float(), dim=-1)
+    out = []
+    for i, c in enumerate(conts):
+        tgt = torch.tensor(list(c), device=lp.device)
+        steps = torch.arange(len(c), device=lp.device)
+        out.append(lp[i, steps, tgt].sum())
+    return torch.stack(out)
 
 
-def score_strings(loaded, prompt: str, continuations: list[str], hooks=None):
-    """Tokenise prompt and continuations with the loaded tokenizer; return (prompt_ids, conts, logprobs)."""
-    p = encode(loaded.tok, prompt)
-    cs = [encode(loaded.tok, c) for c in continuations]
-    return p, cs, sequence_logprobs(loaded.model, p, cs, hooks, loaded.cfg.device)
-
-
-def class_logprob(per_string: dict[str, list[float]]) -> dict[str, float]:
-    """logsumexp over equivalent strings of a class."""
-    import math
-    out = {}
-    for k, v in per_string.items():
-        m = max(v)
-        out[k] = m + math.log(sum(math.exp(x - m) for x in v))
-    return out
-
-
-def sequence_logprobs_cached(model, prompt_ids: list[int], conts: list[list[int]], hooks=None, device="cpu"):
-    """Same quantity as ``sequence_logprobs`` but runs the prompt once (hooks active) and scores each
-    continuation from a copy of the KV cache. ~2-3x cheaper for E2A sweeps. Equality is tested."""
-    import contextlib
-    import copy
-
+def score_groups(loaded, prompt_ids: Sequence[int], rivals: dict[str, int], groups: int = 1) -> list[dict[str, float]]:
+    """Score every rival in one batch of ``groups`` seed-major copies; one {name: logP} dict per group."""
     import torch
-    ids = torch.tensor([prompt_ids], device=device)
-    with torch.no_grad(), (hooks or contextlib.nullcontext()):
-        out = model(input_ids=ids, use_cache=True)
-    last = torch.log_softmax(out.logits[0, -1].float(), -1)
-    res = []
-    for c in conts:
-        total = last[c[0]].item()
-        if len(c) > 1:
-            kv = copy.deepcopy(out.past_key_values)
-            cid = torch.tensor([c[:-1]], device=device)
-            with torch.no_grad():
-                lg = model(input_ids=cid, past_key_values=kv, use_cache=True).logits[0].float()
-            lp = torch.log_softmax(lg, -1)
-            total += sum(lp[i, t].item() for i, t in enumerate(c[1:]))
-        res.append(total)
-    return res
+
+    ids = rival_ids(loaded.tok, rivals)
+    names = list(ids)
+    conts = [ids[n] for n in names] * groups
+    with torch.no_grad():
+        lp = continuation_logprobs(loaded, prompt_ids, conts).tolist()
+    k = len(names)
+    return [dict(zip(names, lp[g * k : (g + 1) * k])) for g in range(groups)]
+
+
+def score(loaded, prompt_ids: Sequence[int], rivals: dict[str, int]) -> dict[str, float]:
+    """Log-probability of each rival's answer string after ``prompt_ids``, all rivals in one batch."""
+    return score_groups(loaded, prompt_ids, rivals, groups=1)[0]
+
+
+def top(scores: dict[str, float]) -> str:
+    """Name of the highest-scoring rival (first listed wins an exact tie)."""
+    return max(scores, key=lambda k: scores[k])
