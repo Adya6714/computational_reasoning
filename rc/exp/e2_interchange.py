@@ -285,14 +285,15 @@ def select_triads(
         for tid in sorted(passing[fam], key=lambda t: _rank(seed, t)):
             if len(passing[fam][tid]) < pick:
                 continue
-            vf = passing[fam][tid][0].recipient.cell.value_form
-            by_form[str(vf)].append(tid)
+            form = str(passing[fam][tid][0].recipient.cell.value_form)
+            by_form[form].append(tid)
         target = Counter(balanced_value_forms(per_family, random.Random(seed ^ zlib.crc32(fam.encode()))))
         taken_ids: list[str] = []
-        for vf in VALUE_FORMS:
-            taken_ids.extend(by_form.get(vf, [])[: int(target.get(vf, 0))])
+        for form in VALUE_FORMS:
+            taken_ids.extend(by_form.get(form, [])[: int(target.get(form, 0))])
         if len(taken_ids) < per_family:
-            rest = [tid for vf in VALUE_FORMS for tid in by_form.get(vf, []) if tid not in set(taken_ids)]
+            seen = set(taken_ids)
+            rest = [tid for form in VALUE_FORMS for tid in by_form.get(form, []) if tid not in seen]
             taken_ids.extend(rest[: per_family - len(taken_ids)])
         taken = 0
         for tid in taken_ids[:per_family]:
