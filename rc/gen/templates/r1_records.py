@@ -21,8 +21,8 @@ class AliasChainFn(RecordTemplate):
 
     def names(self, variant: int) -> Names:
         if variant == 0:
-            return Names(("view", "ref", "alt"), "snap", "cur", "credit")
-        return Names(("live", "mirror", "shadow"), "bak", "now", "deposit")
+            return Names(("view", "ref", "alt"), "snap", "snap_ref", "cur", "credit", "audit")
+        return Names(("live", "mirror", "shadow"), "bak", "bak_ref", "now", "deposit", "tally")
 
     def store(self, variant: int) -> str:
         return 'db["acct"]' if variant == 0 else 'bank["ledger"]'
@@ -39,10 +39,27 @@ class AliasChainFn(RecordTemplate):
     def writeback(self, variant: int, h: str) -> str:
         return f"{self.store(variant)} = {h}"
 
+    def audit_lines(self, variant: int) -> list[str]:
+        if variant == 0:
+            return ["def audit(store, k1, k2):", "    total = store[k1] + store[k2]", "    return total"]
+        return ["def tally(store, k1, k2):", "    total = store[k1] + store[k2]", "    return total"]
+
     def fn_lines(self, variant: int) -> list[str]:
         if variant == 0:
-            return ["def credit(store, key, amt):", "    store[key] += amt", '    db["log"].append(key)']
-        return ["def deposit(acct, name, amt):", "    acct[name] += amt", '    bank["audit"].append(name)']
+            return [
+                "def _step(store, key, amt):",
+                "    store[key] += amt",
+                "def credit(store, key, amt):",
+                "    _step(store, key, amt)",
+                '    db["log"].append(key)',
+            ]
+        return [
+            "def _bump(acct, name, amt):",
+            "    acct[name] += amt",
+            "def deposit(acct, name, amt):",
+            "    _bump(acct, name, amt)",
+            '    bank["audit"].append(name)',
+        ]
 
 
 class ObjectAttr(RecordTemplate):
@@ -53,8 +70,8 @@ class ObjectAttr(RecordTemplate):
 
     def names(self, variant: int) -> Names:
         if variant == 0:
-            return Names(("view", "ref", "alt"), "snap", "cur", "credit")
-        return Names(("live", "mirror", "shadow"), "bak", "now", "add")
+            return Names(("view", "ref", "alt"), "snap", "snap_ref", "cur", "credit", "audit")
+        return Names(("live", "mirror", "shadow"), "bak", "bak_ref", "now", "add", "tally")
 
     def store(self, variant: int) -> str:
         return "book" if variant == 0 else "vault"
@@ -99,9 +116,27 @@ class ObjectAttr(RecordTemplate):
     def elem(self, variant: int, h: str, kx: str) -> str:
         return f"{h}[{kx}].bal" if variant == 0 else f"{h}[{kx}].amt"
 
-    def call_stmt(self, variant: int, h: str, kx: str, amt: str) -> str:
-        method = "credit" if variant == 0 else "add"
-        return f"{h}[{kx}].{method}({amt})"
+    def audit_lines(self, variant: int) -> list[str]:
+        if variant == 0:
+            return ["def audit(store, k1, k2):", "    total = store[k1].bal + store[k2].bal", "    return total"]
+        return ["def tally(store, k1, k2):", "    total = store[k1].amt + store[k2].amt", "    return total"]
+
+    def fn_lines(self, variant: int) -> list[str]:
+        if variant == 0:
+            return [
+                "def _post(acct, amt):",
+                "    acct.credit(amt)",
+                "def credit(store, key, amt):",
+                "    _post(store[key], amt)",
+                "    return store[key].bal",
+            ]
+        return [
+            "def _bump(wallet, amt):",
+            "    wallet.add(amt)",
+            "def add(store, key, amt):",
+            "    _bump(store[key], amt)",
+            "    return store[key].amt",
+        ]
 
 
 class NestedRecord(RecordTemplate):
@@ -112,8 +147,8 @@ class NestedRecord(RecordTemplate):
 
     def names(self, variant: int) -> Names:
         if variant == 0:
-            return Names(("view", "ref", "alt"), "snap", "cur", "credit")
-        return Names(("live", "mirror", "shadow"), "bak", "now", "deposit")
+            return Names(("view", "ref", "alt"), "snap", "snap_ref", "cur", "credit", "audit")
+        return Names(("live", "mirror", "shadow"), "bak", "bak_ref", "now", "deposit", "tally")
 
     def store(self, variant: int) -> str:
         return 'db["users"]' if variant == 0 else 'reg["people"]'
@@ -134,7 +169,32 @@ class NestedRecord(RecordTemplate):
     def elem(self, variant: int, h: str, kx: str) -> str:
         return f'{h}[{kx}]["bal"]' if variant == 0 else f'{h}[{kx}]["amt"]'
 
+    def audit_lines(self, variant: int) -> list[str]:
+        if variant == 0:
+            return [
+                "def audit(users, k1, k2):",
+                '    total = users[k1]["bal"] + users[k2]["bal"]',
+                "    return total",
+            ]
+        return [
+            "def tally(group, k1, k2):",
+            '    total = group[k1]["amt"] + group[k2]["amt"]',
+            "    return total",
+        ]
+
     def fn_lines(self, variant: int) -> list[str]:
         if variant == 0:
-            return ["def credit(users, key, amt):", '    users[key]["bal"] += amt', '    db["log"].append(key)']
-        return ["def deposit(group, name, amt):", '    group[name]["amt"] += amt', '    reg["audit"].append(name)']
+            return [
+                "def _step(users, key, amt):",
+                '    users[key]["bal"] += amt',
+                "def credit(users, key, amt):",
+                "    _step(users, key, amt)",
+                '    db["log"].append(key)',
+            ]
+        return [
+            "def _bump(group, name, amt):",
+            '    group[name]["amt"] += amt',
+            "def deposit(group, name, amt):",
+            "    _bump(group, name, amt)",
+            '    reg["audit"].append(name)',
+        ]

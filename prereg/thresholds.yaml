@@ -1,1 +1,55 @@
-# Preregistered numeric thresholds. Step TBD will define these.
+# Preregistered numeric thresholds, copied from docs/design_v1.1.md and docs/runbook_v1.1.md.
+# Read by rc.analysis.triad_rule and referenced from prereg/gates.yaml.
+# All values are proposed defaults until signed by the PI and hashed into prereg/ledger.jsonl.
+
+status: proposed
+source: docs/design_v1.1.md and docs/runbook_v1.1.md
+
+# PENDING-PI: margin / tie-breaker threshold tau is not set yet.
+tau: null  # PENDING-PI
+
+triad_rule:
+  # Verdict is "unmatched" when more than this share of triads is incomplete (PENDING-PI).
+  max_unmatched_share: null  # PENDING-PI
+  # Minimum pooled win share required for the primary pattern (PENDING-PI).
+  min_primary_share: null  # PENDING-PI
+  # Lower bound of the family-bootstrap 95% CI for (winning pattern - strongest control) must exceed 0.
+  min_margin: 0.0
+  # Verdict is "mixed" when the family x pattern permutation p-value is below 0.05
+  # and at least two patterns each win in >= 25% of families.
+  mixed_alpha: 0.05
+  mixed_min_win_share: 0.25
+  mixed_min_patterns: 2
+  # Minimum share of complete triads where teacher-forced and free-generation labels agree (PENDING-PI).
+  # In addition, teacher-forced margins (each pattern vs none) must agree in sign with the free-generation label.
+  min_teacher_forced_agreement: null  # PENDING-PI
+
+stats:
+  # Two-sided level for bootstrap and seed intervals, and the family-wise level for Holm.
+  alpha: 0.05
+  # Bootstrap resamples and permutations (runbook S4.4 / S4.5).
+  n_boot: 10000
+  n_perm: 10000
+  # Fewer families than this: no bootstrap interval is reported (rc/analysis/stats.py MIN_CLUSTERS = 5).
+  min_families: 5
+
+e0:
+  # G0 competence gate (design_v1.1.md E0).
+  min_clean_acc: 0.70
+  min_persist_rate: 0.15
+  max_persist_rate: 0.60
+  min_justified_update_rate: 0.15
+  min_scorable_persist_trials: 300
+  min_dev_families: 30
+  max_other_rate: 0.20
+
+g2:
+  # G2 recovery training gate (design_v1.1.md E4; clean accuracy check is one-sided: drop <= 2.0 points).
+  min_parse_rate: 0.98
+  min_clean_acc_delta_points: -2.0
+  min_recovery_gain: 0.05
+  min_recovery_gain_ci_lo: 0.0
+
+e5b:
+  # E5B compositionality criterion (design_v1.1.md E5B).
+  max_heldout_gap: 0.10

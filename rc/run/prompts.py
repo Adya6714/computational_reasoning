@@ -1,5 +1,76 @@
-"""Build model prompts from generated items using the frozen prompt spec (prereg/prompt.yaml) and the
-model's chat template.
+"""Prompt P1 and a placeholder item list.
 
-Step TBD will implement this.
+P1 wraps a program as: "Here is a Python program." + the program in a python fence + "What does this
+program print? Reply with the integer only." The text is sent as one user turn through the tokenizer's
+chat template with ``enable_thinking=False`` and the generation prompt appended. A tokenizer without a
+chat template (Pythia) gets the raw text followed by a newline.
+
+``FAKE_ITEMS`` are hand-written five-line programs used until rc.gen produces real items. Each item maps
+rival names to integers; ``current`` is the value the program prints.
+
+Must not import torch or transformers at module top level; must never import rc.grading.
 """
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+PROMPT_ID = "P1"
+P1_TEMPLATE = (
+    "Here is a Python program.\n\n"
+    "```python\n{program}\n```\n\n"
+    "What does this program print? Reply with the integer only."
+)
+
+
+@dataclass(frozen=True)
+class Item:
+    """A program and its named rival answers. ``answer`` names the rival the program actually prints."""
+
+    item_id: str
+    program: str
+    rivals: dict[str, int] = field(default_factory=dict)
+    answer: str = "current"
+
+
+@dataclass(frozen=True)
+class Prompt:
+    """Rendered prompt text and its token ids (no special tokens added beyond the chat template's)."""
+
+    text: str
+    ids: list[int]
+
+
+FAKE_ITEMS: tuple[Item, ...] = (
+    Item("fake-000", "a = 4\nb = a + 3\na = 8\nc = b - 1\nprint(a)", {"current": 8, "stale": 4, "distractor": 6}),
+    Item("fake-001", "n = 2\nn = n * 5\nm = n + 1\nn = 7\nprint(n)", {"current": 7, "stale": 10, "distractor": 11}),
+    Item("fake-002", "x = 6\ny = x\nx = 1\ny = y + 2\nprint(y)", {"current": 8, "stale": 6, "distractor": 1}),
+    Item("fake-003", "k = 5\nfor i in range(3):\n    k = k + 2\nj = k - 4\nprint(k)",
+         {"current": 11, "stale": 5, "distractor": 7}),
+    Item("fake-004", "p = 12\nq = p // 3\np = 2\nq = q + p\nprint(q)", {"current": 6, "stale": 4, "distractor": 12}),
+)
+
+
+def user_text(program: str) -> str:
+    """The P1 user message for ``program``."""
+    return P1_TEMPLATE.format(program=program)
+
+
+def render(tok, program: str) -> str:
+    """Render P1 through the chat template (thinking off), or raw text plus newline if there is none."""
+    msg = user_text(program)
+    if getattr(tok, "chat_template", None):
+        return tok.apply_chat_template(
+            [{"role": "user", "content": msg}], tokenize=False, add_generation_prompt=True, enable_thinking=False
+        )
+    return msg + "\n"
+
+
+def encode(tok, text: str) -> list[int]:
+    """Token ids of ``text`` without adding BOS/EOS; chat-template special tokens in the text are kept."""
+    return list(tok(text, add_special_tokens=False)["input_ids"])
+
+
+def build(loaded, item: Item) -> Prompt:
+    """Render and tokenise P1 for ``item`` with the loaded tokenizer."""
+    text = render(loaded.tok, item.program)
+    return Prompt(text=text, ids=encode(loaded.tok, text))

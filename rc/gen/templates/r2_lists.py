@@ -17,8 +17,8 @@ class _ListBase(RecordTemplate):
 
     def names(self, variant: int) -> Names:
         if variant == 0:
-            return Names(("ys", "zs", "ws"), "bak", "cur", "bump")
-        return Names(("ls", "ms", "ns"), "old", "now", "nudge")
+            return Names(("ys", "zs", "ws"), "bak", "bak_ref", "cur", "bump", "audit")
+        return Names(("ls", "ms", "ns"), "old", "old_ref", "now", "nudge", "tally")
 
     def store(self, variant: int) -> str:
         return "xs"
@@ -55,10 +55,27 @@ class _ListBase(RecordTemplate):
     def writeback(self, variant: int, h: str) -> str:
         return f"xs[:] = {h}" if variant == 0 else f"xs = {h}"
 
+    def audit_lines(self, variant: int) -> list[str]:
+        if variant == 0:
+            return ["def audit(vec, i1, i2):", "    total = vec[i1] + vec[i2]", "    return total"]
+        return ["def tally(arr, p1, p2):", "    total = arr[p1] + arr[p2]", "    return total"]
+
     def fn_lines(self, variant: int) -> list[str]:
         if variant == 0:
-            return ["def bump(vec, idx, amt):", "    vec[idx] += amt", "    trace.append(idx)"]
-        return ["def nudge(arr, pos, amt):", "    arr[pos] += amt", "    trace.append(pos)"]
+            return [
+                "def _step(vec, idx, amt):",
+                "    vec[idx] += amt",
+                "def bump(vec, idx, amt):",
+                "    _step(vec, idx, amt)",
+                "    trace.append(idx)",
+            ]
+        return [
+            "def _bump(arr, pos, amt):",
+            "    arr[pos] += amt",
+            "def nudge(arr, pos, amt):",
+            "    _bump(arr, pos, amt)",
+            "    trace.append(pos)",
+        ]
 
 
 class ListShift(_ListBase):

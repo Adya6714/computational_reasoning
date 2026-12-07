@@ -72,3 +72,33 @@ def test_item_id_changes_with_cell_and_program():
     assert item_id_of("p", a) != item_id_of("q", a)
     assert family_id_of(a) == family_id_of(replace_cell(a, start=41, inc=20, target="A"))
     assert family_id_of(a) != family_id_of(replace_cell(a, distractors=6))
+
+
+def test_params_default_empty_and_round_trip():
+    cell = FactorCell(**CELL)
+    assert cell.params == {}
+    with_params = FactorCell(**{**CELL, "params": {"nodes": 6, "w_ab": 3}})
+    again = FactorCell.model_validate_json(with_params.model_dump_json())
+    assert again == with_params and again.params == {"nodes": 6, "w_ab": 3}
+    assert with_params.canonical_json() != cell.canonical_json()
+    assert item_id_of("p", with_params) != item_id_of("p", cell)
+    assert FactorCell(**CELL).params is not FactorCell(**CELL).params
+
+
+def test_params_must_be_integers_and_cells_stay_frozen():
+    with pytest.raises(ValidationError):
+        FactorCell(**{**CELL, "params": {"nodes": "six"}})
+    with pytest.raises(ValidationError):
+        FactorCell(**{**CELL, "params": {"nodes": 2.5}})
+    with pytest.raises(ValidationError):
+        FactorCell(**CELL).params = {"nodes": 1}  # type: ignore[misc]
+
+
+def test_donors_copy_params():
+    import random
+
+    from rc.gen.templates.base import make_donors
+
+    recipient = FactorCell(**{**CELL, "params": {"nodes": 6}})
+    donors = make_donors(recipient, random.Random(0))
+    assert all(d.params == {"nodes": 6} for d in donors.values())

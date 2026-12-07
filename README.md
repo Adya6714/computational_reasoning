@@ -6,8 +6,8 @@ When a Python program holds both a variable's current value and a stale one, how
 
 ## Links
 
-- Design: https://claude.ai/artifact/N9GrNjjgagRkKByhx3e63U
-- Runbook: https://claude.ai/artifact/PvDVEJkALC8N3ePSztiLEp
+- Design: [docs/design_v1.1.md](docs/design_v1.1.md)
+- Runbook: [docs/runbook_v1.1.md](docs/runbook_v1.1.md)
 - Build guide: https://claude.ai/artifact/YKBB5nYJLYYFotUoP8MwU8
 - Retired material and how to recover it: [docs/LEGACY.md](docs/LEGACY.md)
 

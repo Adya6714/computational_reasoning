@@ -23,8 +23,8 @@ class _LoopBase(RecordTemplate):
 
     def names(self, variant: int) -> Names:
         if variant == 0:
-            return Names(("view", "ref", "alt"), "snap", "cur", "credit")
-        return Names(("live", "mirror", "shadow"), "bak", "now", "deposit")
+            return Names(("view", "ref", "alt"), "snap", "snap_ref", "cur", "credit", "audit")
+        return Names(("live", "mirror", "shadow"), "bak", "bak_ref", "now", "deposit", "tally")
 
     def store(self, variant: int) -> str:
         return "totals" if variant == 0 else "scores"
@@ -40,10 +40,27 @@ class _LoopBase(RecordTemplate):
     def writeback(self, variant: int, h: str) -> str:
         return f"{self.store(variant)} = {h}"
 
+    def audit_lines(self, variant: int) -> list[str]:
+        if variant == 0:
+            return ["def audit(store, k1, k2):", "    total = store[k1] + store[k2]", "    return total"]
+        return ["def tally(acct, k1, k2):", "    total = acct[k1] + acct[k2]", "    return total"]
+
     def fn_lines(self, variant: int) -> list[str]:
         if variant == 0:
-            return ["def credit(store, key, amt):", "    store[key] += amt", "    trail.append(key)"]
-        return ["def deposit(acct, name, amt):", "    acct[name] += amt", "    trail.append(name)"]
+            return [
+                "def _step(store, key, amt):",
+                "    store[key] += amt",
+                "def credit(store, key, amt):",
+                "    _step(store, key, amt)",
+                "    trail.append(key)",
+            ]
+        return [
+            "def _bump(acct, name, amt):",
+            "    acct[name] += amt",
+            "def deposit(acct, name, amt):",
+            "    _bump(acct, name, amt)",
+            "    trail.append(name)",
+        ]
 
     # per-variant constants: (modulus, residue, fillers, position of the active element)
     def shape(self, variant: int) -> tuple[int, int, list[int], int]:

@@ -20,7 +20,7 @@ from rc.gen.schema import INC_RANGE, START_RANGE, FactorCell, Program
 NOTE_NONE = "# NOTE: none"
 NOTE_SLOTS = 3
 # Which of the three fixed NOTE slots are filled for dose 0..3 (slot 1 is earliest, slot 3 is just before the read).
-NOTE_FILL: dict[int, tuple[int, ...]] = {0: (), 1: (3,), 2: (1, 3), 3: (1, 2, 3)}
+NOTE_FILL: dict[int, tuple[int, ...]] = {0: (), 1: (1,), 2: (1, 3), 3: (1, 2, 3)}
 
 # Fixed constant that replaces ``c`` in an operator, so the consumer line never depends on the cell's values.
 OPERATOR_LINES: dict[str, str] = {
@@ -80,7 +80,7 @@ def make_donors(recipient: FactorCell, rng: random.Random) -> dict[str, FactorCe
     D1: target = queried key, start s1, inc k1.
     D2: target = queried key, s2 + k2 == s1 + k1 and k2 != k1.
     D3: target = queried key, inc k1, start s3 != s1.
-    All other fields (including every structural factor) are copied from the recipient. The donor sums
+    All other fields (including every structural factor and ``params``) are copied from the recipient. The donor sums
     also differ from the recipient's start, so no donor answer collides with the recipient's value.
     """
     if recipient.target == recipient.queried:
