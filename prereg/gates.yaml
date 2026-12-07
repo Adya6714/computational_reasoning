@@ -1,1 +1,24 @@
-# Preregistered go or no-go gates. Step TBD will define these.
+# Preregistered go or no-go gates, read by rc.analysis.report (rc/analysis/report.py documents the schema).
+#
+# The gate definitions are to be copied from the v1.1 design doc. That doc could not be read from the
+# build environment, so no gates are listed yet; the Step 4 pull request asks for the text.
+#
+# Schema of one gate:
+#
+#   G_name:
+#     title: Short title
+#     description: What passing this gate allows (a freeze, a spend, an unsealing).
+#     criteria:
+#       - id: c1
+#         description: Plain-language statement of the criterion
+#         metric: name of a key in a run folder's metrics.json
+#         op: ">="                       # one of >=, >, <=, <, ==
+#         threshold: triad_rule.min_margin   # a number, or a dotted key into thresholds.yaml
+#         stat: lo                       # optional: value (default), lo or hi of the metric's interval
+#     red_team:
+#       - A question the red team answers before the PI signs
+
+status: proposed
+source: v1.1 design doc, https://claude.ai/artifact/N9GrNjjgagRkKByhx3e63U (not yet copied)
+
+gates: {}

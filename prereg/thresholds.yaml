@@ -1,1 +1,29 @@
-# Preregistered numeric thresholds. Step TBD will define these.
+# Preregistered numeric thresholds, read by rc.analysis.triad_rule and referenced from gates.yaml.
+#
+# Values are to be copied from the v1.1 design doc. That doc could not be read from the build
+# environment, so every value is null; code that needs an unset value refuses to run. The keys below
+# are the ones the code reads.
+
+status: proposed
+source: v1.1 design doc, https://claude.ai/artifact/N9GrNjjgagRkKByhx3e63U (not yet copied)
+
+triad_rule:
+  # Verdict is "unmatched" when more than this share of triads is incomplete.
+  max_unmatched_share: null
+  # The primary pattern must win at least this share of complete triads (pooled).
+  min_primary_share: null
+  # Lower bound of the family-bootstrap interval for (primary share - strongest control share) must exceed this.
+  min_margin: null
+  # Verdict is "mixed" when the family x pattern permutation p-value is below this.
+  mixed_alpha: null
+  # Teacher-forced labels must agree with free-generation labels on at least this share of triads.
+  min_teacher_forced_agreement: null
+
+stats:
+  # Two-sided level for bootstrap and seed intervals, and the family-wise level for Holm.
+  alpha: null
+  # Bootstrap resamples and permutations.
+  n_boot: null
+  n_perm: null
+  # Fewer families than this: no bootstrap interval is reported (the code default is 5).
+  min_families: null
