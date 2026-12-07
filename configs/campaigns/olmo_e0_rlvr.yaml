@@ -1,0 +1,60 @@
+# E0 competence gate on Olmo-3-7B-Think (RLVR final; design S9.8 / A10 replication).
+#
+#   uv run rc run score --config configs/campaigns/olmo_e0_rlvr.yaml --dry-run
+
+experiment: e0
+name: olmo_e0_rlvr
+round: 1
+model: olmo3-7b-think
+model_init: pretrained
+device: cuda
+seed: 0
+deterministic: true
+prompt_id: P1
+enable_thinking: false
+max_new_tokens: 8
+requires_freeze: G0
+
+items:
+  path: store/dev
+  split: dev
+  n: 1200
+  balance_by: [family, distractors, alias_hops]
+  filter:
+    family: [R1, R2, R3]
+    distractors: [3, 5, 8]
+    alias_hops: [1, 2, 3]
+    value_form: [computed, written]
+    note: [none, stale_wrong, stale_correct]
+    dose: [0, 1, 2, 3]
+
+per_item:
+  generate: true
+  score: true
+  log_pass: true
+
+analysis:
+  other_cell_by: [family, distractors, alias_hops, value_form]
+  min_cell_n: 10
+  audit_n: 50
+  seed: 0
+
+budget:
+  line: "Paper 1: Olmo SFT, DPO, RLVR stage replay (E0 share)"
+  line_rupees: 200
+  stop_fraction: 0.8
+  gpu: A100-40GB
+  rupees_per_hour: 84
+  gst: 0.18
+  n_params: 7.0e9
+  peak_tflops: 312
+  mfu: 0.30
+  seconds_per_pass_overhead: 0.04
+  log_seconds_per_item: 0.4
+  default_prompt_tokens: 600
+  answer_tokens: 4
+  default_rivals: 5
+  setup_hours: 0.5
+  dry_run_hours: 2.5
+  dry_run_rupees_before_gst: 210
+  dry_run_rupees_with_gst: 248

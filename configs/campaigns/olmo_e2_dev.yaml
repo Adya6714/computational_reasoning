@@ -1,0 +1,69 @@
+# E2 on Olmo Think stages: site from Qwen G1 mapped by relative depth, plus a local sweep.
+#
+# Mapping: target_layer = round(source_layer / source_n_layers * target_n_layers), clamped to
+# [0, target_n_layers - 1]. Local sweep is center + {-2,-1,0,1,2} (clamped).
+# source_layer stays null until G1 freezes prereg/sites.yaml; fallback_relative_depth is used then.
+#
+#   uv run rc e2 sweep --config configs/campaigns/olmo_e2_dev.yaml --shard 0/1 --dry-run
+#   uv run rc e2 sweep --config configs/campaigns/olmo_e2_dev.yaml --shard 0/1 --out store/runs/olmo_e2_dev
+
+experiment: e2
+name: olmo_e2_dev
+# Primary checkpoint for localization; replay the same site on sft/dpo/rlvr after freeze.
+model: olmo3-7b-think
+checkpoints: [olmo3-7b-think-sft, olmo3-7b-think-dpo, olmo3-7b-think]
+device: cuda
+seed: 0
+
+dev_units: store/dev/e2_units/triads_e2.jsonl.zst
+train_units: store/train/e2_units/triads_e2_train.jsonl.zst
+
+site_mapping:
+  source_model: qwen3-4b
+  source_n_layers: 36
+  source_layer: null            # PENDING: copy frozen G1 primary layer from prereg/sites.yaml
+  fallback_relative_depth: 0.5  # used only while source_layer is null
+  target_n_layers: 32
+  local_sweep_offsets: [-2, -1, 0, 1, 2]
+
+# Sweep only the mapped neighborhood (not all 32 layers). positions/kinds match Qwen E2.
+positions: [pos_update, pos_read, pos_pre_answer]
+kinds: [resid, attn, mlp]
+top_k: 5
+random_seeds: 20
+non_candidate_lines: [note_1, snap]
+max_rows: 48
+max_new_tokens: 8
+tie_order: [das1, das4, resid, attn, mlp, das16]
+
+das:
+  top_sites: 3
+  ranks: [1, 4, 16]
+  lr: 1.0e-3
+  batch_size: 32
+  steps: 200
+
+cost:
+  n_units: 240
+  n_test_units: 240
+  n_train_units: 240
+  instances: 1
+  rupees_per_gpu_hour: 84.0
+  gst: 0.18
+  prompt_tokens: 600
+  answer_tokens: 4
+  gen_steps: 4
+  pass_overhead_s: 0.04
+  tokens_per_second: 4500
+  train_slowdown: 3.0
+  suffix_fraction:
+    pos_update: 0.35
+    pos_read: 0.20
+    pos_pre_answer: 0.02
+  # Dry-run estimate for mapped sweep (±2) on one 7B checkpoint: ~3.5 A100-h, ~Rs 415 with GST.
+  # Full three-checkpoint replay (no re-sweep): ~4.0 A100-h, ~Rs 475 with GST (design stage line).
+  dry_run_hours: 3.5
+  dry_run_rupees_before_gst: 294
+  dry_run_rupees_with_gst: 347
+  dry_run_replay_hours: 4.0
+  dry_run_replay_rupees_with_gst: 475
