@@ -45,6 +45,6 @@ plant:
   stale: true
 
 attrib:
-  groups: [QK, OV, MLP]
+  groups: [QK, OV, MLP, other]
   # Score answers the plant was trained toward.
   stale: true

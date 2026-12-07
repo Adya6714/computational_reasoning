@@ -44,17 +44,24 @@ def test_shapley_shares_sum_to_total_gain_for_full_plant(setup):
     tuned, _, _ = plant(base, examples, "full", PLANT, pad)
     report = removal_rescue(base, tuned, metric)
     print({g: round(r["shapley"], 4) for g, r in report["groups"].items()}, "total", round(report["total_gain"], 4))
+    assert set(report["groups"]) == {"QK", "OV", "MLP", "other"}
     phi = [r["shapley"] for r in report["groups"].values()]
     assert report["total_gain"] > 0
     assert sum(phi) == pytest.approx(report["total_gain"], rel=1e-6, abs=1e-6)
     assert sum(r["share"] for r in report["groups"].values()) == pytest.approx(1.0, rel=1e-6)
     assert report["tuned_gain"] == pytest.approx(report["total_gain"] + report["residual_gain"])
-    assert "embed.weight" in report["ungrouped_changed"]
+    assert report["residual_gain"] == pytest.approx(0.0, abs=1e-6)
+    assert report["ungrouped_changed"] == []
+    assert report["groups"]["other"]["delta_l2"] > 0
     gains = report["subset_gains"]
     for g, r in report["groups"].items():
         others = "+".join(sorted(set(report["groups"]) - {g}))
         assert r["rescue"] == gains[g]
         assert r["removal"] == pytest.approx(report["total_gain"] - gains[others])
+
+    # Explicitly excluding "other" leaves embeddings/layer norms ungrouped as before.
+    three = removal_rescue(base, tuned, metric, groups=("QK", "OV", "MLP"))
+    assert "embed.weight" in three["ungrouped_changed"]
 
 
 @pytest.mark.parametrize("mode,group", [("qk", "QK"), ("mlp", "MLP")])

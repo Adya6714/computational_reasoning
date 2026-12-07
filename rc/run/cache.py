@@ -20,13 +20,14 @@ import hashlib
 import io
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from rc.run import hooks
 
-MAX_ITEM_BYTES = 3_000_000
+MAX_ITEM_BYTES = 8_000_000
+DEFAULT_ATTN_POSITION_KEYS = ("pos_read", "pos_pre_answer")
 ZSTD_LEVEL = 10
 INDEX_NAME = "index.parquet"
 SUFFIX = ".npz.zst"
@@ -49,17 +50,57 @@ def _fp16(t, name: str):
     return a
 
 
-def capture_pass(loaded, ids: Sequence[int], positions: Sequence[int], attn_positions: Sequence[int]) -> dict:
+def resolve_positions(
+    positions: Sequence[int] | Mapping[str, int],
+    attn_positions: Sequence[int] | None = None,
+    pos_read: int | None = None,
+    pos_pre_answer: int | None = None,
+) -> tuple[list[int], list[int]]:
+    """Resolve captured activation positions and attention query positions (default: pos_read, pos_pre_answer)."""
+    if isinstance(positions, Mapping):
+        pos_list = [int(v) for v in positions.values()]
+        if attn_positions is None:
+            if pos_read is not None or pos_pre_answer is not None:
+                attn_list = [int(p) for p in (pos_read, pos_pre_answer) if p is not None]
+            elif any(k in positions for k in DEFAULT_ATTN_POSITION_KEYS):
+                attn_list = [int(positions[k]) for k in DEFAULT_ATTN_POSITION_KEYS if k in positions]
+            else:
+                attn_list = pos_list[-2:]
+        else:
+            attn_list = [int(p) for p in attn_positions]
+        return pos_list, attn_list
+
+    pos_list = [int(p) for p in positions]
+    if attn_positions is not None:
+        attn_list = [int(p) for p in attn_positions]
+    elif pos_read is not None or pos_pre_answer is not None:
+        attn_list = [int(p) for p in (pos_read, pos_pre_answer) if p is not None]
+    else:
+        # Keep only the final two positions (pos_read and pos_pre_answer) when a wider sequence is logged.
+        attn_list = pos_list[-2:]
+    return pos_list, attn_list
+
+
+def capture_pass(
+    loaded,
+    ids: Sequence[int],
+    positions: Sequence[int] | Mapping[str, int],
+    attn_positions: Sequence[int] | None = None,
+    *,
+    pos_read: int | None = None,
+    pos_pre_answer: int | None = None,
+) -> dict:
     """Run one forward pass and return the cache arrays as numpy (float16 activations)."""
     import numpy as np
     import torch
 
+    pos_list, attn_list = resolve_positions(positions, attn_positions, pos_read, pos_pre_answer)
     layers = list(range(loaded.n_layers))
     store: dict = {}
-    with torch.no_grad(), hooks.capture(loaded, "resid", [-1, *layers], store, positions), \
-            hooks.capture(loaded, "attn", layers, store, positions), \
-            hooks.capture(loaded, "mlp", layers, store, positions), \
-            hooks.capture_attn_rows(loaded, layers, store, attn_positions):
+    with torch.no_grad(), hooks.capture(loaded, "resid", [-1, *layers], store, pos_list), \
+            hooks.capture(loaded, "attn", layers, store, pos_list), \
+            hooks.capture(loaded, "mlp", layers, store, pos_list), \
+            hooks.capture_attn_rows(loaded, layers, store, attn_list):
         loaded.model(input_ids=torch.tensor([list(ids)], device=loaded.device))
 
     def stack(site):
@@ -67,8 +108,8 @@ def capture_pass(loaded, ids: Sequence[int], positions: Sequence[int], attn_posi
 
     return {
         "ids": np.asarray(ids, dtype=np.int32),
-        "positions": np.asarray(positions, dtype=np.int32),
-        "attn_positions": np.asarray(attn_positions, dtype=np.int32),
+        "positions": np.asarray(pos_list, dtype=np.int32),
+        "attn_positions": np.asarray(attn_list, dtype=np.int32),
         "embed": _fp16(store[("resid", -1)][0], "embed"),
         "resid": stack("resid"),
         "attn": stack("attn"),
@@ -119,20 +160,24 @@ def _upsert_index(out_dir: Path, row: dict[str, Any]) -> None:
 def log_pass(
     loaded,
     ids: Sequence[int],
-    positions: Sequence[int],
+    positions: Sequence[int] | Mapping[str, int],
     out_dir: str | Path,
     item_id: str,
     attn_positions: Sequence[int] | None = None,
     max_bytes: int = MAX_ITEM_BYTES,
+    *,
+    pos_read: int | None = None,
+    pos_pre_answer: int | None = None,
 ) -> dict[str, Any]:
     """Cache one pass over ``ids`` for ``item_id`` and add it to the index; returns the index row.
 
-    ``positions`` select residual, attention-output and MLP-output tokens; ``attn_positions`` (default:
-    ``positions``) select attention query rows. Raises if the compressed file would exceed ``max_bytes``."""
+    ``positions`` select residual, attention-output and MLP-output tokens; ``attn_positions``
+    (default: ``pos_read`` and ``pos_pre_answer``, or the final two entries of ``positions``)
+    select attention query rows. Raises if the compressed file would exceed ``max_bytes``."""
     out = Path(out_dir)
     path = item_path(out, item_id)
-    attn_positions = list(positions) if attn_positions is None else list(attn_positions)
-    arrays = capture_pass(loaded, ids, positions, attn_positions)
+    pos_list, attn_list = resolve_positions(positions, attn_positions, pos_read, pos_pre_answer)
+    arrays = capture_pass(loaded, ids, pos_list, attn_list)
     blob = encode_arrays(arrays)
     if len(blob) > max_bytes:
         raise ValueError(f"{item_id}: cache file {len(blob)} bytes exceeds the {max_bytes} byte budget")
@@ -145,8 +190,8 @@ def log_pass(
         "sha256": hashlib.sha256(blob).hexdigest(),
         "n_bytes": len(blob),
         "n_tokens": len(ids),
-        "positions": [int(p) for p in positions],
-        "attn_positions": [int(p) for p in attn_positions],
+        "positions": pos_list,
+        "attn_positions": attn_list,
         "n_layers": loaded.n_layers,
         "d_model": loaded.d_model,
         "n_heads": loaded.n_heads,

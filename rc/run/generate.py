@@ -18,24 +18,34 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 INT_RE = re.compile(r"-?\d+")
+STRICT_INT_RE = re.compile(r"-?\d+")
 OTHER_INTEGER = "other_integer"
 FORMAT_FAILURE = "format_failure"
 
 
 @dataclass(frozen=True)
 class Generation:
-    """Greedy output for one prompt: new token ids, decoded text, parsed integer and its label."""
+    """Greedy output for one prompt: new token ids, decoded text, parsed integer, strict flag and label."""
 
     token_ids: list[int]
     text: str
     value: int | None
     label: str
+    strict: bool = False
 
 
 def parse_int(text: str) -> int | None:
     """The first integer in ``text``, or None."""
     m = INT_RE.search(text)
     return int(m.group()) if m else None
+
+
+def is_strict_int(text: str) -> bool:
+    """True when an integer is the entire first line of ``text`` (ignoring surrounding whitespace)."""
+    lines = text.splitlines()
+    if not lines:
+        return False
+    return bool(STRICT_INT_RE.fullmatch(lines[0].strip()))
 
 
 def label(value: int | None, rivals: dict[str, int]) -> str:
@@ -84,4 +94,10 @@ def generate(loaded, prompt_ids: Sequence[int], rivals: dict[str, int], max_new_
     new = greedy(loaded, prompt_ids, max_new_tokens)
     text = loaded.tok.decode(new, skip_special_tokens=True)
     value = parse_int(text)
-    return Generation(token_ids=new, text=text, value=value, label=label(value, rivals))
+    return Generation(
+        token_ids=new,
+        text=text,
+        value=value,
+        label=label(value, rivals),
+        strict=is_strict_int(text),
+    )

@@ -65,6 +65,34 @@ def test_logged_values_equal_values_seen_in_hooks(L, tmp_path):
     assert row["n_bytes"] < cache.MAX_ITEM_BYTES
 
 
+def test_budget_is_8mb_and_default_attn_keeps_pos_read_and_pre_answer(L, tmp_path):
+    assert cache.MAX_ITEM_BYTES == 8_000_000
+    ids = prompts.build(L, prompts.FAKE_ITEMS[0]).ids
+    pos_note, pos_update, pos_read, pos_pre_answer = 2, 6, len(ids) - 3, len(ids) - 1
+
+    # Passing a full list without attn_positions defaults attention rows to [pos_read, pos_pre_answer].
+    row1 = cache.log_pass(L, ids, [pos_note, pos_update, pos_read, pos_pre_answer], tmp_path, "seq")
+    assert row1["positions"] == [pos_note, pos_update, pos_read, pos_pre_answer]
+    assert row1["attn_positions"] == [pos_read, pos_pre_answer]
+    got1 = cache.load_item(tmp_path, "seq")
+    assert got1["resid"].shape == (L.n_layers, 4, L.d_model)
+    assert got1["attn_rows"].shape == (L.n_layers, L.n_heads, 2, len(ids))
+
+    # Passing named positions keeps resid/attn/mlp for all 4 and attn_rows for pos_read & pos_pre_answer only.
+    named = {"pos_note": pos_note, "pos_update": pos_update, "pos_read": pos_read, "pos_pre_answer": pos_pre_answer}
+    row2 = cache.log_pass(L, ids, named, tmp_path, "named")
+    assert row2["attn_positions"] == [pos_read, pos_pre_answer]
+    got2 = cache.load_item(tmp_path, "named")
+    assert np.array_equal(got2["attn_rows"], got1["attn_rows"])
+
+    # Explicit pos_read / pos_pre_answer overrides also select just those two rows.
+    row3 = cache.log_pass(
+        L, ids, [pos_note, pos_update, pos_read, pos_pre_answer], tmp_path, "kw",
+        pos_read=pos_read, pos_pre_answer=pos_pre_answer,
+    )
+    assert row3["attn_positions"] == [pos_read, pos_pre_answer]
+
+
 def test_logged_residual_matches_output_hidden_states(L, tmp_path):
     ids = prompts.build(L, prompts.FAKE_ITEMS[1]).ids
     pos = [3, len(ids) - 1]

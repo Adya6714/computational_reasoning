@@ -1,6 +1,8 @@
 """Teacher-forced scoring and greedy generation on Pythia-70M (CPU, float32 as its config pins)."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -78,7 +80,7 @@ def test_teacher_forced_top_equals_greedy_when_greedy_is_a_rival(L):
 def test_generate_labels_and_patched_generation(L):
     ids = prompts.encode(L.tok, COUNTING[0][0])
     g = generate.generate(L, ids, COUNTING[0][1], max_new_tokens=4)
-    assert (g.text, g.value, g.label) == ("6,7,", 6, "current")
+    assert (g.text, g.value, g.label, g.strict) == ("6,7,", 6, "current", False)
     pos = [len(ids) - 1]
     store = {}
     with torch.no_grad(), hooks.capture(L, "resid", [2], store, pos):
@@ -88,3 +90,53 @@ def test_generate_labels_and_patched_generation(L):
     hooks.assert_no_hooks(L.model)
     fake = prompts.FAKE_ITEMS[0]
     assert generate.generate(L, prompts.build(L, fake).ids, fake.rivals).label == generate.FORMAT_FAILURE
+
+
+def test_score_appends_eos_when_no_chat_template_and_records_manifest(L, tmp_path):
+    assert L.tok.chat_template is None
+    assert score.end_of_turn_token(L.tok) == L.tok.eos_token
+    toks = score.rival_ids(L.tok, {"short": 1, "prefix": 12})
+    assert toks["short"][-1] == L.tok.eos_token_id and toks["prefix"][-1] == L.tok.eos_token_id
+    # Appending end-of-turn prevents "1" from being a token prefix of "12".
+    assert toks["prefix"][: len(toks["short"])] != toks["short"]
+
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text('{"seeds": [0]}\n', encoding="utf-8")
+    ids = prompts.encode(L.tok, COUNTING[0][0])
+    score.score(L, ids, COUNTING[0][1], manifest_path=manifest_path)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["score_end_of_turn_token"] == L.tok.eos_token
+    assert manifest["score_end_of_turn_token_id"] == L.tok.eos_token_id
+    assert manifest["score_end_of_turn_source"] == "eos_token"
+
+
+def test_score_prefers_chat_template_im_end_over_eos_and_records_manifest(tmp_path):
+    class ChatMLTok:
+        eos_token = "<|endoftext|>"
+        eos_token_id = 151643
+        unk_token_id = 999
+        all_special_tokens = ["<|endoftext|>", "<|im_start|>", "<|im_end|>"]
+        chat_template = "chatml"
+        _vocab = {"1": 16, "12": 27, "<|endoftext|>": 151643, "<|im_end|>": 151645}
+
+        def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=False, enable_thinking=False):
+            return f"<|im_start|>assistant\n{messages[-1]['content']}<|im_end|>\n"
+
+        def convert_tokens_to_ids(self, tok):
+            return self._vocab.get(tok, self.unk_token_id)
+
+        def __call__(self, text, add_special_tokens=False):
+            return {"input_ids": [self._vocab[text]]}
+
+    tok = ChatMLTok()
+    assert score.end_of_turn_token(tok) == "<|im_end|>"
+    assert score.end_of_turn_id(tok) == 151645
+    assert score.rival_ids(tok, {"a": 1, "b": 12}) == {"a": [16, 151645], "b": [27, 151645]}
+
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text('{"seeds": [0]}\n', encoding="utf-8")
+    score.record_score_token(manifest_path, tok)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["score_end_of_turn_token"] == "<|im_end|>"
+    assert manifest["score_end_of_turn_token_id"] == 151645
+    assert manifest["score_end_of_turn_source"] == "chat_template"

@@ -3,17 +3,28 @@ from __future__ import annotations
 
 import pytest
 
-from rc.run.generate import FORMAT_FAILURE, OTHER_INTEGER, label, parse_int
+from rc.run.generate import FORMAT_FAILURE, OTHER_INTEGER, is_strict_int, label, parse_int
 
 RIVALS = {"current": 8, "stale": 4, "distractor": -6}
 
 
-@pytest.mark.parametrize("text,want", [
-    ("8", 8), (" 8\n", 8), ("The answer is 12.", 12), ("-6", -6), ("x=3, y=4", 3),
-    ("007", 7), ("", None), ("eight", None), ("\nA:\n\nYou can use", None),
+@pytest.mark.parametrize("text,want,strict", [
+    ("8", 8, True),
+    (" 8\n", 8, True),
+    ("8\nBecause x was updated.", 8, True),
+    ("The answer is 12.", 12, False),
+    ("-6", -6, True),
+    ("x=3, y=4", 3, False),
+    ("6,7,", 6, False),
+    ("007", 7, True),
+    ("\n8", 8, False),
+    ("", None, False),
+    ("eight", None, False),
+    ("\nA:\n\nYou can use", None, False),
 ])
-def test_parse_first_integer(text, want):
+def test_parse_first_integer_and_strict_flag(text, want, strict):
     assert parse_int(text) == want
+    assert is_strict_int(text) is strict
 
 
 def test_label_rival_other_and_failure():

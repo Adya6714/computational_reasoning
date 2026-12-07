@@ -51,7 +51,7 @@ def test_full_plant_changes_every_parameter(setup):
     tuned, names, _ = plant(base, examples, "full", STEPS, pad)
     assert set(names) == {n for n, _ in base.named_parameters()}
     changed = _changed(base, tuned)
-    assert {param_group(n) for n in changed} >= {"QK", "OV", "MLP", None}
+    assert {param_group(n) for n in changed} >= {"QK", "OV", "MLP", "other"}
     assert len(changed) >= len(names) - 1
 
 

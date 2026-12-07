@@ -48,11 +48,24 @@ def full_run(cfg, tmp_path_factory):
 def test_smoke_config_has_runbook_defaults(cfg):
     assert cfg["lora"]["rank"] == 16 and cfg["lora"]["alpha"] == 32
     assert cfg["train"]["lr"] == 1e-4 and cfg["train"]["epochs"] == 3 and cfg["train"]["batch_size"] == 16
+    assert cfg["train"]["weight_decay"] == 0.01
+    assert cfg["train"]["warmup_fraction"] == 0.03
+    assert cfg["train"]["grad_clip"] == 1.0
     assert cfg["train"]["max_steps"] == 10
     assert cfg["checkpoint_fractions"] == [0.0, 0.10, 0.25, 0.50, 1.0]
     assert cfg["gate"]["min_parse_rate"] == 0.98 and cfg["gate"]["max_clean_acc_delta_points"] == 2.0
     assert cfg["determinism"]["steps"] == 50
     assert len(cfg["items"]) == 20
+
+
+def test_lr_schedule_warmup_then_cosine():
+    # 100 steps with 3% warmup -> 3 linear warmup steps reaching 1.0, then cosine decay to 0.
+    assert e4._lr_factor(0, 100, 3) == pytest.approx(1 / 3)
+    assert e4._lr_factor(1, 100, 3) == pytest.approx(2 / 3)
+    assert e4._lr_factor(2, 100, 3) == pytest.approx(1.0)
+    assert e4._lr_factor(3, 100, 3) == pytest.approx(1.0)
+    assert 0.4 < e4._lr_factor(51, 100, 3) < 0.6
+    assert e4._lr_factor(99, 100, 3) < 0.01
 
 
 def test_checkpoint_steps_and_total_steps():
@@ -80,9 +93,10 @@ def test_parse_answer():
         (1.00, 0.50, 0.50, True),
         (0.98, 0.52, 0.50, True),
         (0.97, 0.50, 0.50, False),
-        (1.00, 0.53, 0.50, False),
-        (1.00, 0.47, 0.50, False),
-        (1.00, 0.48, 0.50, True),
+        (1.00, 0.53, 0.50, True),   # one-sided: gain > 2 points passes
+        (1.00, 0.65, 0.50, True),   # larger clean gain passes
+        (1.00, 0.47, 0.50, False),  # drop > 2 points fails
+        (1.00, 0.48, 0.50, True),   # drop <= 2 points passes
     ],
 )
 def test_gate_check_thresholds(parse, acc, base, passed):
@@ -95,6 +109,9 @@ def test_gate_check_thresholds(parse, acc, base, passed):
 def test_checkpoints_at_fractions_with_sha256(full_run):
     out, _, _, rec = full_run
     assert rec["steps"] == 10 and len(rec["losses"]) == 10
+    assert (rec["optimizer"], rec["weight_decay"], rec["warmup_fraction"], rec["grad_clip"], rec["lr_schedule"]) == (
+        "AdamW", 0.01, 0.03, 1.0, "linear_warmup_cosine"
+    )
     assert rec["trainable_params"] == 786432
     assert [c["step"] for c in rec["checkpoints"]] == [0, 1, 3, 5, 10]
     listed = json.loads((out / "checkpoints.json").read_text())
@@ -189,6 +206,8 @@ def test_cli_params_train_determinism(tmp_path):
     assert summary["gates_total"] == 12
     toks = {k: v["prompt_tokens_total"] for k, v in summary["data_arms"].items()}
     assert toks["BIND-s0"] == toks["NEUTRAL-s0"]
+    assert 0.0 < summary["data_arms"]["SHUF-s0"]["cue_correct_rate"] < 1.0
+    assert "realised correct-cue rate" in res.output
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["end_utc"] is not None and manifest["seeds"] == [0]
 

@@ -144,7 +144,7 @@ def plant_cmd(
 
 @app.command("attrib")
 def attrib_cmd(out: OutOpt, base: CkptOpt, tuned: CkptOpt, config: ConfigOpt = DEFAULT_CONFIG) -> None:
-    """Removal-and-rescue attribution of tuned-minus-base gain to QK, OV and MLP deltas, with Shapley shares."""
+    """Removal-and-rescue attribution of tuned-minus-base gain to QK, OV, MLP and other deltas."""
     from rc.common.seeds import set_all
     from rc.toy.attrib import answer_logprob_metric, removal_rescue
     from rc.toy.train import encode_items, load_checkpoint
@@ -160,11 +160,11 @@ def attrib_cmd(out: OutOpt, base: CkptOpt, tuned: CkptOpt, config: ConfigOpt = D
         raise typer.BadParameter("base and tuned checkpoints use different tokenizers")
     examples = encode_items(tok, _items(cfg), base_model.cfg.n_ctx, stale=bool(acfg.get("stale", True)))
     metric = answer_logprob_metric(examples, tok.pad_id)
-    report = removal_rescue(base_model, tuned_model, metric, tuple(acfg.get("groups", ("QK", "OV", "MLP"))))
+    report = removal_rescue(base_model, tuned_model, metric, tuple(acfg.get("groups", ("QK", "OV", "MLP", "other"))))
     _write_json(out / "attribution.json", report)
     typer.echo(f"total_gain {report['total_gain']:.4f}  shapley_sum {report['shapley_sum']:.4f}  "
                f"residual_gain {report['residual_gain']:.4f}")
     for g, r in report["groups"].items():
-        typer.echo(f"{g:4s} rescue {r['rescue']:8.4f}  removal {r['removal']:8.4f}  "
+        typer.echo(f"{g:5s} rescue {r['rescue']:8.4f}  removal {r['removal']:8.4f}  "
                    f"shapley {r['shapley']:8.4f}  share {r['share']:.3f}")
     finish_manifest(manifest)

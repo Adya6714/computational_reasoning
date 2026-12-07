@@ -59,3 +59,59 @@ def test_yaml_size_disagreeing_with_model_config_fails():
     cfg = model.ModelCfg(name="t", hf_id="t", revision="a" * 40, tokenizer_revision="a" * 40, n_layers=3)
     with pytest.raises(ValueError, match="n_layers"):
         model.wrap(m, None, cfg)
+
+
+def test_load_adapter_pythia_eval_no_grad_and_hooks(tmp_path):
+    import torch
+    from peft import LoraConfig, get_peft_model
+
+    base = load_pythia()
+    pm = get_peft_model(
+        load_pythia().model,
+        LoraConfig(r=4, lora_alpha=8, target_modules=["query_key_value"], task_type="CAUSAL_LM"),
+    )
+    for n, p in pm.named_parameters():
+        if "lora_B" in n:
+            torch.nn.init.ones_(p)
+    adapter_dir = tmp_path / "adapter"
+    pm.save_pretrained(adapter_dir)
+
+    adapted = model.load_adapter(PYTHIA, adapter_dir, local_files_only=True)
+    assert not adapted.model.training
+    assert not any(p.requires_grad for p in adapted.model.parameters())
+    assert (adapted.n_layers, adapted.d_model, adapted.n_heads) == (base.n_layers, base.d_model, base.n_heads)
+    assert len(adapted.layers) == base.n_layers
+    assert adapted.attn(0) is not None and adapted.mlp(0) is not None and adapted.embed() is not None
+
+    ids = torch.tensor([[1, 2, 3, 4]])
+    with torch.no_grad():
+        torch.testing.assert_close(adapted.model(input_ids=ids).logits, pm.eval()(input_ids=ids).logits)
+        assert not torch.allclose(adapted.model(input_ids=ids).logits, base.model(input_ids=ids).logits)
+
+
+def test_wrap_adapter_qwen3_unwraps_layers(tmp_path):
+    import torch
+    from peft import LoraConfig, get_peft_model
+    from transformers import Qwen3Config, Qwen3ForCausalLM
+
+    qcfg = Qwen3Config(
+        vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+        num_attention_heads=4, num_key_value_heads=2, head_dim=8, max_position_embeddings=32,
+    )
+    qcfg._attn_implementation = "eager"
+    pm = get_peft_model(
+        Qwen3ForCausalLM(qcfg),
+        LoraConfig(r=2, lora_alpha=4, target_modules=["q_proj", "v_proj"], task_type="CAUSAL_LM"),
+    )
+    adapter_dir = tmp_path / "qwen_adapter"
+    pm.save_pretrained(adapter_dir)
+
+    mcfg = model.ModelCfg(name="tiny-qwen3", hf_id="tiny", revision="0" * 40, tokenizer_revision="0" * 40)
+    base = model.wrap(Qwen3ForCausalLM(qcfg).eval(), None, mcfg)
+    adapted = model.wrap_adapter(base, adapter_dir)
+    assert not adapted.model.training
+    assert not any(p.requires_grad for p in adapted.model.parameters())
+    assert len(adapted.layers) == 2
+    assert adapted.attn(0) is not None and adapted.mlp(0) is not None and adapted.embed() is not None
+    with torch.no_grad():
+        assert adapted.model(input_ids=torch.tensor([[1, 2, 3]])).logits.shape == (1, 3, 64)

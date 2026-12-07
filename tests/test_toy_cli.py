@@ -18,7 +18,7 @@ TINY = {
     "model": {"vocab_size": 512, "n_layers": 1, "d_model": 32, "n_heads": 4, "d_mlp": 64, "n_ctx": 128},
     "train": {"steps": 3, "batch_size": 2, "warmup_steps": 1, "log_every": 1},
     "plant": {"mode": "mlp", "steps": 3, "batch_size": 2, "warmup_steps": 1, "stale": True},
-    "attrib": {"groups": ["QK", "OV", "MLP"], "stale": True},
+    "attrib": {"groups": ["QK", "OV", "MLP", "other"], "stale": True},
 }
 
 
@@ -53,8 +53,9 @@ def test_toy_commands_end_to_end(tmp_path, config):
     out = _run("attrib", "--config", config, "--out", tmp_path / "attrib", "--base", base,
                "--tuned", tmp_path / "plant" / "checkpoint")
     report = json.loads((tmp_path / "attrib" / "attribution.json").read_text())
-    assert set(report["groups"]) == {"QK", "OV", "MLP"}
+    assert set(report["groups"]) == {"QK", "OV", "MLP", "other"}
     assert report["groups"]["OV"]["shapley"] == 0.0 and report["groups"]["MLP"]["shapley"] == 0.0
+    assert report["groups"]["other"]["shapley"] == 0.0
     assert "shapley_sum" in out.output
 
 

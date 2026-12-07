@@ -1,9 +1,10 @@
-"""Removal-and-rescue attribution of a fine-tune's gain to its QK, OV and MLP weight deltas.
+"""Removal-and-rescue attribution of a fine-tune's gain to QK, OV, MLP and other weight deltas.
 
 Given a base model and a tuned model of the same shape, the weight delta is split into groups (by
-default QK, OV and MLP; see ``rc.toy.model.GROUP_PATTERNS``). For a set S of groups, the model
-``base + sum of deltas in S`` is scored with a metric, and ``v(S)`` is its gain over the base model.
-Parameters outside every group stay at their base values in all of these models.
+default QK, OV, MLP and other — embeddings, layer norms, unembedding — see ``rc.toy.model.GROUP_PATTERNS``).
+For a set S of groups, the model ``base + sum of deltas in S`` is scored with a metric, and ``v(S)``
+is its gain over the base model. Parameters outside the requested groups stay at their base values in
+all of these models.
 
 For each group g the report gives:
 
@@ -12,8 +13,8 @@ For each group g the report gives:
 - shapley: g's exact Shapley value of the game v; the values sum to ``total_gain = v(all)``
 - share: shapley divided by total_gain
 
-``residual_gain`` is the tuned model's gain minus ``total_gain``, i.e. what the ungrouped parameters
-(embeddings, layer norms, unembedding) add on top. It is zero when only grouped parameters changed.
+``residual_gain`` is the tuned model's gain minus ``total_gain``, i.e. what any unrequested parameters
+add on top. It is zero when all changed parameters are covered by the requested groups.
 """
 from __future__ import annotations
 

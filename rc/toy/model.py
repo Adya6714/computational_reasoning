@@ -22,6 +22,7 @@ GROUP_PATTERNS: dict[str, str] = {
     "QK": r"^blocks\.\d+\.attn\.(q_proj|k_proj)\.",
     "OV": r"^blocks\.\d+\.attn\.(v_proj|o_proj)\.",
     "MLP": r"^blocks\.\d+\.mlp\.",
+    "other": r".*",
 }
 
 
@@ -53,12 +54,12 @@ class ToyConfig:
         return asdict(self)
 
 
-def param_group(name: str) -> str | None:
-    """Return "QK", "OV" or "MLP" for a parameter name, or None if it belongs to no group."""
+def param_group(name: str) -> str:
+    """Return "QK", "OV", "MLP" or "other" (all parameters outside QK, OV, MLP) for a parameter name."""
     for group, pattern in GROUP_PATTERNS.items():
         if re.match(pattern, name):
             return group
-    return None
+    return "other"
 
 
 def _rotate_half(x: torch.Tensor) -> torch.Tensor:

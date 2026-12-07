@@ -86,9 +86,10 @@ class Loaded:
 
 
 def find_layers(model):
-    """Return the decoder-layer ModuleList of a supported causal LM."""
+    """Return the decoder-layer ModuleList of a supported causal LM (unwrapping PEFT wrappers if present)."""
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
     for path in LAYER_PATHS:
-        obj = model
+        obj = base
         try:
             for part in path.split("."):
                 obj = getattr(obj, part)
@@ -135,3 +136,32 @@ def load(cfg: ModelCfg | str | pathlib.Path, local_files_only: bool = False) -> 
     )
     model = model.eval().to(cfg.device)
     return wrap(model, tok, cfg)
+
+
+def wrap_adapter(base: Loaded, adapter_path: str | pathlib.Path, local_files_only: bool = False) -> Loaded:
+    """Attach a saved PEFT LoRA adapter to ``base``, put it in eval mode with gradients disabled."""
+    from peft import PeftModel
+
+    adapted = PeftModel.from_pretrained(base.model, str(adapter_path), local_files_only=local_files_only)
+    adapted = adapted.eval().to(base.cfg.device)
+    for p in adapted.parameters():
+        p.requires_grad_(False)
+    return Loaded(
+        model=adapted,
+        tok=base.tok,
+        cfg=base.cfg,
+        n_layers=base.n_layers,
+        d_model=base.d_model,
+        n_heads=base.n_heads,
+        layers=find_layers(adapted),
+    )
+
+
+def load_adapter(
+    cfg: ModelCfg | str | pathlib.Path,
+    adapter_path: str | pathlib.Path,
+    local_files_only: bool = False,
+) -> Loaded:
+    """Load the pinned base model, attach a saved E4 LoRA adapter, and return ``Loaded`` in eval mode."""
+    base = load(cfg, local_files_only=local_files_only)
+    return wrap_adapter(base, adapter_path, local_files_only=local_files_only)

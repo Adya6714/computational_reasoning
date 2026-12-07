@@ -46,4 +46,6 @@ def test_groups_cover_each_block_projection():
     assert all("q_proj" in n or "k_proj" in n for n in by_group["QK"])
     assert all("v_proj" in n or "o_proj" in n for n in by_group["OV"])
     assert all(".mlp." in n for n in by_group["MLP"])
-    assert "embed.weight" in by_group[None] and "unembed.weight" in by_group[None]
+    assert None not in by_group
+    assert "embed.weight" in by_group["other"] and "unembed.weight" in by_group["other"]
+    assert "ln_f.weight" in by_group["other"] and "blocks.0.ln1.weight" in by_group["other"]

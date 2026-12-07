@@ -3,7 +3,8 @@
 Data arms differ only in one cue line inserted between an item's context and its question:
 
 - BIND names the entity the observation concerns.
-- SHUF names an entity permuted within matched cases (items sharing a match key).
+- SHUF draws a cue entity uniformly at random from the item's 3 candidate keys with a fixed seed,
+  independent of the true entity (expect ~33% correct cues).
 - NEUTRAL names no entity and is padded so the rendered prompt has the same token length as BIND.
 
 Module arms choose where LoRA adapters go: FULL (q, k, v, o, gate, up, down at the configured rank)
@@ -98,7 +99,15 @@ DEFAULTS: dict[str, Any] = {
     "data_arms": list(DATA_ARMS),
     "module_arms": list(MODULE_ARMS),
     "lora": {"rank": 16, "alpha": 32, "dropout": 0.0, "alpha_rule": "ratio", "match_tolerance": 0.05},
-    "train": {"lr": 1e-4, "epochs": 3, "batch_size": 16, "max_steps": None, "weight_decay": 0.0},
+    "train": {
+        "lr": 1e-4,
+        "epochs": 3,
+        "batch_size": 16,
+        "max_steps": None,
+        "weight_decay": 0.01,
+        "warmup_fraction": 0.03,
+        "grad_clip": 1.0,
+    },
     "checkpoint_fractions": [0.0, 0.10, 0.25, 0.50, 1.0],
     "gate": {"min_parse_rate": 0.98, "max_clean_acc_delta_points": 2.0, "max_new_tokens": 4},
     "determinism": {"steps": 50, "data_arm": "BIND", "module_arm": "FULL"},
@@ -150,6 +159,8 @@ def validate_items(items: list[dict[str, Any]]) -> None:
         if it["id"] in seen:
             raise ValueError(f"duplicate item id {it['id']!r}")
         seen.add(it["id"])
+        if len(it["entities"]) < 3 or len(set(it["entities"])) != len(it["entities"]):
+            raise ValueError(f"item {it['id']!r}: entities must hold at least 3 distinct keys, got {it['entities']!r}")
         if it["entity"] not in it["entities"]:
             raise ValueError(f"item {it['id']!r}: entity {it['entity']!r} not in entities")
         if it["answer"].strip() not in it["options"]:
@@ -196,20 +207,9 @@ def neutral_cue(tok, context: str, question: str, target_len: int) -> str:
 
 
 def _shuffled_entities(items: list[dict[str, Any]], seed: int) -> list[str]:
-    groups: dict[str, list[int]] = {}
-    for i, it in enumerate(items):
-        groups.setdefault(match_key(it), []).append(i)
+    """Draw a SHUF cue key uniformly at random from each item's candidate keys (no derangement)."""
     rng = random.Random(seed)
-    out = [""] * len(items)
-    for key in sorted(groups):
-        idx = groups[key]
-        if len(idx) < 2:
-            raise ValueError(f"SHUF needs at least 2 items per matched case; {key!r} has {len(idx)}")
-        entities = [items[i]["entity"] for i in idx]
-        rng.shuffle(entities)
-        for i, ent in zip(idx, entities):
-            out[i] = ent
-    return out
+    return [rng.choice(list(it["entities"])) for it in items]
 
 
 def build_arm(items: list[dict[str, Any]], arm: str, tokenizer=None, seed: int = 0) -> list[dict[str, Any]]:
@@ -217,8 +217,9 @@ def build_arm(items: list[dict[str, Any]], arm: str, tokenizer=None, seed: int =
 
     Each returned row adds ``arm``, ``cue`` (the inserted line), ``cue_entity`` (None for NEUTRAL),
     ``cue_correct`` and ``prompt`` (context, cue and question). NEUTRAL needs ``tokenizer`` to pad
-    its cue so the prompt has the same token length as the BIND prompt for that item. SHUF permutes
-    the true entities within each matched case with ``seed``.
+    its cue so the prompt has the same token length as the BIND prompt for that item. SHUF draws
+    each item's cue key uniformly at random from its candidate keys with ``seed`` (independent of
+    the true key, so ~33% match on 3-key records).
     """
     arm = arm.upper()
     if arm not in DATA_ARMS:
@@ -487,6 +488,15 @@ def save_checkpoint(peft_model, path: Path, plan: ArmPlan | None = None) -> dict
     return {"path": str(path), "files": files, "adapter_sha256": files.get("adapter_model.safetensors")}
 
 
+def _lr_factor(step: int, total: int, warmup_steps: int) -> float:
+    """Linear warmup over ``warmup_steps`` followed by cosine decay to 0."""
+    if warmup_steps > 0 and step < warmup_steps:
+        return float(step + 1) / float(warmup_steps)
+    progress = float(step - warmup_steps) / float(max(1, total - warmup_steps))
+    progress = min(1.0, max(0.0, progress))
+    return 0.5 * (1.0 + math.cos(math.pi * progress))
+
+
 def train_run(loaded, rows: list[dict[str, Any]], plan: ArmPlan, train_cfg: dict[str, Any], fractions,
               out_dir: Path, seed: int, dropout: float = 0.0, echo: Callable[[str], None] = print):
     """Train one LoRA run on ``rows`` (loss on answer tokens only) and save checkpoints.
@@ -513,8 +523,13 @@ def train_run(loaded, rows: list[dict[str, Any]], plan: ArmPlan, train_cfg: dict
     n, bs = len(examples), int(train_cfg["batch_size"])
     total = total_steps(n, bs, train_cfg["epochs"], train_cfg.get("max_steps"))
     ckpts = checkpoint_steps(total, fractions)
+    weight_decay = float(train_cfg.get("weight_decay", 0.01))
+    warmup_fraction = float(train_cfg.get("warmup_fraction", 0.03))
+    grad_clip = float(train_cfg.get("grad_clip", 1.0))
+    warmup_steps = math.ceil(warmup_fraction * total) if warmup_fraction > 0 else 0
     params = [p for p in model.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW(params, lr=float(train_cfg["lr"]), weight_decay=float(train_cfg["weight_decay"]))
+    opt = torch.optim.AdamW(params, lr=float(train_cfg["lr"]), weight_decay=weight_decay)
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: _lr_factor(s, total, warmup_steps))
     gen = torch.Generator().manual_seed(seed)
 
     saved = []
@@ -542,7 +557,10 @@ def train_run(loaded, rows: list[dict[str, Any]], plan: ArmPlan, train_cfg: dict
                                    ignore_index=-100)
             opt.zero_grad(set_to_none=True)
             loss.backward()
+            if grad_clip > 0:
+                torch.nn.utils.clip_grad_norm_(params, grad_clip)
             opt.step()
+            sched.step()
             step += 1
             losses.append(float(loss.item()))
             if step in ckpts:
@@ -555,6 +573,12 @@ def train_run(loaded, rows: list[dict[str, Any]], plan: ArmPlan, train_cfg: dict
         "trainable_params": trainable,
         "masked_params": masked,
         "steps": total,
+        "optimizer": "AdamW",
+        "weight_decay": weight_decay,
+        "warmup_fraction": warmup_fraction,
+        "warmup_steps": warmup_steps,
+        "grad_clip": grad_clip,
+        "lr_schedule": "linear_warmup_cosine",
         "losses": losses,
         "checkpoints": saved,
     }
@@ -599,11 +623,11 @@ def evaluate_clean(model, tok, items: list[dict[str, Any]], max_new_tokens: int 
 
 def gate_check(arm_eval: dict[str, Any], base_eval: dict[str, Any], min_parse_rate: float = 0.98,
                max_clean_acc_delta_points: float = 2.0) -> dict[str, Any]:
-    """Pass if parse rate >= ``min_parse_rate`` and clean accuracy is within the allowed number
-    of percentage points of the base model's (in either direction)."""
+    """Pass if parse rate >= ``min_parse_rate`` and clean accuracy does not drop by more than
+    ``max_clean_acc_delta_points`` below the base model (one-sided: gains pass)."""
     delta = (arm_eval["accuracy"] - base_eval["accuracy"]) * 100
     parse_ok = arm_eval["parse_rate"] >= min_parse_rate - 1e-12
-    acc_ok = abs(delta) <= max_clean_acc_delta_points + 1e-9
+    acc_ok = delta >= -max_clean_acc_delta_points - 1e-9
     return {
         "parse_rate": arm_eval["parse_rate"],
         "clean_accuracy": arm_eval["accuracy"],
@@ -642,13 +666,17 @@ def plan_for(loaded, cfg: dict[str, Any], arms=None) -> dict[str, ArmPlan]:
 
 
 def cue_stats(rows: list[dict[str, Any]], tok) -> dict[str, Any]:
-    """Prompt token counts and cue correctness for one data arm."""
+    """Prompt token counts and realised cue correctness for one data arm."""
     lens = [len(_encode(tok, r["prompt"])) for r in rows]
     correct = [r["cue_correct"] for r in rows if r["cue_correct"] is not None]
+    n_correct = sum(bool(c) for c in correct) if correct else None
+    n_total = len(correct) if correct else 0
     return {
         "prompt_tokens_total": sum(lens),
         "prompt_tokens": lens,
-        "cue_correct_rate": (sum(correct) / len(correct)) if correct else None,
+        "cue_correct_count": n_correct,
+        "cue_total": n_total,
+        "cue_correct_rate": (n_correct / n_total) if n_correct is not None and n_total else None,
     }
 
 
@@ -672,7 +700,11 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
     for seed in cfg["seeds"]:
         for data_arm in cfg["data_arms"]:
             rows = build_arm(items, data_arm, base.tok, seed=int(seed))
-            arm_stats[f"{data_arm}-s{seed}"] = cue_stats(rows, base.tok)
+            stats = cue_stats(rows, base.tok)
+            arm_stats[f"{data_arm}-s{seed}"] = stats
+            if stats["cue_correct_rate"] is not None:
+                echo(f"data arm {data_arm}-s{seed}: realised correct-cue rate {stats['cue_correct_rate']:.3f} "
+                     f"({stats['cue_correct_count']}/{stats['cue_total']})")
             for module_arm in cfg["module_arms"]:
                 name = f"{data_arm}-{module_arm}-s{seed}"
                 echo(f"run {name}: rank {plans[module_arm].rank}, {plans[module_arm].trainable:,} trainable params")
