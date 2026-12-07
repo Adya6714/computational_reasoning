@@ -132,3 +132,34 @@ def open_test(freeze_name: str, *, purpose: str = "", root: Path = ROOT) -> list
         root,
     )
     return present
+
+
+def write_sealed(name: str, data: bytes, *, root: Path = ROOT) -> Path:
+    """Create one file under the sealed folder and append its sha256 to the ledger (a ``sealed_write`` line).
+
+    Generation code never names the sealed folder; it calls this. An existing file is never overwritten.
+    """
+    if "/" in name or name.startswith("."):
+        raise ValueError("sealed file names are plain file names")
+    root = Path(root)
+    path = root / SEALED_DIR / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".part")
+    with open(tmp, "xb") as f:
+        f.write(data)
+    if path.exists():
+        tmp.unlink()
+        raise FileExistsError(f"{path} already exists; sealed files are written once")
+    tmp.rename(path)
+    append_ledger(
+        {
+            "event": "sealed_write",
+            "file": path.relative_to(root).as_posix(),
+            "sha256": sha256_file(path),
+            "bytes": len(data),
+            "utc": utc_now(),
+            "commit": git_commit(root),
+        },
+        root,
+    )
+    return path

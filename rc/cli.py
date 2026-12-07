@@ -28,6 +28,7 @@ app.add_typer(__import__("rc.toy.cli", fromlist=["app"]).app, name="toy")
 app.add_typer(__import__("rc.exp.e4_train", fromlist=["app"]).app, name="e4")
 
 DEFAULT_GEN_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "gen" / "tier1.yaml"
+DEFAULT_MODEL_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "models" / "qwen3-4b.yaml"
 
 ConfigOpt = Annotated[Path, typer.Option("--config", exists=True, dir_okay=False, help="YAML config file.")]
 OutOpt = Annotated[Path, typer.Option("--out", file_okay=False, help="Output directory (manifest.json goes here).")]
@@ -51,9 +52,45 @@ def _placeholder(config: Path, out: Path, step: str) -> None:
 
 
 @gen.command("items")
-def gen_items(config: ConfigOpt, out: OutOpt) -> None:
-    """Generate items from a tier config (configs/gen/*.yaml)."""
-    _placeholder(config, out, "TBD")
+def gen_items(
+    config: ConfigOpt,
+    out: OutOpt,
+    split: Annotated[str, typer.Option(help="Split to generate: train, dev or test (test goes to the sealed store).")] = "dev",
+    families: Annotated[int, typer.Option(help="Number of families that hash into the split.")] = 4,
+    per_family: Annotated[int, typer.Option(help="Accepted triads per family (four items each).")] = 3,
+    seed: Annotated[int, typer.Option(help="Seed for families, numbers and operators.")] = 0,
+    family: Annotated[str, typer.Option(help="Restrict to one family: R1, R2 or R3 (default: all enabled).")] = "",
+    traces: Annotated[bool, typer.Option("--traces/--no-traces", help="Also run the traced oracle and write traces.parquet.")] = True,
+    model_config: Annotated[
+        Path, typer.Option("--model-config", exists=True, dir_okay=False, help="Model YAML whose tokenizer is pinned.")
+    ] = DEFAULT_MODEL_CONFIG,
+) -> None:
+    """Generate triads for one split: items with oracle answers, every rival prediction, rejections and a manifest."""
+    from rc.gen.align import load_tokenizer, tokenizer_spec
+    from rc.gen.items import format_rates, generate_items
+    from rc.gen.render import git_commit
+    from rc.gen.splits import SPLITS
+
+    if split not in SPLITS:
+        raise typer.BadParameter(f"split must be one of {SPLITS}")
+    cfg = load_config(config)
+    hf_id, revision = tokenizer_spec(str(model_config))
+    run_config = {
+        **cfg, "seed": seed, "split": split, "n_families": families, "per_family": per_family,
+        "model": {"hf_id": hf_id, "tokenizer_revision": revision},
+    }
+    manifest = write_manifest(out, run_config)
+    typer.echo(f"manifest: {manifest}")
+    result = generate_items(
+        cfg, split, tok=load_tokenizer(str(model_config)), out_dir=out, n_families=families, per_family=per_family,
+        seed=seed, commit=git_commit(), family=family or None, traces=traces, tokenizer_revision=revision,
+    )
+    typer.echo(f"{len(result.triads)} triads ({4 * len(result.triads)} items) for {families} families in split {split}")
+    typer.echo(f"screen redraws (not rejections): {result.screen_redraws}")
+    typer.echo(format_rates(result.stats))
+    for name, path in result.files.items():
+        typer.echo(f"  {name}: {path}")
+    finish_manifest(manifest)
 
 
 GenConfigOpt = Annotated[
