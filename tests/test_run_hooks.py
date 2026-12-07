@@ -138,6 +138,33 @@ def test_random_control_is_norm_matched_seeded_and_batched(L, ids):
     hooks.assert_no_hooks(L.model)
 
 
+@pytest.mark.parametrize("site", hooks.SITES)
+def test_sham_hook_is_identity_at_every_site(L, ids, site):
+    base = logits(L, ids)
+    with hooks.sham(L, site, 2, positions(ids)):
+        assert hooks.count_hooks(L.model) == 1
+        assert torch.equal(logits(L, ids), base)
+    hooks.assert_no_hooks(L.model)
+
+
+@pytest.mark.parametrize("site", hooks.COMPONENTS)
+def test_random_control_at_component_sites_is_norm_matched(L, ids, site):
+    other = prompts.build(L, prompts.FAKE_ITEMS[2]).ids
+    pos = [len(ids) - 1]
+    base_h = captured(L, ids, site, [2], pos)[2].float()
+    src = captured(L, other, site, [2], [len(other) - 1])[2]
+    n = 4
+    store = {}
+    with torch.no_grad(), hooks.random_control(L, 2, pos, src, n_seeds=n, site=site), \
+            hooks.capture(L, site, [2], store, pos):
+        L.model(input_ids=torch.tensor([ids] * n))
+    got = (store[(site, 2)].float() - base_h).norm(dim=-1)
+    want = (src.float() - base_h).norm(dim=-1).expand_as(got)
+    rtol = 1e-4 if L.model.dtype == torch.float32 else 3e-2
+    assert torch.allclose(got, want, rtol=rtol)
+    hooks.assert_no_hooks(L.model)
+
+
 def test_random_control_rejects_batch_not_multiple_of_seeds(L, ids):
     pos = [len(ids) - 1]
     with pytest.raises(ValueError, match="multiple"), hooks.random_control(L, 0, pos, torch.zeros(1, L.d_model)):

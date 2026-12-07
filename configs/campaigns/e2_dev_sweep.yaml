@@ -1,0 +1,41 @@
+# E2 dev localization on Qwen3-4B (runbook S7.3 to S7.5). Needs G0 signed and a PI spend approval.
+#
+#   uv run rc e2 sweep    --config configs/campaigns/e2_dev_sweep.yaml --shard 0/3 --out store/runs/e2_dev_s0
+#   uv run rc e2 sweep    --config configs/campaigns/e2_dev_sweep.yaml --shard 1/3 --out store/runs/e2_dev_s1
+#   uv run rc e2 sweep    --config configs/campaigns/e2_dev_sweep.yaml --shard 2/3 --out store/runs/e2_dev_s2
+#   uv run rc e2 localize --config configs/campaigns/e2_dev_sweep.yaml \
+#       --sweep store/runs/e2_dev_s0 --sweep store/runs/e2_dev_s1 --sweep store/runs/e2_dev_s2 --out store/runs/e2_dev_loc
+#   uv run rc e2 write-sites --run store/runs/e2_dev_loc
+#
+# Add --dry-run to any stage to print its cost estimate without loading the model.
+
+experiment: e2
+model: qwen3-4b
+device: cuda
+seed: 0
+
+dev_units: store/dev/e2_units/triads_e2.jsonl.zst     # rc e2 units --split dev --per-family 3 --pick 2
+train_units: store/train/e2_units/triads_e2_train.jsonl.zst   # training-operator triads for DAS
+
+positions: [pos_update, pos_read, pos_pre_answer]
+kinds: [resid, attn, mlp]
+top_k: 10
+random_seeds: 20
+non_candidate_lines: [note_1, snap]
+max_rows: 64
+max_new_tokens: 8
+tie_order: [das1, das4, resid, attn, mlp, das16]   # PENDING-PI: S7.5 names only "residual before DAS k = 16"
+
+das:
+  top_sites: 5
+  ranks: [1, 4, 16]
+  lr: 1.0e-3
+  batch_size: 32
+  steps: 200
+
+cost:
+  n_units: 240
+  n_test_units: 240
+  n_train_units: 240
+  instances: 3
+  rupees_per_gpu_hour: 84.0
