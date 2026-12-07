@@ -1,0 +1,74 @@
+"""Schema models: frozen, validated, and JSON round-trip."""
+from __future__ import annotations
+
+import json
+
+import pytest
+from gen_common import sample_cells
+from pydantic import ValidationError
+
+from rc.gen.render import render_item, render_program
+from rc.gen.schema import FactorCell, Item, Program, family_id_of, item_id_of
+from rc.gen.templates.base import replace_cell
+
+CELL = {
+    "family": "R1", "template_id": "R1.alias_chain_fn", "start": 40, "target": "B", "inc": 15, "alias": "alias",
+    "consumer": "FRESH", "note": "stale_wrong", "note_value": 32, "dose": 2, "value_form": "computed",
+    "distractors": 5, "alias_hops": 2, "via_call": True, "operator": "v*3", "names_pool": "dev",
+    "keys": ("A", "B", "C"),
+}
+
+
+def test_cell_json_round_trip():
+    cell = FactorCell(**CELL)
+    again = FactorCell.model_validate_json(cell.model_dump_json())
+    assert again == cell and isinstance(again.keys, tuple)
+    assert FactorCell.model_validate(json.loads(cell.model_dump_json())) == cell
+
+
+def test_program_and_item_json_round_trip():
+    for cell in sample_cells("R1.alias_chain_fn", 5) + sample_cells("R2.list_shift", 5) + sample_cells("R3.nested_loop", 5):
+        program = render_program(cell)
+        assert Program.model_validate_json(program.model_dump_json()) == program
+        item = render_item(cell, "dev", "abc123")
+        assert Item.model_validate_json(item.model_dump_json()) == item
+        assert item.program.answer is None
+        assert len(item.item_id) == 16 and int(item.item_id, 16) >= 0
+        assert item.item_id == item_id_of(program.text, cell)
+        assert item.family_id == family_id_of(cell)
+
+
+def test_models_are_frozen():
+    cell = FactorCell(**CELL)
+    with pytest.raises(ValidationError):
+        cell.start = 41  # type: ignore[misc]
+    with pytest.raises(ValidationError):
+        render_program(cell).text = "x"  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"start": 9}, {"start": 90}, {"inc": 9}, {"inc": 40}, {"dose": 4}, {"distractors": 2}, {"distractors": 9},
+        {"alias_hops": 0}, {"alias_hops": 4}, {"operator": "v/2"}, {"alias": "view"}, {"names_pool": "all"},
+        {"target": "Z"}, {"keys": ("A", "B")}, {"keys": ("A", "A", "C")}, {"keys": ("A", "BB", "C")},
+        {"template_id": "R2.list_shift"}, {"note": "none"}, {"note_value": None},
+    ],
+)
+def test_validation_rejects(change):
+    with pytest.raises(ValidationError):
+        FactorCell(**{**CELL, **change})
+
+
+def test_no_note_cell_is_valid():
+    cell = FactorCell(**{**CELL, "note": "none", "note_value": None, "dose": 0})
+    assert cell.queried == "A"
+
+
+def test_item_id_changes_with_cell_and_program():
+    a = FactorCell(**CELL)
+    b = replace_cell(a, start=41)
+    assert item_id_of("p", a) != item_id_of("p", b)
+    assert item_id_of("p", a) != item_id_of("q", a)
+    assert family_id_of(a) == family_id_of(replace_cell(a, start=41, inc=20, target="A"))
+    assert family_id_of(a) != family_id_of(replace_cell(a, distractors=6))
