@@ -19,11 +19,8 @@ from __future__ import annotations
 
 import random
 
-try:
-    from rc.gen.schema import FactorCell, Program  # type: ignore[attr-defined]
-    from rc.gen.templates.base import LineBuilder, Template  # type: ignore[attr-defined]
-except ImportError:
-    from rc.gen.templates._tier2_shim import FactorCell, LineBuilder, Program, Template
+from rc.gen.schema import FactorCell, Program
+from rc.gen.templates.base import LineBuilder, Template
 
 from rc.gen.templates.a1_paths import Domain, Names, Tail, Tier2Template, emit_reader, emit_tail, update_rhs
 

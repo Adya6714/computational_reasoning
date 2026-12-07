@@ -21,11 +21,8 @@ import random
 from dataclasses import dataclass
 from typing import Any
 
-try:
-    from rc.gen.schema import FactorCell, Program  # type: ignore[attr-defined]
-    from rc.gen.templates.base import LineBuilder, Template  # type: ignore[attr-defined]
-except ImportError:
-    from rc.gen.templates._tier2_shim import FactorCell, LineBuilder, Program, Template
+from rc.gen.schema import FactorCell, Program
+from rc.gen.templates.base import LineBuilder, Template
 
 NOTE_SLOTS = 3
 NOTE_FILL: dict[int, tuple[int, ...]] = {0: (), 1: (3,), 2: (1, 3), 3: (1, 2, 3)}
