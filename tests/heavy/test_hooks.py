@@ -3,8 +3,8 @@ G5/G6/G9-style tests on tiny random models of BOTH families (no downloads)."""
 import pytest
 torch = pytest.importorskip("torch")
 from transformers import GPTNeoXConfig, GPTNeoXForCausalLM, Qwen3Config, Qwen3ForCausalLM
-from rc.model.hooks import (assert_no_hooks, capture_residual, patch_residual, position_patch, count_hooks)
-from rc.score.logprob import sequence_logprobs
+from rc.run.hooks import (assert_no_hooks, capture_residual, patch_residual, position_patch, count_hooks)
+from rc.run.score import sequence_logprobs
 
 torch.manual_seed(0)
 
@@ -106,7 +106,7 @@ def test_sequence_logprob_matches_manual_and_padding(fam):
 
 @pytest.mark.parametrize("fam", FAMS)
 def test_cached_scorer_equals_uncached(fam):
-    from rc.score.logprob import sequence_logprobs_cached
+    from rc.run.score import sequence_logprobs_cached
     m, path = tiny(fam)
     prompt = IDS[0, :9].tolist()
     conts = [[5, 6, 7, 8], [9, 8], [3]]

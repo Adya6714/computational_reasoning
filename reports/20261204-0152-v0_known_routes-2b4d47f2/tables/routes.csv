@@ -1,4 +1,0 @@
-route_truth,m_rel,m_irr,acc,entity_patch_effect,max_abs_random_effect,blind_guess,recovered
-DIAG,-105.672968,-105.795524,0.5,0.0879906363,0.0603184265,DIAG-like (always check),1
-RECENT,79.1295234,79.1542144,0.5,0.00265390515,0.0106406491,RECENT-like (always follow),1
-BOUND,2.79499488,-2.94384685,0.96875,2.51731875,0.695139671,BOUND-like,1
