@@ -25,6 +25,7 @@ app.add_typer(gate, name="gate")
 gate.add_typer(__import__("rc.gate_cli", fromlist=["app"]).app)
 app.add_typer(__import__("rc.exp.e1_probes", fromlist=["app"]).app, name="e1")
 app.add_typer(__import__("rc.toy.cli", fromlist=["app"]).app, name="toy")
+app.add_typer(__import__("rc.exp.e4_train", fromlist=["app"]).app, name="e4")
 
 DEFAULT_GEN_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "gen" / "tier1.yaml"
 
