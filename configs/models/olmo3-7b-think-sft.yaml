@@ -1,0 +1,29 @@
+# Olmo 3 7B Think stage 1 (SFT). HF verified 2026-12-08: allenai/Olmo-3-7B-Think-SFT.
+# Requires transformers >= 4.57.0 (Olmo3ForCausalLM). Weight revision pinned at first GPU load.
+#
+# Digits: the Olmo tokenizer is GPT-2 BPE; whole integers are usually one token
+# ("40", "75", "100", "225" each encode as a single token). This differs from Qwen3
+# (one token per digit). Step-2 donor/recipient alignment still holds for same-width
+# integers because every 2-digit value costs one token; measured align rejection rate
+# on a 12-family / 36-triad probe was 0% (rejections were collisions only).
+
+name: olmo3-7b-think-sft
+hf_id: allenai/Olmo-3-7B-Think-SFT
+revision: RESOLVE_AT_GPU
+# Tokenizer pinned for CPU digit / alignment checks (same vocab across Think stages).
+tokenizer_revision: 6ff857587e040d6d523a3d5f3a56e918f5401d66
+stage: sft
+family: olmo3
+layers_path: model.layers
+n_layers: 32
+hidden_size: 4096
+n_heads: 32
+n_kv_heads: 32
+dtype: bfloat16
+enable_thinking: false
+max_new_tokens: 8
+chat_template: olmo
+device: cuda
+min_transformers: "4.57.0"
+digit_tokenization: whole_integer_bpe   # not one-token-per-digit
+n_params: 7.0e9
