@@ -28,7 +28,7 @@ from rc.gen.oracle import Oracle
 from rc.gen.rivals import DONORS
 from rc.gen.schema import Triad
 from rc.gen.splits import check_leakage, sample_families, write_split_file, zstd_jsonl
-from rc.gen.triads import BuiltTriad, RejectionStats, TriadBuilder
+from rc.gen.triads import BuiltTriad, RejectionStats, TriadBuilder, balanced_value_forms
 
 ROLES = ("R", *DONORS)
 
@@ -88,8 +88,9 @@ def generate_items(
     with Oracle() as oracle:
         builder = TriadBuilder(oracle, tok, cfg, commit, trace=traces, tokenizer_revision=tokenizer_revision)
         for spec in specs:
-            for _ in range(per_family):
-                result = builder.build(spec, split, rng, stats, rejections)
+            # E2 (and every split): balance written vs computed within each family.
+            for value_form in balanced_value_forms(per_family, rng):
+                result = builder.build(spec, split, rng, stats, rejections, value_form=value_form)
                 if result is not None:
                     built.append(result)
         screen_redraws = builder.screen_redraws

@@ -62,10 +62,12 @@ import copy
 import hashlib
 import json
 import math
+import random
 import re
 import shutil
 import time
-from collections import Counter
+import zlib
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field, replace
@@ -82,6 +84,7 @@ from rc.analysis.stats import family_bootstrap, lofo_range
 from rc.common.hashing import sha256_file
 from rc.common.manifest import MANIFEST_NAME, ROOT, finish_manifest, write_manifest
 from rc.gen.schema import Program, Triad
+from rc.gen.triads import VALUE_FORMS, balanced_value_forms
 from rc.run import hooks
 from rc.run.generate import parse_int, stop_ids
 from rc.run.prompts import encode, render
@@ -256,7 +259,9 @@ def select_triads(
 
     Each Triad's ``valid_operators`` lists the usable operators; for each one the distinctness check is
     re-run on its ``rivals[op]``.  Triads and operators are ordered by sha256 of (seed, id) so the draw is
-    reproducible and blind to outcomes."""
+    reproducible and blind to outcomes. Within each family the selected triad ids are balanced across
+    ``value_form`` (written vs computed) whenever both forms are available.
+    """
     rejections: Counter[str] = Counter()
     passing: dict[str, dict[str, list[Triad]]] = {}
     for t in triads:
@@ -276,16 +281,24 @@ def select_triads(
     chosen: list[Triad] = []
     short: list[str] = []
     for fam in sorted(passing):
-        triad_ids = sorted(passing[fam], key=lambda tid: _rank(seed, tid))
-        taken = 0
-        for tid in triad_ids:
-            ops = sorted(passing[fam][tid], key=lambda v: _rank(seed, tid, v.operator))
-            if len(ops) < pick:
+        by_form: dict[str, list[str]] = defaultdict(list)
+        for tid in sorted(passing[fam], key=lambda t: _rank(seed, t)):
+            if len(passing[fam][tid]) < pick:
                 continue
+            vf = passing[fam][tid][0].recipient.cell.value_form
+            by_form[str(vf)].append(tid)
+        target = Counter(balanced_value_forms(per_family, random.Random(seed ^ zlib.crc32(fam.encode()))))
+        taken_ids: list[str] = []
+        for vf in VALUE_FORMS:
+            taken_ids.extend(by_form.get(vf, [])[: int(target.get(vf, 0))])
+        if len(taken_ids) < per_family:
+            rest = [tid for vf in VALUE_FORMS for tid in by_form.get(vf, []) if tid not in set(taken_ids)]
+            taken_ids.extend(rest[: per_family - len(taken_ids)])
+        taken = 0
+        for tid in taken_ids[:per_family]:
+            ops = sorted(passing[fam][tid], key=lambda v: _rank(seed, tid, v.operator))
             chosen.extend(ops[:pick])
             taken += 1
-            if taken == per_family:
-                break
         if taken < per_family:
             short.append(fam)
     report = dict(split=split, per_family=per_family, pick=pick, operators=list(operators), seed=seed,

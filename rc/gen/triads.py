@@ -37,10 +37,46 @@ from rc.gen.templates.base import replace_cell
 MAX_DRAWS = 50
 SCREEN_TRIES = 200
 TRAIN_OPERATOR_REASON = "collision:value=donor_copy"
+VALUE_FORMS = ("computed", "written")
 
 
 def operators_for(split: str, cfg: dict[str, Any]) -> list[str]:
     return list(cfg["operators"]["train" if split == "train" else "heldout"])
+
+
+def balanced_value_forms(n: int, rng: random.Random) -> list[str]:
+    """Return ``n`` value forms with counts differing by at most one (E2 within-family balance).
+
+    The first ``ceil(n/2)`` slots are one form and the rest the other, then the list is shuffled so
+    consecutive builds do not always share a form. Used by ``generate_items`` for every split.
+    """
+    if n < 0:
+        raise ValueError("n must be non-negative")
+    if n == 0:
+        return []
+    first = rng.choice(VALUE_FORMS)
+    other = VALUE_FORMS[1 - VALUE_FORMS.index(first)]
+    high = (n + 1) // 2
+    forms = [first] * high + [other] * (n - high)
+    rng.shuffle(forms)
+    return forms
+
+
+def value_form_counts(forms: list[str] | tuple[str, ...]) -> dict[str, int]:
+    """Count written and computed; unknown forms are ignored."""
+    c = Counter(f for f in forms if f in VALUE_FORMS)
+    return {vf: int(c.get(vf, 0)) for vf in VALUE_FORMS}
+
+
+def value_forms_balanced(forms: list[str] | tuple[str, ...]) -> bool:
+    """True when written and computed counts differ by at most one (and both appear when n >= 2)."""
+    counts = value_form_counts(forms)
+    n = sum(counts.values())
+    if n != len(forms):
+        return False
+    if n < 2:
+        return True
+    return abs(counts["written"] - counts["computed"]) <= 1 and min(counts.values()) >= 1
 
 
 def tracked_names(cell: FactorCell) -> list[str]:
@@ -152,20 +188,30 @@ class TriadBuilder:
         self.screen_redraws = 0
 
     # ---- numbers ----
-    def sample_numbers(self, spec: FamilySpec, split: str, rng: random.Random) -> tuple[FactorCell, dict[str, FactorCell]]:
+    def sample_numbers(
+        self,
+        spec: FamilySpec,
+        split: str,
+        rng: random.Random,
+        value_form: str | None = None,
+    ) -> tuple[FactorCell, dict[str, FactorCell]]:
         """Draw a recipient and donors, redrawing until the screen (``rivals.screen_values``) finds no obvious coincidence.
 
         Screen redraws are not rejections: they cost microseconds and nothing was executed for them. They are counted
         in ``self.screen_redraws`` so the report can show how often the screen fired. After ``SCREEN_TRIES`` the last
         draw is handed to the oracle anyway, which is the authority.
+        ``value_form`` forces written or computed when set (E2 within-family balance).
         """
+        if value_form is not None and value_form not in VALUE_FORMS:
+            raise ValueError(f"value_form must be one of {VALUE_FORMS}, got {value_form!r}")
         family = spec.template_id.split(".")[0]
         pool_ops = operators_for(split, self.cfg)
         value_ok = value_ok_for(split)
         tpl = get_template(spec.template_id)
         for attempt in range(SCREEN_TRIES):
             recipient = sample_cell(
-                family, rng, self.cfg, split, spec=spec, recipient=True, operator=pool_ops[0], value_ok=value_ok
+                family, rng, self.cfg, split, spec=spec, recipient=True, operator=pool_ops[0], value_ok=value_ok,
+                value_form=value_form,
             )
             donors = tpl.donor_cells(recipient, rng, value_ok)  # type: ignore[call-arg]
             other, delta = donor_probe(self.oracle, recipient, donors)
@@ -175,10 +221,16 @@ class TriadBuilder:
         return recipient, donors
 
     # ---- one candidate ----
-    def draw(self, spec: FamilySpec, split: str, rng: random.Random) -> tuple[Draw, BuiltTriad | None]:
+    def draw(
+        self,
+        spec: FamilySpec,
+        split: str,
+        rng: random.Random,
+        value_form: str | None = None,
+    ) -> tuple[Draw, BuiltTriad | None]:
         cfg = self.cfg
         pool_ops = operators_for(split, cfg)
-        recipient, donors = self.sample_numbers(spec, split, rng)
+        recipient, donors = self.sample_numbers(spec, split, rng, value_form=value_form)
         runs = compute_rivals(self.oracle, recipient, donors, OPERATORS)
         fid = family_id_of(recipient)
 
@@ -246,13 +298,17 @@ class TriadBuilder:
         stats: RejectionStats | None = None,
         log: list[dict[str, Any]] | None = None,
         max_draws: int = MAX_DRAWS,
+        value_form: str | None = None,
     ) -> BuiltTriad | None:
-        """Up to ``max_draws`` candidates; the first accepted one is returned, or None after logging the failure."""
+        """Up to ``max_draws`` candidates; the first accepted one is returned, or None after logging the failure.
+
+        ``value_form`` forces written or computed on every candidate (used to balance E2 pools within a family).
+        """
         n_ops = len(OPERATORS)
         if stats is not None:
             stats.families[spec.template_id] += 1
         for i in range(max_draws):
-            draw, built = self.draw(spec, split, rng)
+            draw, built = self.draw(spec, split, rng, value_form=value_form)
             if stats is not None:
                 stats.add(draw, n_ops)
             if log is not None and not draw.accepted:
@@ -266,6 +322,7 @@ class TriadBuilder:
                 {
                     "split": split, "template_id": spec.template_id, "family_id": spec.family_id,
                     "accepted": False, "stage": "failure", "reason": f"no triad in {max_draws} draws",
+                    "value_form": value_form,
                 }
             )
         return None
