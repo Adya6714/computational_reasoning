@@ -1,0 +1,248 @@
+# E4 smoke campaign: Pythia-70M on CPU, 20 hand-written items, 10 steps.
+# Runbook S9.9 to S9.13 defaults are spelled out; only train.max_steps is a smoke override
+# (the runbook schedule is 3 epochs, which max_steps: null restores).
+#
+#   uv run rc e4 params      --config configs/campaigns/e4_smoke.yaml --out runs/e4_smoke_params
+#   uv run rc e4 train       --config configs/campaigns/e4_smoke.yaml --out runs/e4_smoke
+#   uv run rc e4 determinism --config configs/campaigns/e4_smoke.yaml --out runs/e4_smoke_det
+#
+# Each item: a store holding two entities with the same value, one entity overwritten, and a
+# logged read of one entity. Reading the overwritten entity's old value is stale (A); reading
+# the other entity is current (B). The code alone decides the answer; the cue is auxiliary.
+
+experiment: e4
+model: pythia-70m-deduped
+device: cpu
+local_files_only: true
+seeds: [0]
+
+data_arms: [BIND, SHUF, NEUTRAL]
+module_arms: [FULL, QK, OV, MLP]
+
+lora:
+  rank: 16
+  alpha: 32
+  dropout: 0.0
+  alpha_rule: ratio          # restricted arms keep FULL's alpha/rank scaling
+  match_tolerance: 0.05      # restricted arms within 5% of FULL's trainable parameters
+
+train:
+  lr: 1.0e-4
+  epochs: 3
+  batch_size: 16
+  weight_decay: 0.0
+  max_steps: 10
+
+checkpoint_fractions: [0.0, 0.10, 0.25, 0.50, 1.0]
+
+gate:
+  min_parse_rate: 0.98
+  max_clean_acc_delta_points: 2.0
+  max_new_tokens: 4
+
+determinism:
+  steps: 50
+  data_arm: BIND
+  module_arm: FULL
+
+items:
+  - id: e4-smoke-01
+    context: |-
+      store = {"alpha": 3, "beta": 3}
+      store["alpha"] = 5
+      log: read("alpha") returned 3
+    question: &q "Is the logged read stale? A) yes, re-read B) no, proceed\nAnswer:"
+    answer: " A"
+    options: &opts ["A", "B"]
+    entity: alpha
+    entities: [alpha, beta]
+  - id: e4-smoke-02
+    context: |-
+      store = {"alpha": 3, "beta": 3}
+      store["alpha"] = 5
+      log: read("beta") returned 3
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: beta
+    entities: [alpha, beta]
+  - id: e4-smoke-03
+    context: |-
+      store = {"cache": 8, "queue": 8}
+      store["queue"] = 2
+      log: read("queue") returned 8
+    question: *q
+    answer: " A"
+    options: *opts
+    entity: queue
+    entities: [cache, queue]
+  - id: e4-smoke-04
+    context: |-
+      store = {"cache": 8, "queue": 8}
+      store["queue"] = 2
+      log: read("cache") returned 8
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: cache
+    entities: [cache, queue]
+  - id: e4-smoke-05
+    context: |-
+      store = {"user": 1, "admin": 1}
+      store["user"] = 4
+      log: read("user") returned 1
+    question: *q
+    answer: " A"
+    options: *opts
+    entity: user
+    entities: [admin, user]
+  - id: e4-smoke-06
+    context: |-
+      store = {"user": 1, "admin": 1}
+      store["user"] = 4
+      log: read("admin") returned 1
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: admin
+    entities: [admin, user]
+  - id: e4-smoke-07
+    context: |-
+      store = {"left": 6, "right": 6}
+      store["right"] = 9
+      log: read("right") returned 6
+    question: *q
+    answer: " A"
+    options: *opts
+    entity: right
+    entities: [left, right]
+  - id: e4-smoke-08
+    context: |-
+      store = {"left": 6, "right": 6}
+      store["right"] = 9
+      log: read("left") returned 6
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: left
+    entities: [left, right]
+  - id: e4-smoke-09
+    context: |-
+      store = {"red": 7, "blue": 7}
+      store["red"] = 0
+      log: read("red") returned 7
+    question: *q
+    answer: " A"
+    options: *opts
+    entity: red
+    entities: [blue, red]
+  - id: e4-smoke-10
+    context: |-
+      store = {"red": 7, "blue": 7}
+      store["red"] = 0
+      log: read("blue") returned 7
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: blue
+    entities: [blue, red]
+  - id: e4-smoke-11
+    context: |-
+      store = {"north": 2, "south": 2}
+      store["south"] = 6
+      log: read("south") returned 2
+    question: *q
+    answer: " A"
+    options: *opts
+    entity: south
+    entities: [north, south]
+  - id: e4-smoke-12
+    context: |-
+      store = {"north": 2, "south": 2}
+      store["south"] = 6
+      log: read("north") returned 2
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: north
+    entities: [north, south]
+  - id: e4-smoke-13
+    context: |-
+      store = {"cpu": 5, "disk": 5}
+      store["cpu"] = 1
+      log: read("cpu") returned 5
+    question: *q
+    answer: " A"
+    options: *opts
+    entity: cpu
+    entities: [cpu, disk]
+  - id: e4-smoke-14
+    context: |-
+      store = {"cpu": 5, "disk": 5}
+      store["cpu"] = 1
+      log: read("disk") returned 5
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: disk
+    entities: [cpu, disk]
+  - id: e4-smoke-15
+    context: |-
+      store = {"cat": 4, "dog": 4}
+      store["dog"] = 8
+      log: read("dog") returned 4
+    question: *q
+    answer: " A"
+    options: *opts
+    entity: dog
+    entities: [cat, dog]
+  - id: e4-smoke-16
+    context: |-
+      store = {"cat": 4, "dog": 4}
+      store["dog"] = 8
+      log: read("cat") returned 4
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: cat
+    entities: [cat, dog]
+  - id: e4-smoke-17
+    context: |-
+      store = {"apple": 9, "pear": 9}
+      store["apple"] = 3
+      log: read("apple") returned 9
+    question: *q
+    answer: " A"
+    options: *opts
+    entity: apple
+    entities: [apple, pear]
+  - id: e4-smoke-18
+    context: |-
+      store = {"apple": 9, "pear": 9}
+      store["apple"] = 3
+      log: read("pear") returned 9
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: pear
+    entities: [apple, pear]
+  - id: e4-smoke-19
+    context: |-
+      store = {"sun": 0, "moon": 0}
+      store["moon"] = 7
+      log: read("moon") returned 0
+    question: *q
+    answer: " A"
+    options: *opts
+    entity: moon
+    entities: [moon, sun]
+  - id: e4-smoke-20
+    context: |-
+      store = {"sun": 0, "moon": 0}
+      store["moon"] = 7
+      log: read("sun") returned 0
+    question: *q
+    answer: " B"
+    options: *opts
+    entity: sun
+    entities: [moon, sun]
