@@ -22,6 +22,7 @@ app.add_typer(gen, name="gen")
 app.add_typer(run, name="run")
 app.add_typer(analyse, name="analyse")
 app.add_typer(gate, name="gate")
+gate.add_typer(__import__("rc.gate_cli", fromlist=["app"]).app)
 
 DEFAULT_GEN_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "gen" / "tier1.yaml"
 
