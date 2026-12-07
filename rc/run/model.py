@@ -138,6 +138,27 @@ def load(cfg: ModelCfg | str | pathlib.Path, local_files_only: bool = False) -> 
     return wrap(model, tok, cfg)
 
 
+def load_random_init(cfg: ModelCfg | str | pathlib.Path, seed: int = 0, local_files_only: bool = False) -> Loaded:
+    """The pinned architecture and tokenizer with freshly initialised weights (seed ``seed``), for random-init controls."""
+    import torch
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
+
+    if not isinstance(cfg, ModelCfg):
+        cfg = load_cfg(cfg)
+    for key in ("revision", "tokenizer_revision"):
+        rev = getattr(cfg, key)
+        if not PINNED_SHA.match(str(rev)):
+            raise RuntimeError(f"{cfg.name}: {key} {rev!r} is not a pinned 40-character commit sha")
+    tok = AutoTokenizer.from_pretrained(cfg.hf_id, revision=cfg.tokenizer_revision, local_files_only=local_files_only)
+    conf = AutoConfig.from_pretrained(cfg.hf_id, revision=cfg.revision, local_files_only=local_files_only)
+    torch.manual_seed(seed)
+    model = AutoModelForCausalLM.from_config(
+        conf, dtype=getattr(torch, cfg.dtype), attn_implementation=cfg.attn_implementation
+    )
+    model = model.eval().to(cfg.device)
+    return wrap(model, tok, cfg)
+
+
 def wrap_adapter(base: Loaded, adapter_path: str | pathlib.Path, local_files_only: bool = False) -> Loaded:
     """Attach a saved PEFT LoRA adapter to ``base``, put it in eval mode with gradients disabled."""
     from peft import PeftModel

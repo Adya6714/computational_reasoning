@@ -5,6 +5,7 @@ Each run folder may hold:
 - ``manifest.json``: the run manifest, summarised in the runs table;
 - ``metrics.json``: a mapping from metric name to a number, or to ``{"value", "lo", "hi"}``;
 - ``waterfall.json``: the denominator waterfall (see rc.analysis.waterfall);
+- ``tables.md``: the gate's own tables and figures, copied into a tables section;
 - ``redteam.md``: red-team notes, copied into the red-team section.
 
 A gate in gates.yaml has a title, a list of criteria and an optional list of red-team questions.
@@ -60,14 +61,18 @@ def load_run(run_dir: str | Path) -> dict[str, Any]:
         p = d / name
         return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
 
+    def maybe_text(name: str) -> str | None:
+        p = d / name
+        return p.read_text(encoding="utf-8").strip() if p.is_file() else None
+
     wf = d / waterfall.FILENAME
-    notes = d / "redteam.md"
     return dict(
         path=d,
         manifest=maybe_json("manifest.json"),
         metrics=maybe_json("metrics.json") or {},
         waterfall=waterfall.load(wf) if wf.is_file() else None,
-        redteam=notes.read_text(encoding="utf-8").strip() if notes.is_file() else None,
+        tables=maybe_text("tables.md"),
+        redteam=maybe_text("redteam.md"),
     )
 
 
@@ -157,6 +162,12 @@ def render(gate: str, spec: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
     if not shown:
         lines += ["", "No waterfall.json in the run folders."]
 
+    tables = [(run["path"].name, str(run["tables"])) for run in runs if run.get("tables")]
+    if tables:
+        lines += ["", "## Tables"]
+        for name, text in tables:
+            lines += ["", f"From {name}:", "", text]
+
     lines += ["", "## Red team"]
     questions = spec.get("red_team") or []
     if questions:
@@ -171,8 +182,8 @@ def render(gate: str, spec: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
     return "\n".join(lines)
 
 
-def build(gate: str, run_dirs: Sequence[str | Path], root: Path = ROOT) -> Path:
-    """Write docs/gates/<gate>.md under root and return its path."""
+def build(gate: str, run_dirs: Sequence[str | Path], root: Path = ROOT, out: str | Path | None = None) -> Path:
+    """Write the packet to ``out`` (default docs/gates/<gate>.md under root) and return its path."""
     root = Path(root)
     gates_doc = _yaml(root / "prereg" / "gates.yaml")
     thresholds_doc = _yaml(root / "prereg" / "thresholds.yaml")
@@ -185,7 +196,7 @@ def build(gate: str, run_dirs: Sequence[str | Path], root: Path = ROOT) -> Path:
     ledger = root / "prereg" / "ledger.jsonl"
     status = dict(gates=gates_doc.get("status", "unknown"), thresholds=thresholds_doc.get("status", "unknown"))
     text = render(gate, spec, rows, runs, status, sha256_file(ledger) if ledger.is_file() else None)
-    out = root / "docs" / "gates" / f"{gate}.md"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text, encoding="utf-8")
-    return out
+    path = Path(out) if out is not None else root / "docs" / "gates" / f"{gate}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
