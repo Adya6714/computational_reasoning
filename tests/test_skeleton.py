@@ -12,7 +12,8 @@ import rc
 from rc.cli import app
 
 GROUPS = ("gen", "run", "analyse", "gate")
-PLACEHOLDERS = (("run", "score"), ("analyse", "report"), ("gate", "check"))
+# step2 implemented gen items; e0 implemented run score / analyse report / gate check.
+PLACEHOLDERS: tuple[tuple[str, str], ...] = ()
 
 
 def all_modules() -> list[str]:
@@ -32,7 +33,8 @@ def test_help_lists_command_groups():
         assert group in result.output
 
 
-@pytest.mark.parametrize("group,command", PLACEHOLDERS)
+@pytest.mark.skipif(not PLACEHOLDERS, reason="no CLI placeholders left after step2 + e0")
+@pytest.mark.parametrize("group,command", PLACEHOLDERS or [("x", "y")])
 def test_placeholder_writes_manifest_then_reports_not_implemented(tmp_path, group, command):
     config = tmp_path / "cfg.yaml"
     config.write_text("seed: 3\n")
