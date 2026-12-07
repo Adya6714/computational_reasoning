@@ -47,13 +47,14 @@ def map_site_layer(
     """
     if source_n_layers <= 0 or target_n_layers <= 0:
         raise ValueError("layer counts must be positive")
-    used_fallback = source_layer is None
-    if used_fallback:
+    if source_layer is None:
+        used_fallback = True
         depth = float(fallback_relative_depth)
     else:
-        if not 0 <= int(source_layer) < source_n_layers:
+        used_fallback = False
+        if not 0 <= source_layer < source_n_layers:
             raise ValueError(f"source_layer {source_layer} outside 0..{source_n_layers - 1}")
-        depth = int(source_layer) / float(source_n_layers)
+        depth = source_layer / float(source_n_layers)
     layer = int(round(depth * target_n_layers))
     layer = max(0, min(target_n_layers - 1, layer))
     return dict(
