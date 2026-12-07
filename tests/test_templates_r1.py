@@ -130,7 +130,7 @@ def test_structural_variants_keep_reference_outputs():
 
 @pytest.mark.parametrize("template_id", R1)
 def test_random_cells_run_and_line_maps(template_id):
-    run_checks_for_template(template_id)
+    run_checks_for_template(template_id, max_seconds=10.0)
 
 
 @pytest.mark.parametrize("template_id", R1)
