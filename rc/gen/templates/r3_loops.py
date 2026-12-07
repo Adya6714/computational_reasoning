@@ -5,6 +5,10 @@ it is packed as ``M * inc + R`` so that ``e % M == R`` holds for it by construct
 increment. Every filler element is nudged so it never satisfies the condition. The condition, the fillers and
 the loop shape therefore do not depend on start, target or inc, which keeps triad members line-aligned
 (only the init line, the active element and the update line change).
+
+The active element is ``M * (inc + Q) + R`` with a per-shape offset Q chosen so that, for every inc in 10..39, it has
+exactly three digits (the fillers are one or two digits, and the written ``e // M - Q`` recovers inc). Triad members
+therefore have the same digit count in the data line as well as in the update line.
 """
 from __future__ import annotations
 
@@ -62,6 +66,9 @@ class _LoopBase(RecordTemplate):
             "    trail.append(name)",
         ]
 
+    # per-variant packing offset Q (see module docstring), indexed by variant
+    OFFSET: tuple[int, int] = (0, 0)
+
     # per-variant constants: (modulus, residue, fillers, position of the active element)
     def shape(self, variant: int) -> tuple[int, int, list[int], int]:
         raise NotImplementedError
@@ -69,7 +76,7 @@ class _LoopBase(RecordTemplate):
     def elements(self, c: Ctx) -> list[int]:
         m, r, fillers, pos = self.shape(c.variant)
         items = [_filler(f, m, r) for f in fillers]
-        items[pos] = m * c.cell.inc + r
+        items[pos] = m * (c.cell.inc + self.OFFSET[c.variant]) + r
         return items
 
     def body_update(self, lb: LineBuilder, c: Ctx, indent: str) -> None:
@@ -77,12 +84,12 @@ class _LoopBase(RecordTemplate):
         m, r, _, _ = self.shape(c.variant)
         cell = c.cell
         self._slot_at(lb, c, indent)
-        lb.add(f"{indent}if e % {m} == {r}:")
+        lb.add(f"{indent}if e % {m} == {r}:", "cond")
         kx = self.keyexpr(cell.target, 0)
         if cell.value_form == "written":
             stmt = self.assign_stmt(c, c.last, kx, c.vals[cell.target] + cell.inc)
         else:
-            stmt = self.upd_stmt(c, c.last, kx, f"e // {m}")
+            stmt = self.upd_stmt(c, c.last, kx, f"e // {m} - {self.OFFSET[c.variant]}")
         lb.add(f"{indent}    {stmt}", "update")
 
     def _slot_at(self, lb: LineBuilder, c: Ctx, indent: str) -> None:
@@ -98,6 +105,7 @@ class CondAccumulator(_LoopBase):
 
     family = "R3"
     template_id = "R3.cond_accumulator"
+    OFFSET = (24, 16)
 
     def shape(self, variant: int) -> tuple[int, int, list[int], int]:
         if variant == 0:
@@ -123,6 +131,7 @@ class NestedLoop(_LoopBase):
 
     family = "R3"
     template_id = "R3.nested_loop"
+    OFFSET = (10, 16)
 
     def shape(self, variant: int) -> tuple[int, int, list[int], int]:
         if variant == 0:

@@ -6,7 +6,7 @@ max_new_tokens: 8
 
 # Fields read by rc.run.model.load_cfg (architecture checks at load time).
 name: qwen3-4b
-tokenizer_revision: RESOLVE_AT_STEP_6
+tokenizer_revision: 1cfa9a7208912126459214e8b04321603b3df60c   # pinned in Step 2 (digit tokenization, alignment); model revision stays open until Step 6
 family: qwen3
 layers_path: model.layers
 n_layers: 36

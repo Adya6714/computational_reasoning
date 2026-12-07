@@ -93,6 +93,31 @@ class Item(BaseModel):
     cell: FactorCell
     program: Program
     generator_commit: str
+    trace_path: str | None = None
+
+
+class Triad(BaseModel):
+    """A recipient and its three donors with every rival prediction (runbook S2.5).
+
+    ``rivals`` maps operator -> rival -> donor -> predicted integer, for every operator the oracle ran;
+    ``valid_operators`` are those that pass distinctness and the signature rules, and ``operator`` (the one the
+    four items were rendered with) is always one of them.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    triad_id: str
+    split: str
+    family_id: str
+    operator: str
+    recipient: Item
+    donors: dict[str, Item]
+    rivals: dict[str, dict[str, dict[str, int]]]
+    valid_operators: list[str]
+    token_aligned: bool
+    tokenizer_revision: str
+    positions: dict[str, int]
+    generator_commit: str
 
 
 def item_id_of(program_text: str, cell: FactorCell) -> str:
@@ -104,13 +129,51 @@ def item_id_of(program_text: str, cell: FactorCell) -> str:
 STRUCTURAL_FIELDS = ("alias", "dose", "distractors", "value_form", "consumer", "via_call", "alias_hops")
 
 
-def family_id_of(cell: FactorCell) -> str:
-    """Identity of the skeleton family: template, structural factors, keys and pool.
+def family_key(cell: FactorCell) -> list[object]:
+    """What makes two cells members of one family: template, structural factors and the name slot.
 
-    Recipient and donors of one triad share it, so splits can keep them together.
+    The name slot is the index of the group of three names the keys come from (``rc.gen.names``). Keys that are not a
+    pool group (hand-written cells in tests) fall back to the sorted key set.
     """
-    payload = json.dumps(
-        [cell.template_id, [getattr(cell, f) for f in STRUCTURAL_FIELDS], list(cell.keys), cell.names_pool],
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    from rc.gen.names import slot_of
+
+    slot = slot_of(cell.names_pool, cell.keys)
+    return [
+        cell.template_id,
+        [getattr(cell, f) for f in STRUCTURAL_FIELDS],
+        slot if slot is not None else sorted(cell.keys),
+    ]
+
+
+def family_hash(payload: list[object]) -> str:
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
+
+
+def family_id_of(cell: FactorCell) -> str:
+    """Identity of the skeleton family. Recipient, donors and rival edits of one triad share it.
+
+    Splits are assigned from this id (``rc.gen.splits``), so the name pool is not part of it: the pool is a
+    consequence of the split.
+    """
+    return family_hash(family_key(cell))
+
+
+class FamilySpec(BaseModel):
+    """The structural half of a cell. A family is every cell that shares it (see ``family_key``)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    template_id: str
+    alias: Literal["alias", "copy"]
+    dose: int
+    distractors: int
+    value_form: Literal["computed", "written"]
+    consumer: Literal["FRESH", "SNAPSHOT"]
+    via_call: bool
+    alias_hops: int
+    slot: int
+
+    @property
+    def family_id(self) -> str:
+        values = {**self.model_dump(), "note": None}
+        return family_hash([self.template_id, [values[f] for f in STRUCTURAL_FIELDS], self.slot])

@@ -12,7 +12,7 @@ import rc
 from rc.cli import app
 
 GROUPS = ("gen", "run", "analyse", "gate")
-PLACEHOLDERS = (("gen", "items"), ("run", "score"), ("analyse", "report"), ("gate", "check"))
+PLACEHOLDERS = (("run", "score"), ("analyse", "report"), ("gate", "check"))
 
 
 def all_modules() -> list[str]:

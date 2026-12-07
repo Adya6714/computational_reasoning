@@ -22,6 +22,7 @@ the targeted record's own post-update value (start + inc), not the program's pri
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from rc.gen.schema import FactorCell, Program
@@ -29,13 +30,11 @@ from rc.gen.templates.base import (
     NOTE_FILL,
     NOTE_NONE,
     OPERATOR_LINES,
+    OTHER_INIT,
     LineBuilder,
     make_donors,
     note_text,
 )
-
-# Fixed initial values of the two non-queried records (keys[1], keys[2]).
-OTHER_INIT = (70, 55)
 
 # Ordered distractor blocks: (kind, handle, key index, amount). The first n are used for n distractors.
 # Handle "first" and "last" are the first and last names of the alias chain; "snap" and "snap_alias" are the decoy copy.
@@ -80,6 +79,12 @@ class Ctx:
     final_shift: int
     handles: list[str] = field(default_factory=list)
     notes_written: int = 0
+    decoys: int = 0
+
+    def decoy(self) -> str:
+        """Tag for the next line that updates the decoy copy of the queried record."""
+        self.decoys += 1
+        return f"decoy_{self.decoys}"
 
     @property
     def first(self) -> str:
@@ -203,7 +208,7 @@ class RecordTemplate:
             k0_snap = self.keyexpr(c.cell.keys[0], 0)
             lb.add(f"if {self.elem(c.variant, h, kx)} > 0:")
             lb.add(f"    {self.upd_stmt(c, h, kx, str(amt))}")
-            lb.add(f"    {self.upd_stmt(c, c.names.snap_alias, k0_snap, '12')}")
+            lb.add(f"    {self.upd_stmt(c, c.names.snap_alias, k0_snap, '12')}", c.decoy())
             return
         if kind == "guard_snap":
             h = h_map[who]
@@ -211,7 +216,7 @@ class RecordTemplate:
             k1_snap = self.keyexpr(c.cell.keys[1], 0)
             k0_snap = self.keyexpr(c.cell.keys[0], 0)
             lb.add(f"if {self.elem(c.variant, c.names.snap, k1_snap)} >= 0:")
-            lb.add(f"    {self.upd_stmt(c, c.names.snap, k0_snap, '30')}")
+            lb.add(f"    {self.upd_stmt(c, c.names.snap, k0_snap, '30')}", c.decoy())
             lb.add(f"    {self.upd_stmt(c, h, kx, str(amt))}")
             return
         if kind == "pair":
@@ -230,7 +235,7 @@ class RecordTemplate:
         h = h_map[who]
         sh = 0 if who in ("snap", "snap_alias") else shift
         kx = self.keyexpr(c.cell.keys[key_index], sh)
-        lb.add(self.upd_stmt(c, h, kx, str(amt)))
+        lb.add(self.upd_stmt(c, h, kx, str(amt)), c.decoy() if key_index == 0 else None)
 
     def _audit_block(self, lb: LineBuilder, c: Ctx, shift: int) -> None:
         lines = self.audit_lines(c.variant)
@@ -241,7 +246,7 @@ class RecordTemplate:
         k0_snap = self.keyexpr(c.cell.keys[0], 0)
         lb.add(f"chk = {c.names.audit_fn}({c.first}, {k1}, {k2})")
         lb.add("if chk > 0:")
-        lb.add(f"    {self.upd_stmt(c, c.names.snap_alias, k0_snap, '5')}")
+        lb.add(f"    {self.upd_stmt(c, c.names.snap_alias, k0_snap, '5')}", c.decoy())
 
     def render(self, cell: FactorCell) -> Program:
         c = self._context(cell)
@@ -251,20 +256,20 @@ class RecordTemplate:
             lb.add(line, tag)
         hs = c.handles
         if cell.alias == "alias":
-            lb.add(f"{hs[0]} = {c.store}")
+            lb.add(f"{hs[0]} = {c.store}", "alias_0")
         else:
-            lb.add(f"{hs[0]} = {self.copy_expr(v, c.store)}")
+            lb.add(f"{hs[0]} = {self.copy_expr(v, c.store)}", "alias_0")
         for i in range(1, len(hs)):
-            lb.add(f"{hs[i]} = {hs[i - 1]}")
-        lb.add(f"{c.names.snap} = {self.copy_expr(v, hs[0])}")
-        lb.add(f"{c.names.snap_alias} = {c.names.snap}")
+            lb.add(f"{hs[i]} = {hs[i - 1]}", f"alias_{i}")
+        lb.add(f"{c.names.snap} = {self.copy_expr(v, hs[0])}", "snap")
+        lb.add(f"{c.names.snap_alias} = {c.names.snap}", "snap_alias")
         for line in self.audit_lines(v):
             lb.add(line)
         if cell.via_call:
             for line in self.fn_lines(v):
                 lb.add(line)
-        for line in self.extra_lines(c):
-            lb.add(line)
+        for n, line in enumerate(self.extra_lines(c)):
+            lb.add(line, "data" if n == 0 else f"data_{n}")
 
         self._slot(lb, c, 1)
         specs = DISTRACTORS[: cell.distractors]
@@ -289,14 +294,19 @@ class RecordTemplate:
             shift = plan.delta
 
         if cell.alias == "copy":
-            lb.add(self.writeback(v, c.last))
+            lb.add(self.writeback(v, c.last), "writeback")
         if cell.consumer == "SNAPSHOT":
-            lb.add(f"{c.names.cur} = {self.copy_expr(v, c.store)}")
+            lb.add(f"{c.names.cur} = {self.copy_expr(v, c.store)}", "snapshot")
         self._slot(lb, c, 3)
         lb.add(f"v = {c.query_expr}", "read")
-        lb.add(OPERATOR_LINES[cell.operator])
+        lb.add(OPERATOR_LINES[cell.operator], "operator")
         lb.add("print(x)", "print")
         return lb.program(c.query_expr)
 
-    def donor_cells(self, recipient: FactorCell, rng: random.Random) -> dict[str, FactorCell]:
-        return make_donors(recipient, rng)
+    def donor_cells(
+        self,
+        recipient: FactorCell,
+        rng: random.Random,
+        value_ok: Callable[[int, int], bool] | None = None,
+    ) -> dict[str, FactorCell]:
+        return make_donors(recipient, rng, value_ok)
