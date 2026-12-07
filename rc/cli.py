@@ -22,6 +22,7 @@ app.add_typer(gen, name="gen")
 app.add_typer(run, name="run")
 app.add_typer(analyse, name="analyse")
 app.add_typer(gate, name="gate")
+app.add_typer(__import__("rc.toy.cli", fromlist=["app"]).app, name="toy")
 
 ConfigOpt = Annotated[Path, typer.Option("--config", exists=True, dir_okay=False, help="YAML config file.")]
 OutOpt = Annotated[Path, typer.Option("--out", file_okay=False, help="Output directory (manifest.json goes here).")]
