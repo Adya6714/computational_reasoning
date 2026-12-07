@@ -17,9 +17,8 @@ from __future__ import annotations
 import random
 
 from rc.gen.schema import FactorCell, Program
-from rc.gen.templates.base import LineBuilder, Template
-
 from rc.gen.templates.a1_paths import Domain, Names, Tail, Tier2Template, emit_reader, emit_tail, update_rhs
+from rc.gen.templates.base import LineBuilder, Template
 
 A4_NAMES = {
     "A4.memo_path": {
