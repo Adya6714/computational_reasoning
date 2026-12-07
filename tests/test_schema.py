@@ -102,3 +102,28 @@ def test_donors_copy_params():
     recipient = FactorCell(**{**CELL, "params": {"nodes": 6}})
     donors = make_donors(recipient, random.Random(0))
     assert all(d.params == {"nodes": 6} for d in donors.values())
+
+
+TIER2_CELL = {
+    **CELL, "family": "A1", "template_id": "A1.dijkstra_cache", "start": 3, "inc": 2, "note_value": None,
+    "dose": 1, "distractors": 0, "alias_hops": 0, "keys": ("e1", "e2"), "target": "e2",
+    "params": {"difficulty": 1, "n_nodes": 5},
+}
+
+
+def test_tier2_cell_uses_tier2_ranges_and_keeps_params():
+    cell = FactorCell(**TIER2_CELL)
+    assert cell.params["n_nodes"] == 5 and cell.note_value is None
+    assert FactorCell.model_validate_json(cell.model_dump_json()) == cell
+
+
+@pytest.mark.parametrize("change", [{"start": 0}, {"inc": 0}, {"dose": 4}, {"keys": ("e1",)}, {"note": "none"}])
+def test_tier2_cell_still_validated(change):
+    with pytest.raises(ValidationError):
+        FactorCell(**{**TIER2_CELL, **change})
+
+
+@pytest.mark.parametrize("change", [{"start": 3}, {"inc": 2}, {"distractors": 0}, {"alias_hops": 0}, {"note_value": None}])
+def test_tier1_hardness_ranges_unchanged_by_tier2_support(change):
+    with pytest.raises(ValidationError):
+        FactorCell(**{**CELL, **change})

@@ -11,11 +11,22 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+# Tier 1 (families R1 to R3) hardness ranges, enforced for every Tier 1 cell.
 START_RANGE = (10, 89)
 INC_RANGE = (10, 39)
 DOSE_RANGE = (0, 3)
 DISTRACTOR_RANGE = (3, 8)
 HOP_RANGE = (1, 3)
+TIER1_FAMILIES = ("R1", "R2", "R3")
+# Tier 2 (algorithm families such as A1, A4, A8) keep values small enough for the algorithm state
+# (edge weights, table cells, registers) and set their own domain in configs/gen/tier2.yaml.
+TIER2_RANGES = {
+    "start": (1, 89),
+    "inc": (1, 39),
+    "dose": DOSE_RANGE,
+    "distractors": (0, 8),
+    "alias_hops": (0, 3),
+}
 
 Operator = Literal["v-c", "v+c", "v*3", "v+100", "v//5", "max(v,c)"]
 OPERATORS: tuple[str, ...] = ("v-c", "v+c", "v*3", "v+100", "v//5", "max(v,c)")
@@ -29,17 +40,17 @@ class FactorCell(BaseModel):
 
     family: str = Field(pattern=r"^[A-Z][0-9]+$")
     template_id: str = Field(pattern=r"^[A-Z][0-9]+\.[a-z0-9_]+$")
-    start: int = Field(ge=START_RANGE[0], le=START_RANGE[1])
+    start: int
     target: str
-    inc: int = Field(ge=INC_RANGE[0], le=INC_RANGE[1])
+    inc: int
     alias: Literal["alias", "copy"]
     consumer: Literal["FRESH", "SNAPSHOT"]
     note: Literal["none", "stale_wrong", "stale_correct"]
     note_value: int | None
-    dose: int = Field(ge=DOSE_RANGE[0], le=DOSE_RANGE[1])
+    dose: int
     value_form: Literal["computed", "written"]
-    distractors: int = Field(ge=DISTRACTOR_RANGE[0], le=DISTRACTOR_RANGE[1])
-    alias_hops: int = Field(ge=HOP_RANGE[0], le=HOP_RANGE[1])
+    distractors: int
+    alias_hops: int
     via_call: bool
     operator: Operator
     names_pool: NamesPool
@@ -51,15 +62,27 @@ class FactorCell(BaseModel):
     def _check(self) -> FactorCell:
         if not self.template_id.startswith(self.family + "."):
             raise ValueError(f"template_id {self.template_id!r} does not belong to family {self.family!r}")
-        if len(self.keys) < 3 or len(set(self.keys)) != len(self.keys):
-            raise ValueError("keys must hold at least three distinct names")
+        tier1 = self.family in TIER1_FAMILIES
+        ranges = (
+            {"start": START_RANGE, "inc": INC_RANGE, "dose": DOSE_RANGE, "distractors": DISTRACTOR_RANGE,
+             "alias_hops": HOP_RANGE}
+            if tier1 else TIER2_RANGES
+        )
+        for name, (lo, hi) in ranges.items():
+            value = getattr(self, name)
+            if not lo <= value <= hi:
+                raise ValueError(f"{name}={value} outside {lo}..{hi} for {'Tier 1' if tier1 else 'Tier 2'} family {self.family}")
+        min_keys = 3 if tier1 else 2
+        if len(self.keys) < min_keys or len(set(self.keys)) != len(self.keys):
+            raise ValueError(f"keys must hold at least {min_keys} distinct names")
         if len({len(k) for k in self.keys}) != 1:
             raise ValueError("keys must all have the same character length")
         if self.target not in self.keys:
             raise ValueError("target must be one of keys")
         if self.note == "none" and (self.note_value is not None or self.dose != 0):
             raise ValueError("note='none' requires note_value=None and dose=0")
-        if self.note != "none" and self.note_value is None:
+        # Tier 2 leaves note_value unresolved until execution fills it; Tier 1 always states it.
+        if tier1 and self.note != "none" and self.note_value is None:
             raise ValueError("a stale note needs a note_value")
         return self
 
