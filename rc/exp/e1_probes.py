@@ -1,4 +1,446 @@
-"""Experiment E1: linear probes for the current and stale values in cached activations.
+"""Experiment E1 (runbook S7.1): offline linear probes on cached residual-stream activations.
 
-Step TBD will implement this.
+Input is one output directory of ``rc.run.cache.log_pass``. The layout below is provisional until
+cache.py lands:
+
+    acts.npy        float array (n_items, n_layers, n_positions, d_model), rows in items.parquet order
+    items.parquet   one row per item with columns item_id, family_id, value (int), candidates (list of int),
+                    source_line (int), target_idx (int, index of the target in candidates),
+                    pair_id (nullable, shared by the members of a minimal pair), tokens (list of token ids)
+                    and token_index (list of int, the token index of each probed position)
+    meta.json       {"layers": [...], "positions": [...]} naming the layer and position axes of acts.npy
+
+A second log_pass directory from a random-init model, with the same items, supplies the random-init control.
+
+Probes, fitted at every (layer, position):
+
+    value         multinomial logistic over the union of all candidate values
+    digits        ridge regression on the decimal digits of the value
+    source_line   multinomial logistic over the line that set the current value
+    target        multinomial logistic over the index of the target among the item's candidates
+
+Conditions, each scored by k-fold cross-validation grouped by family_id:
+
+    task           the probe on the real activations
+    shuffled       labels permuted across items before training and scoring
+    control_task   Hewitt and Liang (2019) control: each token type at the position gets one random label
+    random_init    the probe on random-init activations
+    bow            bag of the visible tokens up to the position (layer independent, layer = -1)
+    position_only  one-hot of the absolute token index of the position (layer independent, layer = -1)
+
+Metrics: held-out log-loss in nats (summed over digits for the digit probe), accuracy (every digit right for the
+digit probe), minimal-pair accuracy (the probe scores the item's own label above its partner's), MDL online codelength in bits
+(Voita and Titov 2020, task and control_task only) and selectivity on task rows. ``selectivity_hl`` is task accuracy
+minus control-task accuracy; ``selectivity`` subtracts each accuracy's own chance level first, so a control task
+that is constant at a position does not make the site look unselective.
 """
+from __future__ import annotations
+
+import json
+import math
+import warnings
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Annotated, Any
+
+import numpy as np
+import pandas as pd
+import typer
+import yaml
+from scipy import sparse
+
+from rc.common.manifest import finish_manifest, write_manifest
+
+PROBES = ("value", "digits", "source_line", "target")
+CONDITIONS = ("task", "shuffled", "control_task", "random_init", "bow", "position_only")
+ITEM_COLUMNS = ("item_id", "family_id", "value", "candidates", "source_line", "target_idx", "tokens", "token_index")
+SCORE_COLUMNS = (
+    "probe", "layer", "position", "condition", "n_items", "logloss", "chance_logloss", "acc", "chance_acc",
+    "mp_acc", "n_pairs", "mdl_bits", "uniform_bits", "mdl_compression", "selectivity", "selectivity_hl",
+)
+SITE_FIELDS = ("selectivity", "selectivity_hl", "acc", "chance_acc", "mp_acc", "logloss", "mdl_compression")
+MDL_FRACTIONS = (0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.0625, 0.125, 0.25, 0.5, 1.0)
+PROB_FLOOR = 1e-3
+VAR_FLOOR = 1e-2
+MIN_RIDGE_ROWS = 3
+LAYER_FREE = -1
+
+
+@dataclass(frozen=True)
+class ProbeConfig:
+    """Settings for ``run_probes``. ``c`` is the inverse L2 strength of the logistic probes, ``alpha`` the ridge
+    strength of the digit probe."""
+
+    probes: tuple[str, ...] = PROBES
+    n_folds: int = 5
+    seed: int = 0
+    c: float = 1.0
+    alpha: float = 1.0
+    max_iter: int = 1000
+    top_k: int = 10
+
+    def __post_init__(self) -> None:
+        unknown = set(self.probes) - set(PROBES)
+        if unknown:
+            raise ValueError(f"unknown probes {sorted(unknown)}; choose from {PROBES}")
+
+    @classmethod
+    def from_dict(cls, cfg: dict[str, Any]) -> ProbeConfig:
+        """Build from a config mapping, ignoring keys that are not probe settings."""
+        kwargs = {f.name: cfg[f.name] for f in fields(cls) if f.name in cfg}
+        if "probes" in kwargs:
+            kwargs["probes"] = tuple(kwargs["probes"])
+        return cls(**kwargs)
+
+
+@dataclass
+class ProbeData:
+    """Activations and item metadata from one log_pass, plus optional random-init activations for the same items."""
+
+    acts: np.ndarray
+    items: pd.DataFrame
+    layers: list[int]
+    positions: list[str]
+    acts_random: np.ndarray | None = None
+
+    def __post_init__(self) -> None:
+        missing = [c for c in ITEM_COLUMNS if c not in self.items.columns]
+        if missing:
+            raise ValueError(f"items is missing columns {missing}")
+        expected = (len(self.items), len(self.layers), len(self.positions))
+        if self.acts.ndim != 4 or self.acts.shape[:3] != expected:
+            raise ValueError(f"acts has shape {self.acts.shape}; expected {expected} + (d_model,)")
+        if self.acts_random is not None and self.acts_random.shape[:3] != expected:
+            raise ValueError(f"acts_random has shape {self.acts_random.shape}; expected {expected} + (d_model,)")
+        if any(len(t) != len(self.positions) for t in self.items["token_index"]):
+            raise ValueError("every token_index list must have one entry per position")
+
+
+def load_cache(cache_dir: str | Path, random_cache_dir: str | Path | None = None) -> ProbeData:
+    """Load a log_pass output directory (and optionally a random-init one with the same items) as ``ProbeData``."""
+    root = Path(cache_dir)
+    meta = json.loads((root / "meta.json").read_text(encoding="utf-8"))
+    items = pd.read_parquet(root / "items.parquet")
+    acts_random = None
+    if random_cache_dir is not None:
+        rand = Path(random_cache_dir)
+        rand_ids = pd.read_parquet(rand / "items.parquet", columns=["item_id"])["item_id"].tolist()
+        if rand_ids != items["item_id"].tolist():
+            raise ValueError(f"{rand} does not hold the same items in the same order as {root}")
+        acts_random = np.load(rand / "acts.npy", mmap_mode="r")
+    return ProbeData(
+        acts=np.load(root / "acts.npy", mmap_mode="r"),
+        items=items,
+        layers=[int(x) for x in meta["layers"]],
+        positions=[str(x) for x in meta["positions"]],
+        acts_random=acts_random,
+    )
+
+
+def digits(values: Any, n_digits: int | None = None) -> np.ndarray:
+    """Decimal digits of ``|value|``, least significant first, shape (n, n_digits)."""
+    v = np.abs(np.asarray(values, dtype=np.int64))
+    if n_digits is None:
+        n_digits = max(1, len(str(int(v.max())))) if v.size else 1
+    return np.stack([(v // 10**k) % 10 for k in range(n_digits)], axis=1)
+
+
+def group_folds(family_ids: Any, n_folds: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """(train, test) index pairs for k-fold cross-validation that never splits a family across folds."""
+    from sklearn.model_selection import GroupKFold
+
+    groups = np.asarray(family_ids)
+    n_groups = len(np.unique(groups))
+    if n_groups < n_folds:
+        raise ValueError(f"{n_groups} families cannot fill {n_folds} folds")
+    return list(GroupKFold(n_splits=n_folds).split(np.zeros(len(groups)), groups=groups))
+
+
+def minimal_pairs(items: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Ordered index pairs (i, j), i != j, of items that share a non-null pair_id."""
+    groups: dict[Any, list[int]] = {}
+    if "pair_id" in items.columns:
+        for i, pid in enumerate(items["pair_id"]):
+            if pd.notna(pid):
+                groups.setdefault(pid, []).append(i)
+    pairs = np.array([(i, j) for g in groups.values() for i in g for j in g if i != j], dtype=np.int64)
+    pairs = pairs.reshape(-1, 2)
+    return pairs[:, 0], pairs[:, 1]
+
+
+def _standardize(x_tr: Any, x_te: Any) -> tuple[Any, Any]:
+    if sparse.issparse(x_tr):
+        return x_tr, x_te
+    mu = x_tr.mean(axis=0)
+    sd = x_tr.std(axis=0)
+    sd[sd < 1e-8] = 1.0
+    return (x_tr - mu) / sd, (x_te - mu) / sd
+
+
+def _smooth(p: np.ndarray) -> np.ndarray:
+    return (1 - PROB_FLOOR) * p + PROB_FLOOR / p.shape[-1]
+
+
+class _Classifier:
+    """Multinomial logistic probe over class indices 0..n_classes-1. Predictions are (n, n_classes) probabilities,
+    mixed with a small uniform floor so classes absent from a training fold keep a finite log-loss."""
+
+    def __init__(self, n_classes: int, c: float, max_iter: int) -> None:
+        self.n_classes, self.c, self.max_iter = n_classes, c, max_iter
+
+    def fit_predict(self, x_tr: Any, y_tr: np.ndarray, x_te: Any) -> np.ndarray:
+        from sklearn.linear_model import LogisticRegression
+
+        proba = np.zeros((x_te.shape[0], self.n_classes))
+        present = np.unique(y_tr)
+        if len(present) == 1:
+            proba[:, present[0]] = 1.0
+        else:
+            x_tr, x_te = _standardize(x_tr, x_te)
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="The number of unique classes", category=UserWarning)
+                model = LogisticRegression(C=self.c, max_iter=self.max_iter).fit(x_tr, y_tr)
+            proba[:, model.classes_] = model.predict_proba(x_te)
+        return _smooth(proba)
+
+    def chance(self, y_tr: np.ndarray, n_te: int) -> np.ndarray:
+        freq = np.bincount(y_tr, minlength=self.n_classes) / len(y_tr)
+        return np.tile(_smooth(freq), (n_te, 1))
+
+    def nll(self, pred: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return -np.log(pred[np.arange(len(y)), y])
+
+    def correct(self, pred: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return pred.argmax(axis=1) == y
+
+    def margin(self, pred: np.ndarray, y_own: np.ndarray, y_other: np.ndarray) -> np.ndarray:
+        rows = np.arange(len(y_own))
+        return np.log(pred[rows, y_own]) - np.log(pred[rows, y_other])
+
+    def uniform_nats(self, n: int) -> float:
+        return n * math.log(self.n_classes)
+
+
+class _DigitRegressor:
+    """Ridge probe on the digit matrix. Each predicted digit is turned into a distribution over 0..9 by a Gaussian
+    centred on the prediction, with the leave-one-out residual variance of the training fold, so log-loss and MDL
+    are scored on the same discrete footing as the classifiers. Predictions are (n, n_digits, 10) probabilities."""
+
+    def __init__(self, n_digits: int, alpha: float) -> None:
+        self.n_digits, self.alpha = n_digits, alpha
+
+    def fit_predict(self, x_tr: Any, y_tr: np.ndarray, x_te: Any) -> np.ndarray:
+        from sklearn.linear_model import RidgeCV
+
+        if x_tr.shape[0] < MIN_RIDGE_ROWS:
+            return np.full((x_te.shape[0], self.n_digits, 10), 0.1)
+        x_tr, x_te = _standardize(x_tr, x_te)
+        model = RidgeCV(alphas=[self.alpha], store_cv_results=True).fit(x_tr, y_tr.astype(np.float64))
+        loo_mse = model.cv_results_.reshape(len(y_tr), self.n_digits).mean(axis=0)
+        mean = model.predict(x_te).reshape(x_te.shape[0], self.n_digits)
+        return self._discretise(mean, np.maximum(loo_mse, VAR_FLOOR))
+
+    def chance(self, y_tr: np.ndarray, n_te: int) -> np.ndarray:
+        freq = np.stack([np.bincount(y_tr[:, k], minlength=10) for k in range(self.n_digits)]) / len(y_tr)
+        return np.broadcast_to(_smooth(freq), (n_te, self.n_digits, 10))
+
+    @staticmethod
+    def _discretise(mean: np.ndarray, var: np.ndarray) -> np.ndarray:
+        logits = -((np.arange(10) - mean[..., None]) ** 2) / (2 * var[None, :, None])
+        p = np.exp(logits - logits.max(axis=-1, keepdims=True))
+        return _smooth(p / p.sum(axis=-1, keepdims=True))
+
+    def _logp(self, pred: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return np.log(np.take_along_axis(pred, y[..., None], axis=-1)[..., 0]).sum(axis=1)
+
+    def nll(self, pred: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return -self._logp(pred, y)
+
+    def correct(self, pred: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return (pred.argmax(axis=-1) == y).all(axis=1)
+
+    def margin(self, pred: np.ndarray, y_own: np.ndarray, y_other: np.ndarray) -> np.ndarray:
+        return self._logp(pred, y_own) - self._logp(pred, y_other)
+
+    def uniform_nats(self, n: int) -> float:
+        return n * self.n_digits * math.log(10)
+
+
+_Head = _Classifier | _DigitRegressor
+
+
+def _task(probe: str, items: pd.DataFrame, cfg: ProbeConfig) -> tuple[_Head, np.ndarray]:
+    """The probe head and its labels (class indices, or the digit matrix for the digit probe)."""
+    if probe == "digits":
+        y = digits(items["value"])
+        return _DigitRegressor(y.shape[1], cfg.alpha), y
+    if probe == "value":
+        values = items["value"].to_numpy(dtype=np.int64)
+        pool = [values] + [np.asarray(c, dtype=np.int64) for c in items["candidates"]]
+        classes = np.unique(np.concatenate(pool))
+        return _Classifier(len(classes), cfg.c, cfg.max_iter), np.searchsorted(classes, values)
+    column = {"source_line": "source_line", "target": "target_idx"}[probe]
+    classes, y = np.unique(items[column].to_numpy(), return_inverse=True)
+    return _Classifier(len(classes), cfg.c, cfg.max_iter), y
+
+
+def _control_labels(y: np.ndarray, types: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Hewitt and Liang control task: every distinct type gets one label drawn from the empirical label distribution."""
+    uniq, inverse = np.unique(types, return_inverse=True)
+    return y[rng.integers(0, len(y), size=len(uniq))][inverse]
+
+
+def _family_order(family_ids: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Item order for MDL: families in random order, each family's items contiguous."""
+    return np.concatenate([np.flatnonzero(family_ids == f) for f in rng.permutation(np.unique(family_ids))])
+
+
+def _bag_of_tokens(tokens: list[np.ndarray], cutoffs: np.ndarray) -> sparse.csr_matrix:
+    visible = [t[: c + 1] for t, c in zip(tokens, cutoffs)]
+    vocab, cols = np.unique(np.concatenate(visible), return_inverse=True)
+    rows = np.repeat(np.arange(len(visible)), [len(v) for v in visible])
+    counts = sparse.csr_matrix((np.ones(len(cols)), (rows, cols)), shape=(len(visible), len(vocab)))
+    counts.sum_duplicates()
+    return counts
+
+
+def _one_hot(index: np.ndarray) -> np.ndarray:
+    _, inverse = np.unique(index, return_inverse=True)
+    return np.eye(int(inverse.max()) + 1)[inverse]
+
+
+def _out_of_fold(head: _Head, x: Any, y: np.ndarray, folds: list) -> tuple[np.ndarray, np.ndarray]:
+    """Held-out probe predictions and held-out chance predictions, filled fold by fold."""
+    pred: np.ndarray | None = None
+    chance: np.ndarray | None = None
+    for tr, te in folds:
+        p, c = head.fit_predict(x[tr], y[tr], x[te]), head.chance(y[tr], len(te))
+        if pred is None or chance is None:
+            pred, chance = np.empty((len(y),) + p.shape[1:]), np.empty((len(y),) + c.shape[1:])
+        pred[te], chance[te] = p, c
+    assert pred is not None and chance is not None
+    return pred, chance
+
+
+def _online_codelength(head: _Head, x: Any, y: np.ndarray, order: np.ndarray) -> float:
+    """Online codelength in bits: the first block is sent with the uniform code, every later block with a probe
+    trained on all earlier blocks."""
+    n = len(order)
+    cuts = sorted({min(n, max(1, round(f * n))) for f in MDL_FRACTIONS})
+    nats = head.uniform_nats(cuts[0])
+    for start, stop in zip(cuts[:-1], cuts[1:]):
+        seen, block = order[:start], order[start:stop]
+        nats += float(head.nll(head.fit_predict(x[seen], y[seen], x[block]), y[block]).sum())
+    return nats / math.log(2)
+
+
+def _metrics(
+    head: _Head, x: Any, y: np.ndarray, folds: list, pairs: tuple[np.ndarray, np.ndarray],
+    order: np.ndarray | None = None,
+) -> dict[str, float]:
+    pred, chance = _out_of_fold(head, x, y, folds)
+    own, other = pairs
+    differs = (y[own] != y[other]).reshape(len(own), -1).any(axis=1)
+    own, other = own[differs], other[differs]
+    margin = head.margin(pred[own], y[own], y[other])
+    row = {
+        "n_items": len(y),
+        "logloss": float(head.nll(pred, y).mean()),
+        "chance_logloss": float(head.nll(chance, y).mean()),
+        "acc": float(head.correct(pred, y).mean()),
+        "chance_acc": float(head.correct(chance, y).mean()),
+        "mp_acc": float(np.mean((margin > 0) + 0.5 * (margin == 0))) if len(own) else float("nan"),
+        "n_pairs": len(own),
+    }
+    if order is not None:
+        bits, uniform = _online_codelength(head, x, y, order), head.uniform_nats(len(y)) / math.log(2)
+        row.update(mdl_bits=bits, uniform_bits=uniform, mdl_compression=uniform / bits)
+    return row
+
+
+def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
+    """Score every probe under every condition at every (layer, position). One row per (probe, layer, position,
+    condition); layer-independent baselines have layer = -1."""
+    cfg = cfg or ProbeConfig()
+    items = data.items.reset_index(drop=True)
+    family_ids = items["family_id"].to_numpy()
+    folds = group_folds(family_ids, cfg.n_folds)
+    pairs = minimal_pairs(items)
+    order = _family_order(family_ids, np.random.default_rng(cfg.seed))
+    tokens = [np.asarray(t, dtype=np.int64) for t in items["tokens"]]
+    token_index = np.array([np.asarray(t, dtype=np.int64) for t in items["token_index"]]).reshape(len(items), -1)
+    rows: list[dict[str, Any]] = []
+    for probe in cfg.probes:
+        k = PROBES.index(probe)
+        head, y = _task(probe, items, cfg)
+        y_shuffled = y[np.random.default_rng((cfg.seed, k)).permutation(len(y))]
+        for p, position in enumerate(data.positions):
+            cut = token_index[:, p]
+            types = np.array([t[c] for t, c in zip(tokens, cut)])
+            y_control = _control_labels(y, types, np.random.default_rng((cfg.seed, k, p)))
+            free = {"probe": probe, "layer": LAYER_FREE, "position": position}
+            rows.append({**free, "condition": "bow", **_metrics(head, _bag_of_tokens(tokens, cut), y, folds, pairs)})
+            rows.append({**free, "condition": "position_only", **_metrics(head, _one_hot(cut), y, folds, pairs)})
+            for li, layer in enumerate(data.layers):
+                site = {"probe": probe, "layer": layer, "position": position}
+                x = np.asarray(data.acts[:, li, p, :], dtype=np.float64)
+                task = _metrics(head, x, y, folds, pairs, order)
+                control = _metrics(head, x, y_control, folds, pairs, order)
+                task["selectivity_hl"] = task["acc"] - control["acc"]
+                task["selectivity"] = (task["acc"] - task["chance_acc"]) - (control["acc"] - control["chance_acc"])
+                rows.append({**site, "condition": "task", **task})
+                rows.append({**site, "condition": "shuffled", **_metrics(head, x, y_shuffled, folds, pairs)})
+                rows.append({**site, "condition": "control_task", **control})
+                if data.acts_random is not None:
+                    x_rand = np.asarray(data.acts_random[:, li, p, :], dtype=np.float64)
+                    rows.append({**site, "condition": "random_init", **_metrics(head, x_rand, y, folds, pairs)})
+    return pd.DataFrame(rows).reindex(columns=list(SCORE_COLUMNS))
+
+
+def candidate_sites(scores: pd.DataFrame, top_k: int = 10) -> dict[str, Any]:
+    """The top_k (layer, position) sites per probe, ranked by selectivity on task rows (ties keep layer order)."""
+    task = scores[scores["condition"] == "task"]
+    sites: dict[str, list[dict[str, Any]]] = {}
+    for probe, df in task.groupby("probe", sort=False):
+        top = df.sort_values("selectivity", ascending=False, kind="stable").head(top_k)
+        sites[str(probe)] = [
+            {"layer": int(r["layer"]), "position": str(r["position"]), **{f: float(r[f]) for f in SITE_FIELDS}}
+            for _, r in top.iterrows()
+        ]
+    return {"rank_by": "selectivity", "top_k": top_k, "sites": sites}
+
+
+def write_outputs(scores: pd.DataFrame, out_dir: str | Path, top_k: int = 10) -> tuple[Path, Path]:
+    """Write ``scores.parquet`` (every score) and ``candidate_sites.yaml`` (top_k per probe) under out_dir."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    parquet, sites = out / "scores.parquet", out / "candidate_sites.yaml"
+    scores.to_parquet(parquet, index=False)
+    sites.write_text(yaml.safe_dump(candidate_sites(scores, top_k), sort_keys=False), encoding="utf-8")
+    return parquet, sites
+
+
+app = typer.Typer(no_args_is_help=True, help="Experiment E1: offline probes on cached activations.")
+
+
+@app.command("probes")
+def probes_command(
+    config: Annotated[Path, typer.Option("--config", exists=True, dir_okay=False, help="YAML config file.")],
+    out: Annotated[Path, typer.Option("--out", file_okay=False, help="Output directory (manifest.json goes here).")],
+) -> None:
+    """Fit every probe and control on a log_pass cache; write scores.parquet and candidate_sites.yaml.
+
+    Config keys: cache_dir (required), random_cache_dir, seed, n_folds, c, alpha, max_iter, probes, top_k.
+    """
+    from rc.common.seeds import set_all
+
+    cfg = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
+    if "cache_dir" not in cfg:
+        raise typer.BadParameter(f"{config} must set cache_dir")
+    manifest = write_manifest(out, cfg)
+    probe_cfg = ProbeConfig.from_dict(cfg)
+    set_all(probe_cfg.seed)
+    scores = run_probes(load_cache(cfg["cache_dir"], cfg.get("random_cache_dir")), probe_cfg)
+    for path in write_outputs(scores, out, probe_cfg.top_k):
+        typer.echo(f"wrote {path}")
+    finish_manifest(manifest)
