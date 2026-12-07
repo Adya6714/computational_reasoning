@@ -80,6 +80,11 @@ def check_program_structure(cell: FactorCell) -> None:
     assert all(c == NOTE_NONE or NOTE_RE.match(c) for c in comments)
     assert len(comments) == 3, "three NOTE slots in every program"
     assert sum(1 for c in comments if c == NOTE_NONE) == 3 - cell.dose
+    assert 25 <= len(lines) <= 60, f"{cell.template_id} produced {len(lines)} lines (expected 25..60)"
+    if cell.dose >= 1:
+        assert m["read"] - m["note_1"] >= 15, (
+            f"{cell.template_id} gap {m['read'] - m['note_1']} < 15"
+        )
 
 
 def run_checks_for_template(template_id: str, n: int = 1000) -> None:

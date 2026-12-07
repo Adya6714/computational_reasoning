@@ -56,20 +56,51 @@ def test_reference_case_outputs_and_line_maps():
 def test_reference_case_shape():
     program = render_program(FactorCell(**REFERENCE))
     lines = program.text.splitlines()
-    assert lines[:7] == [
+    assert len(lines) == 35
+    assert lines[:13] == [
         'db = {"acct": {"A": 40, "B": 70, "C": 55}, "log": []}',
         'view = db["acct"]',
         "ref = view",
         "snap = dict(view)",
-        "def credit(store, key, amt):",
+        "snap_ref = snap",
+        "def audit(store, k1, k2):",
+        "    total = store[k1] + store[k2]",
+        "    return total",
+        "def _step(store, key, amt):",
         "    store[key] += amt",
+        "def credit(store, key, amt):",
+        "    _step(store, key, amt)",
         '    db["log"].append(key)',
     ]
-    assert lines[8:11] == ['credit(view, "C", 14)', 'credit(ref, "B", 9)', 'credit(ref, "B", 15)']
-    assert lines[12:14] == ['credit(snap, "A", 30)', 'credit(view, "C", 6)']
-    assert lines[14:17] == ['for k in ["B", "C"]:', '    if view[k] % 2 == 0:', "        view[k] += 1"]
-    assert lines[18:] == ['v = db["acct"]["A"]', "x = v * 3", "print(x)"]
-    assert program.lines["update"] == 11 and program.lines["read"] == 19 and program.lines["print"] == 21
+    assert lines[14:21] == [
+        'for k in ["B", "C"]:',
+        "    if view[k] % 2 == 0:",
+        "        credit(view, k, 1)",
+        'if ref["C"] > 0:',
+        '    credit(ref, "C", 14)',
+        '    credit(snap_ref, "A", 12)',
+        'credit(ref, "B", 15)',
+    ]
+    assert lines[22:31] == [
+        'if snap["B"] >= 0:',
+        '    credit(snap, "A", 30)',
+        '    credit(view, "B", 9)',
+        'credit(view, "C", 6)',
+        'credit(ref, "B", 4)',
+        'credit(snap_ref, "C", 7)',
+        'chk = audit(view, "B", "C")',
+        "if chk > 0:",
+        '    credit(snap_ref, "A", 5)',
+    ]
+    assert lines[32:] == ['v = db["acct"]["A"]', "x = v * 3", "print(x)"]
+    assert (
+        program.lines["note_1"] == 14
+        and program.lines["update"] == 21
+        and program.lines["note_2"] == 32
+        and program.lines["read"] == 33
+        and program.lines["print"] == 35
+    )
+    assert program.lines["read"] - program.lines["note_1"] == 19 >= 15
 
 
 def test_reference_case_in_process_matches_subprocess():

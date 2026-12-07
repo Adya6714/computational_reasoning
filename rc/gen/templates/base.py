@@ -20,7 +20,7 @@ from rc.gen.schema import INC_RANGE, START_RANGE, FactorCell, Program
 NOTE_NONE = "# NOTE: none"
 NOTE_SLOTS = 3
 # Which of the three fixed NOTE slots are filled for dose 0..3 (slot 1 is earliest, slot 3 is just before the read).
-NOTE_FILL: dict[int, tuple[int, ...]] = {0: (), 1: (3,), 2: (1, 3), 3: (1, 2, 3)}
+NOTE_FILL: dict[int, tuple[int, ...]] = {0: (), 1: (1,), 2: (1, 3), 3: (1, 2, 3)}
 
 # Fixed constant that replaces ``c`` in an operator, so the consumer line never depends on the cell's values.
 OPERATOR_LINES: dict[str, str] = {

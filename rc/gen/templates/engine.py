@@ -37,18 +37,18 @@ from rc.gen.templates.base import (
 # Fixed initial values of the two non-queried records (keys[1], keys[2]).
 OTHER_INIT = (70, 55)
 
-# Ordered distractor statements: (kind, handle, key index, amount). The first n are used for n distractors.
-# Handle "first" and "last" are the first and last names of the alias chain, "snap" is the decoy copy.
-# Index 0 (the queried record) only ever appears with handle "snap".
+# Ordered distractor blocks: (kind, handle, key index, amount). The first n are used for n distractors.
+# Handle "first" and "last" are the first and last names of the alias chain; "snap" and "snap_alias" are the decoy copy.
+# Index 0 (the queried record) only ever appears with handles "snap" and "snap_alias".
 DISTRACTORS: tuple[tuple[str, str, int, int], ...] = (
-    ("upd", "first", 2, 14),
-    ("upd", "last", 1, 9),
-    ("upd", "snap", 0, 30),
-    ("upd", "first", 2, 6),
     ("loop", "first", -1, 0),
-    ("upd", "last", 1, 4),
-    ("upd", "first", 2, 11),
+    ("guard_pair", "last", 2, 14),
+    ("guard_snap", "first", 1, 9),
+    ("upd", "first", 2, 6),
+    ("pair", "last", 1, 4),
+    ("guard_odd", "first", 2, 11),
     ("upd", "snap", 0, 8),
+    ("loop_rev", "last", -1, 0),
 )
 
 
@@ -56,8 +56,10 @@ DISTRACTORS: tuple[tuple[str, str, int, int], ...] = (
 class Names:
     handles: tuple[str, str, str]
     snap: str
+    snap_alias: str
     cur: str
     fn: str
+    audit_fn: str = "audit"
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,9 @@ class RecordTemplate:
     def fn_lines(self, variant: int) -> list[str]:
         return []
 
+    def audit_lines(self, variant: int) -> list[str]:
+        return []
+
     def keyexpr(self, key: str, shift: int) -> str:
         return f'"{key}"'
 
@@ -151,11 +156,14 @@ class RecordTemplate:
     def assign_stmt(self, c: Ctx, h: str, kx: str, value: int) -> str:
         return f"{self.elem(c.variant, h, kx)} = {value}"
 
-    def loop_lines(self, c: Ctx, h: str, shift: int) -> list[str]:
+    def loop_lines(self, c: Ctx, h: str, shift: int, reverse: bool = False) -> list[str]:
         k1 = self.keyexpr(c.cell.keys[1], shift)
         k2 = self.keyexpr(c.cell.keys[2], shift)
+        pair = f"[{k2}, {k1}]" if reverse else f"[{k1}, {k2}]"
         cell_k = self.elem(c.variant, h, "k")
-        return [f"for k in [{k1}, {k2}]:", f"    if {cell_k} % 2 == 0:", f"        {cell_k} += 1"]
+        if reverse:
+            return [f"for k in {pair}:", f"    if {cell_k} > 10:", f"        {self.upd_stmt(c, h, 'k', '2')}"]
+        return [f"for k in {pair}:", f"    if {cell_k} % 2 == 0:", f"        {self.upd_stmt(c, h, 'k', '1')}"]
 
     def _context(self, cell: FactorCell) -> Ctx:
         variant = self.variant_of(cell)
@@ -180,14 +188,60 @@ class RecordTemplate:
 
     def _distractor(self, lb: LineBuilder, c: Ctx, spec: tuple[str, str, int, int], shift: int) -> None:
         kind, who, key_index, amt = spec
+        h_map = {"first": c.first, "last": c.last, "snap": c.names.snap, "snap_alias": c.names.snap_alias}
         if kind == "loop":
-            for line in self.loop_lines(c, c.first, shift):
+            for line in self.loop_lines(c, h_map[who], shift):
                 lb.add(line)
             return
-        h = {"first": c.first, "last": c.last, "snap": c.names.snap}[who]
-        sh = 0 if who == "snap" else shift
+        if kind == "loop_rev":
+            for line in self.loop_lines(c, h_map[who], shift, reverse=True):
+                lb.add(line)
+            return
+        if kind == "guard_pair":
+            h = h_map[who]
+            kx = self.keyexpr(c.cell.keys[key_index], shift)
+            k0_snap = self.keyexpr(c.cell.keys[0], 0)
+            lb.add(f"if {self.elem(c.variant, h, kx)} > 0:")
+            lb.add(f"    {self.upd_stmt(c, h, kx, str(amt))}")
+            lb.add(f"    {self.upd_stmt(c, c.names.snap_alias, k0_snap, '12')}")
+            return
+        if kind == "guard_snap":
+            h = h_map[who]
+            kx = self.keyexpr(c.cell.keys[key_index], shift)
+            k1_snap = self.keyexpr(c.cell.keys[1], 0)
+            k0_snap = self.keyexpr(c.cell.keys[0], 0)
+            lb.add(f"if {self.elem(c.variant, c.names.snap, k1_snap)} >= 0:")
+            lb.add(f"    {self.upd_stmt(c, c.names.snap, k0_snap, '30')}")
+            lb.add(f"    {self.upd_stmt(c, h, kx, str(amt))}")
+            return
+        if kind == "pair":
+            h = h_map[who]
+            kx = self.keyexpr(c.cell.keys[key_index], shift)
+            k2_snap = self.keyexpr(c.cell.keys[2], 0)
+            lb.add(self.upd_stmt(c, h, kx, str(amt)))
+            lb.add(self.upd_stmt(c, c.names.snap_alias, k2_snap, "7"))
+            return
+        if kind == "guard_odd":
+            h = h_map[who]
+            kx = self.keyexpr(c.cell.keys[key_index], shift)
+            lb.add(f"if {self.elem(c.variant, h, kx)} % 2 == 1:")
+            lb.add(f"    {self.upd_stmt(c, h, kx, str(amt))}")
+            return
+        h = h_map[who]
+        sh = 0 if who in ("snap", "snap_alias") else shift
         kx = self.keyexpr(c.cell.keys[key_index], sh)
         lb.add(self.upd_stmt(c, h, kx, str(amt)))
+
+    def _audit_block(self, lb: LineBuilder, c: Ctx, shift: int) -> None:
+        lines = self.audit_lines(c.variant)
+        if not lines:
+            return
+        k1 = self.keyexpr(c.cell.keys[1], shift)
+        k2 = self.keyexpr(c.cell.keys[2], shift)
+        k0_snap = self.keyexpr(c.cell.keys[0], 0)
+        lb.add(f"chk = {c.names.audit_fn}({c.first}, {k1}, {k2})")
+        lb.add("if chk > 0:")
+        lb.add(f"    {self.upd_stmt(c, c.names.snap_alias, k0_snap, '5')}")
 
     def render(self, cell: FactorCell) -> Program:
         c = self._context(cell)
@@ -203,6 +257,9 @@ class RecordTemplate:
         for i in range(1, len(hs)):
             lb.add(f"{hs[i]} = {hs[i - 1]}")
         lb.add(f"{c.names.snap} = {self.copy_expr(v, hs[0])}")
+        lb.add(f"{c.names.snap_alias} = {c.names.snap}")
+        for line in self.audit_lines(v):
+            lb.add(line)
         if cell.via_call:
             for line in self.fn_lines(v):
                 lb.add(line)
@@ -226,6 +283,7 @@ class RecordTemplate:
             self._slot(lb, c, 2)
         for spec in specs[pre:]:
             self._distractor(lb, c, spec, shift)
+        self._audit_block(lb, c, shift)
         if plan and plan.when == "end":
             lb.add(plan.line.format(h=c.last))
             shift = plan.delta
