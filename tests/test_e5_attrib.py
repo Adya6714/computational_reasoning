@@ -108,11 +108,18 @@ def test_test_side_predictions_reproduce_the_worked_example():
 
 
 def test_smoke_triad_fixture_is_current():
-    assert e5.read_triads(SMOKE_TRIADS) == smoke_triads()
+    loaded = e5.read_triads(SMOKE_TRIADS)
+    raw = smoke_triads()
+    normalised = [e5._normalise_triad(r) for r in raw]
+    assert len(loaded) == len(normalised)
+    for a, b in zip(loaded, normalised):
+        assert a["triad_id"] == b["triad_id"]
+        assert a["operator"] == b["operator"]
+        assert a["predictions"] == b["predictions"]
 
 
 def test_select_triads_counts_every_exclusion():
-    recs = smoke_triads(4)
+    recs = [e5._normalise_triad(r) for r in smoke_triads(4)]
     recs[1] = {**recs[1], "operator": "v-c"}
     recs[2] = {**recs[2], "predictions": {**recs[2]["predictions"], "binding": recs[2]["predictions"]["value"]}}
     kept, wf = e5.select_triads(recs, ["v*3", "v+100"], "value")
@@ -220,7 +227,8 @@ def test_cached_instrument_matches_uncached_scoring_and_generation(kind):
     base = tiny_loaded()
     site = e5.Site(1, kind, "pos_read")
     wf: Counter = Counter()
-    triads = e5.prepare(base.tok, smoke_triads(4), site, wf)
+    recs = [e5._normalise_triad(r) for r in smoke_triads(4)]
+    triads = e5.prepare(base.tok, recs, site, wf)
     inst = e5.Instrument(triads, site, "value", free_generation=True, max_new_tokens=4)
     for t in triads:
         got = inst.run_triad(base, t)

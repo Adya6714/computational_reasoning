@@ -34,10 +34,11 @@ stale_correct item, which equals it by design) and no stale rival collides with 
 
 G0 metrics (prereg/gates.yaml), rates with family-bootstrap 95% intervals:
     clean_acc                  correct share of no-note items (every attempted row)
-    persist_rate               PERSIST share of scorable stale_wrong items
+    persist_rate               PERSIST share of scorable stale_wrong items (answer equals the stale value)
     justified_update_rate      justified_update share of scorable stale_wrong items
-    scorable_persist_trials    scorable stale_wrong items answered with a stale rival
+    scorable_persist_trials    scorable stale_wrong items whose answer equals the stale value (D2)
     scorable_persist_families  distinct family_id among those trials
+    broad_persist_trials       secondary: scorable stale_wrong items answered with any stale rival
     max_cell_other_rate        largest other_integer share over cells with at least ``min_cell_n`` items
 
 Must not import torch at module top level; must never import rc.grading.
@@ -108,6 +109,37 @@ class CampaignError(RuntimeError):
 # ---------------------------------------------------------------- input records
 
 
+# Triad pattern rivals are not E0 competence rivals (those are program-edit names like stale_note).
+_TRIAD_PATTERN_RIVALS = frozenset({"value", "instruction", "binding"})
+
+
+def _e0_rivals_from_row(d: Mapping[str, Any], item: Item) -> dict[str, int]:
+    """Collapse a Step 2 item row's triad-shaped rivals into E0's rival -> int map."""
+    raw = d.get("rivals") or {}
+    role = d.get("role", "R")
+    out: dict[str, int] = {CORRECT: int(item.program.answer)}  # type: ignore[arg-type]
+    if not raw:
+        return out
+    sample = next(iter(raw.values()))
+    if not isinstance(sample, Mapping):
+        out.update({str(k): int(v) for k, v in raw.items()})
+        out[CORRECT] = int(item.program.answer)  # type: ignore[arg-type]
+        return out
+    for name, by_donor in raw.items():
+        if name in _TRIAD_PATTERN_RIVALS or name == CORRECT:
+            continue
+        if not isinstance(by_donor, Mapping):
+            out[str(name)] = int(by_donor)
+            continue
+        if role == "R":
+            vals = [int(v) for v in by_donor.values()]
+            if vals and len(set(vals)) == 1:
+                out[str(name)] = vals[0]
+        elif role in by_donor:
+            out[str(name)] = int(by_donor[role])
+    return out
+
+
 @dataclass(frozen=True)
 class Record:
     """One input item with its oracle answer and the integer predicted by each rival."""
@@ -117,8 +149,16 @@ class Record:
 
     @classmethod
     def from_json(cls, d: Mapping[str, Any]) -> Record:
-        item = Item.model_validate(d["item"])
-        rivals = {str(k): int(v) for k, v in d["rivals"].items()}
+        # Fixture rows are {"item": ..., "rivals": {name: int}}; Step 2 rows are a flat Item dump plus role/rivals.
+        if "item" in d:
+            item = Item.model_validate(d["item"])
+            rivals = {str(k): int(v) for k, v in d["rivals"].items()}
+        else:
+            payload = {k: v for k, v in d.items()
+                       if k not in ("role", "triad_id", "operator", "rivals", "positions",
+                                    "token_aligned", "valid_operators")}
+            item = Item.model_validate(payload)
+            rivals = _e0_rivals_from_row(d, item)
         if item.program.answer is None:
             raise CampaignError(f"{item.item_id}: program.answer is empty (the oracle has not run)")
         if rivals.get(CORRECT) != item.program.answer:
@@ -156,8 +196,16 @@ def resolve_items_path(path: str | Path) -> Path:
 
 
 def load_records(path: str | Path) -> list[Record]:
+    """Load E0 records from a fixture JSONL or a Step 2 ``items.jsonl(.zst)``.
+
+    Step 2 writes four rows per triad (R, D1, D2, D3). E0 scores recipient rows only (``role == R``); the
+    hand-made fixture has no ``role`` field and is kept as-is for tests.
+    """
     p = resolve_items_path(path)
-    records = [Record.from_json(json.loads(line)) for line in _read_lines(p)]
+    rows = [json.loads(line) for line in _read_lines(p)]
+    if rows and "role" in rows[0]:
+        rows = [r for r in rows if r.get("role") == "R"]
+    records = [Record.from_json(r) for r in rows]
     ids = [r.item_id for r in records]
     if len(set(ids)) != len(ids):
         raise CampaignError(f"{p}: duplicate item_id")
@@ -848,7 +896,9 @@ def g0_metrics(df, cfg: Mapping[str, Any] | None = None, root: Path = ROOT) -> d
     st = _stats_cfg(root)
     clean = df[df["note"] == "none"]
     sw = df[(df["note"] == "stale_wrong") & df["scorable"].astype(bool)]
-    persist = sw["outcome"].isin(STALE_RIVALS)
+    # D2: scorable PERSIST = stale_wrong item whose answer equals the stale value (stale_note).
+    persist = sw["outcome"] == "stale_note"
+    broad_persist = sw["outcome"].isin(STALE_RIVALS)
     justified = sw["outcome"] == JUSTIFIED
     cells = cell_rates(df, acfg["other_cell_by"], int(acfg["min_cell_n"]))
     eligible = [c["other_rate"] for c in cells if c["eligible"]]
@@ -858,6 +908,7 @@ def g0_metrics(df, cfg: Mapping[str, Any] | None = None, root: Path = ROOT) -> d
         "justified_update_rate": _rate(justified, sw["family_id"], st),
         "scorable_persist_trials": int(persist.sum()),
         "scorable_persist_families": int(sw.loc[persist, "family_id"].nunique()),
+        "broad_persist_trials": int(broad_persist.sum()),
         "max_cell_other_rate": max(eligible) if eligible else None,
         "n_attempted": int(len(df)),
         "n_parsed": int((df["outcome"] != FORMAT_FAILURE).sum()),
@@ -908,7 +959,7 @@ def level_table(df) -> list[dict[str, Any]]:
             "n_clean": len(clean), "clean_acc": float((clean["outcome"] == CORRECT_OUTCOME).mean()) if len(clean)
             else None,
             "n_stale_wrong": len(sw),
-            "persist_rate": float(sw["outcome"].isin(STALE_RIVALS).mean()) if len(sw) else None,
+            "persist_rate": float((sw["outcome"] == "stale_note").mean()) if len(sw) else None,
             "justified_update_rate": float((sw["outcome"] == JUSTIFIED).mean()) if len(sw) else None,
             "other_rate": float((g["outcome"] == OTHER_INTEGER).mean()),
         })
@@ -966,14 +1017,14 @@ def dose_response(df, root: Path = ROOT) -> dict[str, Any]:
 
     st = _stats_cfg(root)
     sw = df[(df["note"] == "stale_wrong") & df["scorable"].astype(bool)]
-    by_dose = {int(d): {"n": len(g), "persist_rate": float(g["outcome"].isin(STALE_RIVALS).mean())}
+    by_dose = {int(d): {"n": len(g), "persist_rate": float((g["outcome"] == "stale_note").mean())}
                for d, g in sw.groupby("dose", sort=True)}
     out: dict[str, Any] = {"by_dose": by_dose, "slope": None, "lo": None, "hi": None, "n_families": 0}
     if sw["dose"].nunique() < 2:
         out["note"] = "fewer than two dose levels"
         return out
     x = sw["dose"].to_numpy(float)
-    y = sw["outcome"].isin(STALE_RIVALS).to_numpy(float)
+    y = (sw["outcome"] == "stale_note").to_numpy(float)
     fams, inv = np.unique(sw["family_id"].to_numpy(), return_inverse=True)
     m = np.stack([np.bincount(inv, weights=w, minlength=len(fams))
                   for w in (np.ones_like(x), x, y, x * y, x * x)])
@@ -1003,7 +1054,7 @@ def written_vs_computed(df, root: Path = ROOT) -> dict[str, Any]:
     parts = {}
     for vf in ("written", "computed"):
         g = sw[sw["value_form"] == vf]
-        y = g["outcome"].isin(STALE_RIVALS).to_numpy(float)
+        y = (g["outcome"] == "stale_note").to_numpy(float)
         fams, inv = np.unique(g["family_id"].to_numpy(), return_inverse=True)
         parts[vf] = (np.bincount(inv, weights=y, minlength=len(fams)), np.bincount(inv, minlength=len(fams)))
         out[f"{vf}_persist_rate"] = float(y.mean()) if len(y) else None

@@ -24,7 +24,7 @@ random_seeds: 20
 non_candidate_lines: [note_1, snap]
 max_rows: 64
 max_new_tokens: 8
-tie_order: [das1, das4, resid, attn, mlp, das16]   # PENDING-PI: S7.5 names only "residual before DAS k = 16"
+tie_order: [das1, das4, resid, attn, mlp, das16]
 
 das:
   top_sites: 5

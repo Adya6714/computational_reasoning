@@ -17,38 +17,66 @@ from gen_common import apply_operator, run_inprocess
 
 from rc.gen.factors import load_config, sample_cell
 from rc.gen.render import render_program
-from rc.gen.schema import family_id_of
+from rc.gen.schema import FactorCell, Item, Triad, family_id_of, item_id_of
 from rc.gen.templates import get_template
 
 ROOT = Path(__file__).resolve().parents[1]
 SMOKE_TRIADS = ROOT / "configs" / "campaigns" / "e5_smoke_triads.jsonl"
 TEMPLATE = "R1.alias_chain_fn"
+DONORS = ("D1", "D2", "D3")
 
 
-def predictions(recipient, donors) -> dict[str, list[int]]:
+def predictions(recipient: FactorCell, donors: dict[str, FactorCell]) -> dict[str, list[int]]:
     rec_out = run_inprocess(render_program(recipient).text)[0]
     op = recipient.operator
     return {
-        "value": [run_inprocess(render_program(donors[d]).text)[0] for d in ("D1", "D2", "D3")],
-        "instruction": [apply_operator(op, recipient.start + donors[d].inc) for d in ("D1", "D2", "D3")],
+        "value": [run_inprocess(render_program(donors[d]).text)[0] for d in DONORS],
+        "instruction": [apply_operator(op, recipient.start + donors[d].inc) for d in DONORS],
         "binding": [apply_operator(op, recipient.start + recipient.inc)] * 3,
         "none": [rec_out] * 3,
     }
 
 
-def triad_record(recipient, donors, triad_id: str) -> dict:
-    def prog(cell):
-        p = render_program(cell)
-        return {"program": p.text, "lines": p.lines}
+def _make_item(cell: FactorCell, split: str, family_id: str) -> Item:
+    prog = render_program(cell)
+    iid = item_id_of(prog.text, cell)
+    return Item(item_id=iid, split=split, family_id=family_id, cell=cell, program=prog,
+                generator_commit="test")
 
-    return {
-        "triad_id": triad_id,
-        "family": family_id_of(recipient),
-        "operator": recipient.operator,
-        "recipient": prog(recipient),
-        "donors": {d: prog(c) for d, c in donors.items()},
-        "predictions": predictions(recipient, donors),
+
+def triad_record(recipient: FactorCell, donors: dict[str, FactorCell], triad_id: str) -> dict:
+    """Build a Step 2 Triad-shaped dict (``Triad.model_dump()`` format)."""
+    fid = family_id_of(recipient)
+    split = "dev"
+
+    rec_item = _make_item(recipient, split, fid)
+    donor_items = {d: _make_item(donors[d], split, fid) for d in DONORS}
+
+    preds = predictions(recipient, donors)
+    op = recipient.operator
+    # Build rivals in canonical format: {op: {rival: {donor: int}}}
+    rivals = {
+        op: {
+            rival: {d: vals[i] for i, d in enumerate(DONORS)}
+            for rival, vals in preds.items()
+        }
     }
+
+    t = Triad(
+        triad_id=triad_id,
+        split=split,
+        family_id=fid,
+        operator=op,
+        recipient=rec_item,
+        donors=donor_items,
+        rivals=rivals,
+        valid_operators=[op],
+        token_aligned=False,
+        tokenizer_revision="test",
+        positions={},
+        generator_commit="test",
+    )
+    return json.loads(t.model_dump_json())
 
 
 def smoke_triads(n: int = 4, seed: int = 0, operators=("v*3", "v+100")) -> list[dict]:

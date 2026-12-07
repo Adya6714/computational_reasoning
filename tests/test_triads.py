@@ -64,10 +64,9 @@ def test_numbers_that_differ_inside_a_triad_have_the_same_digit_count(template_i
     family = template_id.split(".")[0]
     checked = 0
     for i in range(150):
-        spec = sample_families("dev", 1, rng, config, family)[0].model_copy(
-            update={"template_id": template_id, "value_form": value_form}
-        )
-        recipient = sample_cell(family, rng, config, "dev", spec=spec, recipient=True, value_ok=value_ok_for("dev"))
+        spec = sample_families("dev", 1, rng, config, family)[0].model_copy(update={"template_id": template_id})
+        recipient = sample_cell(family, rng, config, "dev", spec=spec, recipient=True, value_ok=value_ok_for("dev"),
+                                value_form=value_form)
         donors = tpl.donor_cells(recipient, rng, value_ok_for("dev"))
         base = render_program(recipient)
         assert literals_ok(recipient)
@@ -86,9 +85,9 @@ def test_written_literals_stay_at_two_digits():
     config = cfg()
     rng = random.Random(11)
     for _ in range(300):
-        spec = sample_families("train", 1, rng, config)[0].model_copy(update={"value_form": "written"})
-        spec = spec.model_copy(update={"template_id": spec.template_id})
-        r = sample_cell(spec.template_id.split(".")[0], rng, config, "train", spec=spec, recipient=True)
+        spec = sample_families("train", 1, rng, config)[0]
+        r = sample_cell(spec.template_id.split(".")[0], rng, config, "train", spec=spec, recipient=True,
+                        value_form="written")
         assert 20 <= written_literal(r) <= MAX_WRITTEN and r.start + r.inc <= MAX_WRITTEN
         for d in get_template(spec.template_id).donor_cells(r, rng).values():
             assert d.start + d.inc <= MAX_WRITTEN

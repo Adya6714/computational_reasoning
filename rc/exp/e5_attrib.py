@@ -145,13 +145,51 @@ def heldout_operators(cfg: dict[str, Any], base_dir: Path | None = None) -> list
 
 
 def read_triads(path: Path) -> list[dict[str, Any]]:
-    """Triad records from a ``.jsonl`` or ``.jsonl.zst`` file."""
+    """Triad records from a ``.jsonl`` or ``.jsonl.zst`` file.
+
+    Accepts the Step 2 canonical ``Triad.model_dump()`` format (nested ``recipient.program.text``,
+    ``rivals[op][rival][donor]``) and normalises each record to the flat dict that ``select_triads``
+    and ``prepare`` expect: ``recipient.program`` (str), ``recipient.lines``, ``donors.D1.program``,
+    ``predictions`` (``{rival: [D1, D2, D3]}``), ``family`` (str).
+    """
     raw = path.read_bytes()
     if path.suffix == ".zst":
         import zstandard
 
         raw = zstandard.ZstdDecompressor().decompress(raw)
-    return [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+    records = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+    return [_normalise_triad(r) for r in records]
+
+
+def _normalise_triad(r: dict[str, Any]) -> dict[str, Any]:
+    """If *r* is a Step 2 Triad (nested program dicts, rivals), flatten it to the E5 working format."""
+    rec = r.get("recipient", {})
+    # Detect Step 2 format: recipient.program is a dict with 'text'
+    if isinstance(rec.get("program"), dict):
+        op = r["operator"]
+        # Reshape rivals[op] from {rival: {donor: int}} to {rival: [D1, D2, D3]}
+        rivals_for_op = r.get("rivals", {}).get(op, {})
+        predictions = {
+            rival: [vals.get(d, 0) for d in ("D1", "D2", "D3")]
+            for rival, vals in rivals_for_op.items()
+            if rival in (*PATTERNS, NONE)
+        }
+        donors: dict[str, Any] = {}
+        for d_name, d_item in r.get("donors", {}).items():
+            d_prog = d_item.get("program", {})
+            donors[d_name] = {"program": d_prog["text"], "lines": d_prog["lines"]}
+        return {
+            "triad_id": r["triad_id"],
+            "family": r.get("family_id", r.get("family", "")),
+            "operator": op,
+            "recipient": {"program": rec["program"]["text"], "lines": rec["program"]["lines"]},
+            "donors": donors,
+            "predictions": predictions,
+        }
+    # Legacy format (flat program strings) or already normalised
+    if "family_id" in r and "family" not in r:
+        r = {**r, "family": r["family_id"]}
+    return r
 
 
 def select_triads(

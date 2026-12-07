@@ -209,6 +209,8 @@ def test_g0_metrics_on_known_rates():
         sum(r["outcome"] == "justified_update" for r in sw) / len(sw))
     assert m["scorable_persist_trials"] == sum(r["outcome"] == "stale_note" for r in sw)
     assert m["scorable_persist_families"] == len({r["family_id"] for r in sw if r["outcome"] == "stale_note"})
+    assert m["broad_persist_trials"] == sum(r["outcome"] in ("stale_note", "stale_plus_recipient_update",
+                                                             "stale_plus_donor_update") for r in sw)
     assert m["clean_acc"]["lo"] < m["clean_acc"]["value"] < m["clean_acc"]["hi"]
     assert 0 < m["max_cell_other_rate"] <= 1
     assert e0.g0_metrics(df, {"analysis": {"min_cell_n": 10_000}})["max_cell_other_rate"] is None

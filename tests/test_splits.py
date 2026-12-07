@@ -81,10 +81,28 @@ def test_family_changes_with_any_structural_factor_but_not_with_numbers_or_opera
     cell = sample_cell(spec.template_id.split(".")[0], rng, config, "train", spec=spec, recipient=True)
     base = family_id_of(cell)
     assert family_id_of(replace_cell(cell, start=cell.start + 1 if cell.start < 89 else 20, operator="v+c")) == base
+    # D1: dose and value_form vary inside a family.
+    assert family_id_of(replace_cell(cell, dose=0 if cell.dose else 2, value_form="written" if cell.value_form == "computed" else "computed",
+                                     note="none" if cell.dose else "stale_wrong", note_value=None if cell.dose else 12)) == base
     assert family_id_of(replace_cell(cell, distractors=cell.distractors % 6 + 3)) != base
     other_slot = (spec.slot + 1) % n_slots("train")
     keys = tuple(group("train", other_slot))
     assert family_id_of(replace_cell(cell, keys=keys, target=keys[1])) != base
+
+
+def test_two_thousand_dev_items_give_about_forty_families():
+    """D1 target: 40 dev families x 50 items; 2,000 items must land in 35 to 45 families."""
+    config = cfg()
+    rng = random.Random(7)
+    specs = sample_families("dev", 40, rng, config)
+    cells = []
+    for spec in specs:
+        fam = spec.template_id.split(".")[0]
+        for i in range(50):
+            cells.append(sample_cell(fam, rng, config, "dev", spec=spec, index=i, recipient=True))
+    assert len(cells) == 2000
+    n_families = len({family_id_of(c) for c in cells})
+    assert 35 <= n_families <= 45, n_families
 
 
 def test_name_pools_are_disjoint_and_name_slots_round_trip():

@@ -38,13 +38,14 @@ def test_label_triads_records():
 
 
 def test_win_shares():
+    # Denominator is all scored triads (unmatched counts); prereg step 3 / D3.
     labels = ["value", "value", "none", "unmatched", "instruction", "binding"]
     fams = ["a", "a", "a", "a", "b", "b"]
     s = tr.win_shares(labels, fams)
-    assert s["by_family"]["a"]["value"] == pytest.approx(2 / 3)
+    assert s["by_family"]["a"]["value"] == pytest.approx(2 / 4)
     assert s["by_family"]["a"]["unmatched_share"] == pytest.approx(0.25)
-    assert s["by_family"]["b"]["binding"] == 0.5
-    assert s["pooled"]["n_complete"] == 5 and s["pooled"]["value"] == 0.4
+    assert s["by_family"]["b"]["binding"] == pytest.approx(0.5)
+    assert s["pooled"]["n_complete"] == 5 and s["pooled"]["value"] == pytest.approx(2 / 6)
 
 
 def planted(rng, shares_by_family, per_family=60):

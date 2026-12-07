@@ -58,17 +58,16 @@ def _pick_template(family: str, rng: random.Random, cfg: dict[str, Any]) -> str:
 def sample_family_spec(
     rng: random.Random, cfg: dict[str, Any], names_pool: str, family: str, template_id: str | None = None
 ) -> FamilySpec:
-    """Draw the structural factors of one family (no split constraint; see ``rc.gen.splits.sample_families``)."""
+    """Draw the skeleton of one family (no split constraint; see ``rc.gen.splits.sample_families``).
+
+    dose, value_form, note and operator are drawn per cell inside the family (PI decision D1).
+    """
     d_lo, d_hi = cfg["distractors"]
     h_lo, h_hi = cfg["alias_hops"]
-    z_lo, z_hi = cfg["dose"]
-    note_none = float(cfg["note"]["none"])
     return FamilySpec(
         template_id=template_id or _pick_template(family, rng, cfg),
         alias=rng.choice(ALIAS),  # type: ignore[arg-type]
-        dose=0 if rng.random() < note_none else rng.randint(max(1, z_lo), z_hi),
         distractors=rng.randint(d_lo, d_hi),
-        value_form=rng.choice(VALUE_FORM),  # type: ignore[arg-type]
         consumer=rng.choice(CONSUMER),  # type: ignore[arg-type]
         via_call=rng.random() < float(cfg["via_call_rate"]),
         alias_hops=rng.randint(h_lo, h_hi),
@@ -89,6 +88,7 @@ def sample_cell(
     spec: FamilySpec | None = None,
     value_ok: Callable[[int, int], bool] | None = None,
     stale_kind: str = "stale_wrong",
+    value_form: str | None = None,
 ) -> FactorCell:
     """Draw one recipe.
 
@@ -96,8 +96,9 @@ def sample_cell(
     ``recipient=True`` forces the target to be a non-queried record (used to build triads).
     ``operator`` overrides the operator drawn from the config (train pool: train operators; dev and test
     pools: held-out operators).
-    ``spec`` fixes every structural factor and the name slot to one family's (``stale_kind`` picks the note kind for
-    its stale-note families); only the values, key order, target and operator are drawn.
+    ``spec`` fixes the skeleton and name slot of one family; within the family start, inc, note, dose,
+    value_form, operator, key order and target still vary (PI decision D1). ``stale_kind`` is used when the
+    drawn note is a stale note.
     ``value_ok(start, inc)`` restricts the numbers to one split's value partition. Every number that can differ
     inside a triad is drawn so that it keeps the same digit count (``literals_ok``).
     """
@@ -106,12 +107,15 @@ def sample_cell(
     if family not in cfg["families"]:
         raise ValueError(f"family {family!r} is not enabled in the config")
     combo = GRID[index % len(GRID)] if index is not None else rng.choice(GRID)
-    alias, consumer, note, value_form, target_kind = combo
+    alias, consumer, note, grid_form, target_kind = combo
+    form = value_form or grid_form
     if recipient:
         target_kind = "other"
     if spec is not None:
-        alias, consumer, value_form = spec.alias, spec.consumer, spec.value_form
-        note = "none" if spec.dose == 0 else stale_kind
+        alias, consumer = spec.alias, spec.consumer
+        # Triads only use stale_wrong notes (D1 / step2 notes); keep GRID's none vs stale choice.
+        if note.startswith("stale"):
+            note = stale_kind
         keys = tuple(rng.sample(group(names_pool, spec.slot), 3))
     else:
         keys = tuple(rng.sample(name_pool(names_pool), 3))
@@ -133,10 +137,7 @@ def sample_cell(
         hops = spec.alias_hops if spec else rng.randint(h_lo, h_hi)
         via_call = spec.via_call if spec else rng.random() < float(cfg["via_call_rate"])
         # No note means no NOTE lines; a stale note carries between one and three of them.
-        if spec:
-            dose = spec.dose
-        else:
-            dose = 0 if note == "none" else rng.randint(max(1, z_lo), z_hi)
+        dose = 0 if note == "none" else rng.randint(max(1, z_lo), z_hi)
         # note_value is drawn without knowing the answer; a triad's distinctness check rejects bad draws.
         note_value = None if note == "none" else rng.randint(s_lo + k_lo, s_hi + k_hi)
         op = operator or rng.choice(ops)
@@ -151,7 +152,7 @@ def sample_cell(
             note=note,  # type: ignore[arg-type]
             note_value=note_value,
             dose=dose,
-            value_form=value_form,  # type: ignore[arg-type]
+            value_form=form,  # type: ignore[arg-type]
             distractors=distractors,
             alias_hops=hops,
             via_call=via_call,

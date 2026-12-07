@@ -70,12 +70,12 @@ import numpy as np
 import pandas as pd
 import typer
 import yaml
-from pydantic import BaseModel, ConfigDict, model_validator
 
 from rc.analysis import triad_rule
 from rc.analysis.stats import family_bootstrap, lofo_range
 from rc.common.hashing import sha256_file
 from rc.common.manifest import MANIFEST_NAME, ROOT, finish_manifest, write_manifest
+from rc.gen.schema import Program, Triad
 from rc.run import hooks
 from rc.run.generate import parse_int, stop_ids
 from rc.run.prompts import encode, render
@@ -142,53 +142,40 @@ DEFAULTS: dict[str, Any] = {
 # ---------------------------------------------------------------------------------------------------------------
 
 
-class ProgramSpec(BaseModel):
-    """One rendered program with its 1-based line map and the expression the read line queries."""
-
-    model_config = ConfigDict(frozen=True)
-
-    text: str
-    lines: dict[str, int]
-    query_expr: str
+# ---------------------------------------------------------------------------
+# Triad helpers – extract the fields that the E2 engine needs from a Triad.
+# ---------------------------------------------------------------------------
 
 
-class Unit(BaseModel):
-    """A donor triad under one operator, with the oracle predictions for every rival and control."""
+def _all_predictions_for(triad: Triad, op: str) -> dict[str, list[int]]:
+    """All rival predictions for *op* reshaped as ``{rival: [D1, D2, D3]}``."""
+    rivals = triad.rivals[op]
+    return {r: [rivals[r][d] for d in DONORS] for r in rivals}
 
-    model_config = ConfigDict(frozen=True)
 
-    unit_id: str
-    triad_id: str
-    family_id: str
-    split: str
-    operator: str
-    template_id: str = ""
-    value_form: str = ""
-    programs: dict[str, ProgramSpec]
-    predictions: dict[str, list[int]]
-    extra_rivals: dict[str, list[int]] = {}
-    control_predictions: dict[str, dict[str, list[int]]] = {}
+def _predictions_for(triad: Triad, op: str) -> dict[str, list[int]]:
+    """Standard rival predictions (value/instruction/binding/none) for *op*."""
+    rivals = triad.rivals[op]
+    return {r: [rivals[r][d] for d in DONORS] for r in RIVALS if r in rivals}
 
-    @model_validator(mode="after")
-    def _check(self) -> Unit:
-        if not UNIT_ID_RE.match(self.unit_id):
-            raise ValueError(f"unit_id {self.unit_id!r} must match {UNIT_ID_RE.pattern}")
-        missing = [r for r in REQUIRED_ROLES if r not in self.programs]
-        if missing:
-            raise ValueError(f"{self.unit_id}: missing programs {missing}")
-        if set(self.predictions) != set(RIVALS):
-            raise ValueError(f"{self.unit_id}: predictions must have exactly {RIVALS}")
-        for name, p in {**self.predictions, **self.extra_rivals}.items():
-            if len(p) != 3:
-                raise ValueError(f"{self.unit_id}: {name} must predict three answers")
-        for cond, table in self.control_predictions.items():
-            if cond not in CONTROL_LENGTHS:
-                raise ValueError(f"{self.unit_id}: unknown control {cond!r}")
-            if cond != "reverse" and cond not in self.programs:
-                raise ValueError(f"{self.unit_id}: control {cond!r} has predictions but no program")
-            if any(len(v) != CONTROL_LENGTHS[cond] for v in table.values()):
-                raise ValueError(f"{self.unit_id}: {cond} predictions must have {CONTROL_LENGTHS[cond]} entries")
-        return self
+
+def _predictions(triad: Triad) -> dict[str, list[int]]:
+    """Standard rival predictions for the triad's own operator."""
+    return _predictions_for(triad, triad.operator)
+
+
+def _triad_programs(triad: Triad) -> dict[str, Program]:
+    """Recipient and donor programs."""
+    d: dict[str, Program] = {"recipient": triad.recipient.program}
+    d.update({k: item.program for k, item in triad.donors.items()})
+    return d
+
+
+def _triad_meta(t: Triad) -> dict[str, Any]:
+    return dict(unit_id=make_unit_id(t.triad_id, t.operator), triad_id=t.triad_id,
+                family_id=t.family_id, operator=t.operator,
+                value_form=t.recipient.cell.value_form,
+                template_id=t.recipient.cell.template_id)
 
 
 def make_unit_id(triad_id: str, operator: str) -> str:
@@ -220,25 +207,25 @@ def rejection_reason(predictions: Mapping[str, Sequence[int]]) -> str | None:
     return None
 
 
-def read_units(path: str | Path) -> list[Unit]:
-    """Units from a JSONL file, zstd-compressed when the name ends in .zst."""
+def read_triads(path: str | Path) -> list[Triad]:
+    """Triads from a JSONL file, zstd-compressed when the name ends in .zst."""
     p = Path(path)
     raw = p.read_bytes()
     if p.suffix == ".zst":
         import zstandard
 
         raw = zstandard.ZstdDecompressor().decompress(raw, max_output_size=1 << 31)
-    units = [Unit.model_validate_json(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
-    ids = [u.unit_id for u in units]
-    if len(set(ids)) != len(ids):
-        raise ValueError(f"{p}: duplicate unit ids")
-    return units
+    triads = [Triad.model_validate_json(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+    keys = [(t.triad_id, t.operator) for t in triads]
+    if len(set(keys)) != len(keys):
+        raise ValueError(f"{p}: duplicate (triad_id, operator) pairs")
+    return triads
 
 
-def write_units(units: Iterable[Unit], path: str | Path) -> Path:
-    """Write units as JSONL (zstd when the name ends in .zst); refuses to overwrite."""
+def write_triads(triads: Iterable[Triad], path: str | Path) -> Path:
+    """Write triads as JSONL (zstd when the name ends in .zst); refuses to overwrite."""
     p = Path(path)
-    data = "".join(u.model_dump_json() + "\n" for u in units).encode("utf-8")
+    data = "".join(t.model_dump_json() + "\n" for t in triads).encode("utf-8")
     if p.suffix == ".zst":
         import zstandard
 
@@ -253,30 +240,38 @@ def _rank(*parts: object) -> str:
     return hashlib.sha256(":".join(str(x) for x in parts).encode("utf-8")).hexdigest()
 
 
-def select_units(
-    units: Sequence[Unit], split: str = "dev", per_family: int = 3, pick: int = 2,
+def select_triads(
+    triads: Sequence[Triad], split: str = "dev", per_family: int = 3, pick: int = 2,
     operators: Sequence[str] = HELDOUT_OPERATORS, seed: int = 0,
-) -> tuple[list[Unit], dict[str, Any]]:
+) -> tuple[list[Triad], dict[str, Any]]:
     """S7.2: per family, ``per_family`` triads with ``pick`` operators each that pass distinctness.
 
-    Triads and operators are ordered by sha256 of (seed, id) so the draw is reproducible and blind to outcomes."""
+    Each Triad's ``valid_operators`` lists the usable operators; for each one the distinctness check is
+    re-run on its ``rivals[op]``.  Triads and operators are ordered by sha256 of (seed, id) so the draw is
+    reproducible and blind to outcomes."""
     rejections: Counter[str] = Counter()
-    passing: dict[str, dict[str, list[Unit]]] = {}
-    for u in units:
-        if u.split != split or u.operator not in operators:
+    passing: dict[str, dict[str, list[Triad]]] = {}
+    for t in triads:
+        if t.split != split:
             continue
-        reason = rejection_reason(u.predictions)
-        if reason:
-            rejections[reason] += 1
-            continue
-        passing.setdefault(u.family_id, {}).setdefault(u.triad_id, []).append(u)
-    chosen: list[Unit] = []
+        for op in operators:
+            if op not in t.valid_operators:
+                rejections["not_valid_operator"] += 1
+                continue
+            preds = _predictions_for(t, op)
+            reason = rejection_reason(preds)
+            if reason:
+                rejections[reason] += 1
+                continue
+            view = t.model_copy(update={"operator": op})
+            passing.setdefault(t.family_id, {}).setdefault(t.triad_id, []).append(view)
+    chosen: list[Triad] = []
     short: list[str] = []
     for fam in sorted(passing):
-        triads = sorted(passing[fam], key=lambda t: _rank(seed, t))
+        triad_ids = sorted(passing[fam], key=lambda tid: _rank(seed, tid))
         taken = 0
-        for t in triads:
-            ops = sorted(passing[fam][t], key=lambda u: _rank(seed, t, u.operator))
+        for tid in triad_ids:
+            ops = sorted(passing[fam][tid], key=lambda v: _rank(seed, tid, v.operator))
             if len(ops) < pick:
                 continue
             chosen.extend(ops[:pick])
@@ -286,7 +281,7 @@ def select_units(
         if taken < per_family:
             short.append(fam)
     report = dict(split=split, per_family=per_family, pick=pick, operators=list(operators), seed=seed,
-                  n_families=len({u.family_id for u in chosen}), n_units=len(chosen),
+                  n_families=len({t.family_id for t in chosen}), n_units=len(chosen),
                   families_short=short, rejections=dict(rejections))
     return chosen, report
 
@@ -296,15 +291,15 @@ def select_units(
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def program_positions(tok, spec: ProgramSpec) -> tuple[list[int], dict[str, int]]:
-    """P1 token ids for ``spec`` and the named token positions (see module docstring)."""
-    text = render(tok, spec.text)
+def program_positions(tok, prog: Program) -> tuple[list[int], dict[str, int]]:
+    """P1 token ids for ``prog`` and the named token positions (see module docstring)."""
+    text = render(tok, prog.text)
     enc = tok(text, add_special_tokens=False, return_offsets_mapping=True)
     ids = list(enc["input_ids"])
     if ids != encode(tok, text):
         raise RuntimeError("offset tokenisation disagrees with rc.run.prompts.encode")
     offsets = [tuple(o) for o in enc["offset_mapping"]]
-    body = spec.text.rstrip("\n")
+    body = prog.text.rstrip("\n")
     start = text.find(body)
     if start < 0 or text.find(body, start + 1) >= 0:
         raise ValueError("program text must appear exactly once in the rendered prompt")
@@ -324,26 +319,27 @@ def program_positions(tok, spec: ProgramSpec) -> tuple[list[int], dict[str, int]
             raise ValueError(f"line {n} is missing or blank")
         return line_start[n - 1] + len(lines[n - 1].rstrip()) - 1
 
-    pos = {f"pos_{name}": token_at(line_end(n)) for name, n in spec.lines.items()}
-    if "read" in spec.lines:
-        n = spec.lines["read"]
-        k = lines[n - 1].rfind(spec.query_expr)
+    pos = {f"pos_{name}": token_at(line_end(n)) for name, n in prog.lines.items()}
+    if "read" in prog.lines:
+        n = prog.lines["read"]
+        k = lines[n - 1].rfind(prog.query_expr)
         if k < 0:
-            raise ValueError(f"query_expr {spec.query_expr!r} not on the read line")
-        pos["pos_read"] = token_at(line_start[n - 1] + k + len(spec.query_expr) - 1)
+            raise ValueError(f"query_expr {prog.query_expr!r} not on the read line")
+        pos["pos_read"] = token_at(line_start[n - 1] + k + len(prog.query_expr) - 1)
     pos["pos_pre_answer"] = len(ids) - 1
     return ids, pos
 
 
 @dataclass
 class Prepared:
-    """Token ids, named positions and captured site activations [P, d] for every program of one unit."""
+    """Token ids, named positions and captured site activations [P, d] for every program of one triad."""
 
-    unit: Unit
+    triad: Triad
     ids: dict[str, list[int]]
     pos: dict[str, dict[str, int]]
     acts: dict[str, dict[tuple[str, int], Any]]
     order: dict[str, list[str]]
+    control_predictions: dict[str, dict[str, list[int]]] = field(default_factory=dict)
 
     def vec(self, role: str, site: str, layer: int, position: str):
         return self.acts[role][(site, layer)][self.order[role].index(position)]
@@ -352,13 +348,23 @@ class Prepared:
         return all(position in self.pos.get(r, {}) for r in roles)
 
 
-def prepare(loaded, unit: Unit, layers: Sequence[int], sites: Sequence[str] = KINDS) -> Prepared:
+def prepare(
+    loaded,
+    triad: Triad,
+    layers: Sequence[int],
+    sites: Sequence[str] = KINDS,
+    control_programs: dict[str, Program] | None = None,
+    control_predictions: dict[str, dict[str, list[int]]] | None = None,
+) -> Prepared:
     """One capture pass per program at every named position, for ``sites`` at ``layers``."""
     import torch
 
+    programs = _triad_programs(triad)
+    if control_programs:
+        programs.update(control_programs)
     ids, pos, acts, order = {}, {}, {}, {}
-    for role, spec in unit.programs.items():
-        ids[role], pos[role] = program_positions(loaded.tok, spec)
+    for role, prog in programs.items():
+        ids[role], pos[role] = program_positions(loaded.tok, prog)
         order[role] = list(pos[role])
         store: dict = {}
         if layers:
@@ -368,7 +374,8 @@ def prepare(loaded, unit: Unit, layers: Sequence[int], sites: Sequence[str] = KI
                     stack.enter_context(hooks.capture(loaded, s, list(layers), store, idx))
                 loaded.model(input_ids=torch.tensor([ids[role]], device=loaded.device))
         acts[role] = {k: v[0] for k, v in store.items()}
-    return Prepared(unit=unit, ids=ids, pos=pos, acts=acts, order=order)
+    return Prepared(triad=triad, ids=ids, pos=pos, acts=acts, order=order,
+                    control_predictions=control_predictions or {})
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -582,28 +589,26 @@ class Engine:
         return results
 
 
-def pattern_table(unit: Unit, d: int) -> dict[str, int]:
+def pattern_table(triad: Triad, d: int) -> dict[str, int]:
     """Rival answers for donor d: the four patterns plus extra rivals (prefixed ``x:``)."""
-    table = {k: int(unit.predictions[k][d]) for k in RIVALS}
-    table.update({f"x:{k}": int(v[d]) for k, v in unit.extra_rivals.items()})
+    rivals = triad.rivals[triad.operator]
+    table = {k: int(rivals[k][DONORS[d]]) for k in RIVALS if k in rivals}
+    for k in rivals:
+        if k not in RIVALS:
+            table[f"x:{k}"] = int(rivals[k][DONORS[d]])
     return table
 
 
-def control_table(unit: Unit, condition: str, d: int) -> dict[str, int]:
-    return {k: int(v[d]) for k, v in unit.control_predictions[condition].items()}
+def control_table(control_preds: dict[str, dict[str, list[int]]], condition: str, d: int) -> dict[str, int]:
+    return {k: int(v[d]) for k, v in control_preds[condition].items()}
 
 
-def _unit_meta(u: Unit) -> dict[str, Any]:
-    return dict(unit_id=u.unit_id, triad_id=u.triad_id, family_id=u.family_id, operator=u.operator,
-                value_form=u.value_form, template_id=u.template_id)
-
-
-def _rows(u: Unit, iv_meta: dict, condition: str, results: list[list[Result]], donors: Sequence[str],
+def _rows(t: Triad, iv_meta: dict, condition: str, results: list[list[Result]], donors: Sequence[str],
           seeds: Sequence[int], position: str) -> list[dict[str, Any]]:
     out = []
     for g, res in enumerate(results):
         for i, r in enumerate(res):
-            out.append(dict(**_unit_meta(u), **iv_meta, condition=condition, seed=int(seeds[g]), donor=donors[i],
+            out.append(dict(**_triad_meta(t), **iv_meta, condition=condition, seed=int(seeds[g]), donor=donors[i],
                             donor_idx=i, position_used=position, gen_text=r.text, gen_value=r.value,
                             tf_logp=json.dumps(r.logp, sort_keys=True), tf_value=r.pick))
     return out
@@ -614,10 +619,10 @@ CLEAN_META = dict(intervention="clean", kind="none", layer=-1, position="none", 
 
 def clean_rows(engine: Engine, prep: Prepared) -> list[dict[str, Any]]:
     """Unpatched recipient: free generation and teacher-forced scores against each donor's rival table."""
-    u, rec = prep.unit, prep.ids["recipient"]
-    reqs = [Request(None, pattern_table(u, i)) for i in range(3)]
+    t, rec = prep.triad, prep.ids["recipient"]
+    reqs = [Request(None, pattern_table(t, i)) for i in range(3)]
     res = engine.run(rec, len(rec) - 1, reqs, lambda v, g0, ng: nullcontext())
-    return _rows(u, CLEAN_META, "clean", res, DONORS, [-1], "none")
+    return _rows(t, CLEAN_META, "clean", res, DONORS, [-1], "none")
 
 
 def run_conditions(
@@ -626,12 +631,12 @@ def run_conditions(
     gen: bool = True,
 ) -> list[dict[str, Any]]:
     """Targeted patch and every control at one intervention; long rows, one per (condition, seed, donor)."""
-    L, u, meta = engine.loaded, prep.unit, iv.meta()
+    L, t, meta = engine.loaded, prep.triad, iv.meta()
     if not prep.has(REQUIRED_ROLES, iv.position):
         return []
     rec = prep.ids["recipient"]
     p = prep.pos["recipient"][iv.position]
-    tables = [pattern_table(u, i) for i in range(3)]
+    tables = [pattern_table(t, i) for i in range(3)]
     donor_vecs = [prep.vec(d, iv.site, iv.layer, iv.position) for d in DONORS]
     own = prep.vec("recipient", iv.site, iv.layer, iv.position)
     rows: list[dict[str, Any]] = []
@@ -641,7 +646,7 @@ def run_conditions(
 
     def go(cond, ids, pos, reqs, make_cm, groups=1, donors=DONORS, seeds=(-1,), position=iv.position):
         res = engine.run(ids, pos, reqs, make_cm, groups=groups, gen=gen)
-        rows.extend(_rows(u, meta, cond, res, donors, seeds, position))
+        rows.extend(_rows(t, meta, cond, res, donors, seeds, position))
 
     if "targeted" in conditions:
         go("targeted", rec, p, [Request(v, t) for v, t in zip(donor_vecs, tables)], patch_with(iv))
@@ -661,15 +666,16 @@ def run_conditions(
             vecs = [prep.vec(d, iv.site, iv.layer, nc) for d in DONORS]
             go("non_candidate", rec, prep.pos["recipient"][nc], [Request(v, t) for v, t in zip(vecs, tables)],
                patch_with(ivn), position=nc)
+    cpreds = prep.control_predictions
     for cond in ("unrelated", "snapshot"):
-        if cond in conditions and cond in u.control_predictions and prep.has([cond], iv.position):
-            reqs = [Request(donor_vecs[i], control_table(u, cond, i)) for i in range(3)]
+        if cond in conditions and cond in cpreds and prep.has([cond], iv.position):
+            reqs = [Request(donor_vecs[i], control_table(cpreds, cond, i)) for i in range(3)]
             go(cond, prep.ids[cond], prep.pos[cond][iv.position], reqs, patch_with(iv))
-    if "reverse" in conditions and "reverse" in u.control_predictions:
-        role = "reverse" if "reverse" in u.programs else "D1"
+    if "reverse" in conditions and "reverse" in cpreds:
+        role = "reverse" if "reverse" in prep.ids else "D1"
         if prep.has([role], iv.position):
             go("reverse", prep.ids[role], prep.pos[role][iv.position],
-               [Request(own, control_table(u, "reverse", 0))], patch_with(iv), donors=("R",))
+               [Request(own, control_table(cpreds, "reverse", 0))], patch_with(iv), donors=("R",))
     return rows
 
 
@@ -678,8 +684,8 @@ def sweep_unit(
     kinds: Sequence[str] = KINDS,
 ) -> list[dict[str, Any]]:
     """S7.3 sweep: D1 to D3 patched into R at every site, teacher-forced rival scores only."""
-    u, rec = prep.unit, prep.ids["recipient"]
-    tables = [pattern_table(u, i) for i in range(3)]
+    t, rec = prep.triad, prep.ids["recipient"]
+    tables = [pattern_table(t, i) for i in range(3)]
     rows: list[dict[str, Any]] = []
     for position in positions:
         if not prep.has(REQUIRED_ROLES, position):
@@ -691,7 +697,7 @@ def sweep_unit(
                 reqs = [Request(prep.vec(d, iv.site, layer, position), tables[i]) for i, d in enumerate(DONORS)]
                 res = engine.run(rec, p, reqs, lambda v, g0, ng: iv.patch(engine.loaded, [0], v), gen=False)[0]
                 for i, r in enumerate(res):
-                    rows.append(dict(**_unit_meta(u), **iv.meta(), donor=DONORS[i], donor_idx=i,
+                    rows.append(dict(**_triad_meta(t), **iv.meta(), donor=DONORS[i], donor_idx=i,
                                      **{f"lp_{k}": r.logp[k] for k in RIVALS}, tf_value=r.pick))
     return rows
 
@@ -705,41 +711,48 @@ def _answers(values: Iterable[Any]) -> list[int | None]:
     return [None if v is None or (isinstance(v, float) and math.isnan(v)) else int(v) for v in values]
 
 
-def sweep_labels(sweep: pd.DataFrame, units: dict[str, Unit]) -> pd.DataFrame:
+def sweep_labels(sweep: pd.DataFrame, triads: dict[str, Triad]) -> pd.DataFrame:
     """Teacher-forced triad label and mean pattern-versus-none margin per (unit, site)."""
     out = []
     keys = ["unit_id", "layer", "position", "kind"]
     for key, g in sweep.sort_values("donor_idx").groupby(keys, sort=False):
-        u = units[key[0]]
-        row = dict(zip(keys, key), family_id=u.family_id, value_form=u.value_form,
-                   tf_label=triad_rule.label_triad(_answers(g["tf_value"]), u.predictions))
+        t = triads[key[0]]
+        preds = _predictions(t)
+        row = dict(zip(keys, key), family_id=t.family_id, value_form=t.recipient.cell.value_form,
+                   tf_label=triad_rule.label_triad(_answers(g["tf_value"]), preds))
         for k in PATTERNS:
             row[f"margin_{k}"] = float((g[f"lp_{k}"] - g["lp_none"]).mean())
         out.append(row)
     return pd.DataFrame(out)
 
 
-def label_table(rows: pd.DataFrame, units: dict[str, Unit]) -> pd.DataFrame:
+def label_table(rows: pd.DataFrame, triads: dict[str, Triad],
+                control_predictions: dict[str, dict[str, dict[str, list[int]]]] | None = None) -> pd.DataFrame:
     """One row per (unit, intervention, condition, seed): free-generation and teacher-forced labels.
 
-    Targeted, clean and null-control triads get triad_rule labels against the unit's predictions plus mean margins
-    of each pattern versus none. Prediction controls get, per key, whether all answers equal that key's prediction."""
+    Targeted, clean and null-control triads get triad_rule labels against the triad's predictions plus mean
+    margins of each pattern versus none. Prediction controls get, per key, whether all answers equal that
+    key's prediction (from *control_predictions* keyed by unit_id)."""
+    cpreds = control_predictions or {}
     out = []
     keys = ["unit_id", "intervention", "condition", "seed"]
     for key, g in rows.sort_values("donor_idx").groupby(keys, sort=False):
-        u = units[key[0]]
+        t = triads[key[0]]
+        preds = _predictions(t)
         first = g.iloc[0]
-        row = dict(zip(keys, key), family_id=u.family_id, value_form=u.value_form, operator=u.operator,
+        row = dict(zip(keys, key), family_id=t.family_id,
+                   value_form=t.recipient.cell.value_form, operator=t.operator,
                    kind=first["kind"], layer=int(first["layer"]), position=first["position"],
                    rank=int(first["rank"]))
         gen, tf = _answers(g["gen_value"]), _answers(g["tf_value"])
         if key[2] in PREDICTION_CONTROLS:
-            table = u.control_predictions[key[2]]
+            uid = key[0]
+            table = cpreds.get(uid, {}).get(key[2], {})
             row["gen_matches"] = json.dumps({k: gen == list(v) for k, v in table.items()}, sort_keys=True)
             row["tf_matches"] = json.dumps({k: tf == list(v) for k, v in table.items()}, sort_keys=True)
         else:
-            row["gen_label"] = triad_rule.label_triad(gen, u.predictions)
-            row["tf_label"] = triad_rule.label_triad(tf, u.predictions)
+            row["gen_label"] = triad_rule.label_triad(gen, preds)
+            row["tf_label"] = triad_rule.label_triad(tf, preds)
             lps = [json.loads(s) for s in g["tf_logp"]]
             for k in PATTERNS:
                 row[f"margin_{k}"] = float(np.mean([lp[k] - lp["none"] for lp in lps]))
@@ -898,22 +911,23 @@ def _json_default(v: Any) -> Any:
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def das_examples(tok, units: Sequence[Unit], position: str) -> list:
+def das_examples(tok, triads: Sequence[Triad], position: str) -> list:
     """Training-operator examples: base R, source each donor, target the donor's value-transfer answer."""
     from rc.run.das import DASExample
 
     out = []
-    for u in units:
-        if u.operator not in TRAIN_OPERATORS:
+    for t in triads:
+        if t.operator not in TRAIN_OPERATORS:
             continue
-        rec_ids, rec_pos = program_positions(tok, u.programs["recipient"])
+        rec_ids, rec_pos = program_positions(tok, t.recipient.program)
         if position not in rec_pos:
             continue
+        preds = _predictions(t)
         for i, d in enumerate(DONORS):
-            d_ids, d_pos = program_positions(tok, u.programs[d])
+            d_ids, d_pos = program_positions(tok, t.donors[d].program)
             if position in d_pos:
                 out.append(DASExample(base_ids=rec_ids, source_ids=d_ids, base_positions=[rec_pos[position]],
-                                      source_positions=[d_pos[position]], target=int(u.predictions["value"][i])))
+                                      source_positions=[d_pos[position]], target=int(preds["value"][i])))
     return out
 
 
@@ -923,7 +937,7 @@ def das_epochs(cfg: dict[str, Any], n_examples: int) -> int:
     return max(1, math.ceil(int(cfg["steps"]) * int(cfg["batch_size"]) / max(1, n_examples)))
 
 
-def train_das(loaded, train_units: Sequence[Unit], layer: int, position: str, rank: int, cfg: dict[str, Any],
+def train_das(loaded, train_units: Sequence[Triad], layer: int, position: str, rank: int, cfg: dict[str, Any],
               seed: int = 0):
     from rc.run import das
 
@@ -965,20 +979,21 @@ class Tally:
         return self.passes * float(cost["pass_overhead_s"]) + tokens / float(cost["tokens_per_second"])
 
 
-def token_stats(tok, units: Sequence[Unit], positions: Sequence[str] = POSITIONS) -> dict[str, Any]:
+def token_stats(tok, triads: Sequence[Triad], positions: Sequence[str] = POSITIONS) -> dict[str, Any]:
     """Mean prompt length, suffix length per position (tokens from the position to the end) and answer length."""
     lengths: list[int] = []
     answers: list[int] = []
     suffix: dict[str, list[int]] = {p: [] for p in positions}
-    for u in units:
-        ids, pos = program_positions(tok, u.programs["recipient"])
+    for t in triads:
+        ids, pos = program_positions(tok, t.recipient.program)
         lengths.append(len(ids))
         for p in positions:
             if p in pos:
                 suffix[p].append(len(ids) - pos[p])
-        answers.extend(len(v) for v in rival_ids(tok, {str(x): x for x in set(u.predictions["value"])}).values())
+        preds = _predictions(t)
+        answers.extend(len(v) for v in rival_ids(tok, {str(x): x for x in set(preds["value"])}).values())
     return dict(prompt_tokens=float(np.mean(lengths)), suffix={p: float(np.mean(v)) for p, v in suffix.items() if v},
-                answer_tokens=float(np.mean(answers)), n_units=len(units))
+                answer_tokens=float(np.mean(answers)), n_units=len(triads))
 
 
 def estimate(cfg: dict[str, Any], n_layers: int, stats: dict[str, Any] | None = None,
@@ -1158,7 +1173,7 @@ def _concat(paths: Iterable[Path]) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
-def run_sweep(loaded, cfg: dict[str, Any], units: Sequence[Unit], out: Path, shard: tuple[int, int] = (0, 1),
+def run_sweep(loaded, cfg: dict[str, Any], triads: Sequence[Triad], out: Path, shard: tuple[int, int] = (0, 1),
               log: Callable[[str], None] = print) -> list[Path]:
     """S7.3 sweep for this shard's layers; one parquet per unit, finished units are skipped on resume."""
     i, n = shard
@@ -1168,15 +1183,16 @@ def run_sweep(loaded, cfg: dict[str, Any], units: Sequence[Unit], out: Path, sha
     d.mkdir(parents=True, exist_ok=True)
     written = []
     t0 = time.time()
-    for k, u in enumerate(units):
-        path = d / f"{u.unit_id}.s{i}of{n}.parquet"
+    for k, t in enumerate(triads):
+        uid = make_unit_id(t.triad_id, t.operator)
+        path = d / f"{uid}.s{i}of{n}.parquet"
         if not path.exists():
-            prep = prepare(loaded, u, layers)
+            prep = prepare(loaded, t, layers)
             pd.DataFrame(sweep_unit(engine, prep, layers, cfg["positions"], cfg["kinds"])).to_parquet(path)
             engine.reset()
         written.append(path)
         rate = (k + 1) / max(time.time() - t0, 1e-9) * 60
-        log(f"sweep {k + 1}/{len(units)} units, {rate:.1f}/min, eta {(len(units) - k - 1) / max(rate, 1e-9):.1f} min")
+        log(f"sweep {k + 1}/{len(triads)} units, {rate:.1f}/min, eta {(len(triads) - k - 1) / max(rate, 1e-9):.1f} min")
     return written
 
 
@@ -1190,13 +1206,13 @@ def _thresholds() -> dict[str, Any]:
 
 
 def run_localize(
-    loaded, cfg: dict[str, Any], units: Sequence[Unit], train_units: Sequence[Unit], sweep_dirs: Sequence[Path],
-    out: Path, log: Callable[[str], None] = print,
+    loaded, cfg: dict[str, Any], triads: Sequence[Triad], train_triads: Sequence[Triad],
+    sweep_dirs: Sequence[Path], out: Path, log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """S7.3 (top sites with every control), S7.4 (DAS) and S7.5 (site rule) on dev units."""
     import torch
 
-    by_id = {u.unit_id: u for u in units}
+    by_id = {make_unit_id(t.triad_id, t.operator): t for t in triads}
     sweep = _concat(p for d in sweep_dirs for p in sorted((Path(d) / "sweep").glob("*.parquet")))
     sweep = sweep[sweep["unit_id"].isin(by_id)]
     if sweep.empty:
@@ -1219,7 +1235,7 @@ def run_localize(
                 R = np.load(path)
             else:
                 log(f"DAS {iv.id}")
-                res = train_das(loaded, train_units, layer, position, int(rank), das_cfg, int(cfg["seed"]))
+                res = train_das(loaded, train_triads, layer, position, int(rank), das_cfg, int(cfg["seed"]))
                 R = res.R.numpy()
                 np.save(path, R)
                 das_log.append(dict(intervention=iv.id, losses=res.losses))
@@ -1238,10 +1254,11 @@ def run_localize(
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     layers = sorted({iv.layer for iv in ivs})
     t0 = time.time()
-    for k, u in enumerate(units):
-        path = rows_dir / f"{u.unit_id}.parquet"
+    for k, t in enumerate(triads):
+        uid = make_unit_id(t.triad_id, t.operator)
+        path = rows_dir / f"{uid}.parquet"
         if not path.exists():
-            prep = prepare(loaded, u, layers)
+            prep = prepare(loaded, t, layers)
             rows = clean_rows(engine, prep)
             for iv in ivs:
                 rows += run_conditions(engine, prep, iv, cfg["conditions"], int(cfg["random_seeds"]),
@@ -1249,11 +1266,11 @@ def run_localize(
             pd.DataFrame(rows).to_parquet(path)
             engine.reset()
         rate = (k + 1) / max(time.time() - t0, 1e-9) * 60
-        log(f"localize {k + 1}/{len(units)} units, {rate:.1f}/min")
+        log(f"localize {k + 1}/{len(triads)} units, {rate:.1f}/min")
     return summarize_localize(out, cfg, by_id, loaded.cfg)
 
 
-def summarize_localize(out: Path, cfg: dict[str, Any], by_id: dict[str, Unit], model_cfg: Any) -> dict[str, Any]:
+def summarize_localize(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad], model_cfg: Any) -> dict[str, Any]:
     """Labels, evaluations and the S7.5 proposal from a localize directory (offline, deterministic)."""
     rows = _concat(sorted((out / "rows").glob("*.parquet")))
     labels = label_table(rows, by_id)
@@ -1337,27 +1354,28 @@ def frozen_intervention(sites: dict[str, Any], root: Path = ROOT) -> Interventio
     return Intervention(p["kind"], int(p["layer"]), p["position"], p.get("rank"), R)
 
 
-def run_test(loaded, cfg: dict[str, Any], units: Sequence[Unit], iv: Intervention, out: Path,
+def run_test(loaded, cfg: dict[str, Any], triads: Sequence[Triad], iv: Intervention, out: Path,
              log: Callable[[str], None] = print) -> dict[str, Any]:
     """S7.7 at the frozen site: targeted patch, every control, both directions, generation and margins."""
-    by_id = {u.unit_id: u for u in units}
+    by_id = {make_unit_id(t.triad_id, t.operator): t for t in triads}
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     rows_dir = out / "rows"
     rows_dir.mkdir(parents=True, exist_ok=True)
-    for k, u in enumerate(units):
-        path = rows_dir / f"{u.unit_id}.parquet"
+    for k, t in enumerate(triads):
+        uid = make_unit_id(t.triad_id, t.operator)
+        path = rows_dir / f"{uid}.parquet"
         if not path.exists():
-            prep = prepare(loaded, u, [iv.layer], [iv.site])
+            prep = prepare(loaded, t, [iv.layer], [iv.site])
             rows = clean_rows(engine, prep) + run_conditions(
                 engine, prep, iv, cfg["conditions"], int(cfg["random_seeds"]), int(cfg["seed"]),
                 cfg["non_candidate_lines"])
             pd.DataFrame(rows).to_parquet(path)
             engine.reset()
-        log(f"test {k + 1}/{len(units)} units")
+        log(f"test {k + 1}/{len(triads)} units")
     return summarize_test(out, cfg, by_id)
 
 
-def summarize_test(out: Path, cfg: dict[str, Any], by_id: dict[str, Unit]) -> dict[str, Any]:
+def summarize_test(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad]) -> dict[str, Any]:
     """Tables for the G1 analysis (S7.8 applies the frozen verdict): shares, controls, splits, agreement."""
     rows = _concat(sorted((out / "rows").glob("*.parquet")))
     labels = label_table(rows, by_id)
@@ -1450,8 +1468,8 @@ def units_cmd(
     cfg = dict(experiment="e2", stage="units", triads=str(triads), split=split, per_family=per_family, pick=pick,
                seed=seed)
     manifest = write_manifest(out, cfg)
-    chosen, report = select_units(read_units(triads), split, per_family, pick, HELDOUT_OPERATORS, seed)
-    path = write_units(chosen, out / UNITS_NAME)
+    chosen, report = select_triads(read_triads(triads), split, per_family, pick, HELDOUT_OPERATORS, seed)
+    path = write_triads(chosen, out / UNITS_NAME)
     (out / "selection.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     typer.echo(f"wrote {path}: {report['n_units']} units over {report['n_families']} families; "
                f"short families {len(report['families_short'])}; rejections {report['rejections']}")
@@ -1469,8 +1487,8 @@ def sweep_cmd(config: ConfigOpt, out: OutOpt,
     t0 = time.time()
     manifest = _start(out, {**cfg, "stage": "sweep", "shard": shard})
     loaded = load_model(cfg)
-    units = read_units(cfg["dev_units"])
-    run_sweep(loaded, cfg, units, out, parse_shard(shard), log=typer.echo)
+    triads = read_triads(cfg["dev_units"])
+    run_sweep(loaded, cfg, triads, out, parse_shard(shard), log=typer.echo)
     _finish(manifest, cfg, t0)
     typer.echo(f"wrote {write_sums(out)}")
 
@@ -1488,7 +1506,7 @@ def localize_cmd(
     t0 = time.time()
     manifest = _start(out, {**cfg, "stage": "localize", "sweep": [str(s) for s in sweep]})
     loaded = load_model(cfg)
-    sites = run_localize(loaded, cfg, read_units(cfg["dev_units"]), read_units(cfg["train_units"]), sweep, out,
+    sites = run_localize(loaded, cfg, read_triads(cfg["dev_units"]), read_triads(cfg["train_units"]), sweep, out,
                          log=typer.echo)
     _finish(manifest, cfg, t0)
     typer.echo(yaml.safe_dump({"outcome": sites["outcome"], "primary": sites["primary"]}, sort_keys=False))
@@ -1522,7 +1540,7 @@ def test_cmd(config: ConfigOpt, out: OutOpt,
     paths = [p for p in open_test(freeze, purpose="E2 test run (runbook S7.7)") if p.name == cfg["triads_file"]]
     if len(paths) != 1:
         raise typer.BadParameter(f"expected one {cfg['triads_file']} in the sealed split, found {len(paths)}")
-    units = [u for u in read_units(paths[0]) if u.operator in HELDOUT_OPERATORS]
+    units = [t for t in read_triads(paths[0]) if t.operator in HELDOUT_OPERATORS]
     loaded = load_model(cfg)
     summary = run_test(loaded, cfg, units, iv, out, log=typer.echo)
     _finish(manifest, cfg, t0)
@@ -1541,13 +1559,13 @@ def estimate_cmd(
     stats, n_units, n_train = None, None, None
     n_layers = _model_layers(cfg)
     if from_units or measure:
-        units = read_units(cfg["dev_units"])
-        train = read_units(cfg["train_units"]) if cfg.get("train_units") else []
+        units = read_triads(cfg["dev_units"])
+        train = read_triads(cfg["train_units"]) if cfg.get("train_units") else []
         n_units, n_train = len(units), len(train)
         if measure:
             loaded = load_model(cfg)
             tok, n_layers = loaded.tok, loaded.n_layers
-            ids, _ = program_positions(tok, units[0].programs["recipient"])
+            ids, _ = program_positions(tok, units[0].recipient.program)
             cfg["cost"].update(measure_speed(loaded, ids))
         else:
             from transformers import AutoTokenizer

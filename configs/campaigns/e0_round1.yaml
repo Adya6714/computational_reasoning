@@ -7,7 +7,9 @@
 #   uv run rc analyse report --runs store/runs/e0_r1 --out docs/gates/G0                # S6.8, S6.11
 #   uv run rc gate check G0 --runs store/runs/e0_r1
 #
-# CPU smoke on the 20 hand-made fixture items (until Step 2 writes store/dev):
+# Real items come from Step 2:
+#   uv run rc gen items --config configs/gen/tier1.yaml --split dev --n-families 40 --per-family 50 --out store/dev
+# CPU smoke keeps the hand-made fixture for tests only (--items):
 #   uv run rc run score --config configs/campaigns/e0_round1.yaml --items tests/fixtures/e0_items.jsonl \
 #       --model pythia-70m-deduped --device cpu --offline --out store/runs/smoke_e0
 #
@@ -31,7 +33,7 @@ max_new_tokens: 8
 requires_freeze: G0
 
 items:
-  path: store/dev                # items.jsonl.zst written by Step 2 (rc gen pool --split dev)
+  path: store/dev                # items.jsonl.zst written by Step 2 (rc gen items --split dev)
   split: dev
   n: 1200
   # Round-robin over these cells in item_id order, so every difficulty level gets equal items.

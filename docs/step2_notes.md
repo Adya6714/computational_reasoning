@@ -14,9 +14,18 @@ What was built follows runbook S2.1 to S2.6 and S2.9. This page lists where it g
 | `rc/gen/splits.py`, `rc/gen/names.py` | Family hash, value partitions, leakage audit, split-aware writing. |
 | `rc/gen/items.py`, `rc gen items` | Writes `items.jsonl.zst`, `triads.jsonl.zst`, `rejections.jsonl`, `rejection_rates.json`, `traces.parquet`, `manifest.json`. |
 
+## PI decisions (integrate/s2-e0-e2-e5; recorded here, not in decisions/)
+
+- **D1 family_id.** `template_id` + one fixed skeleton (distractor layout, alias hops, via_call; alias and consumer also fix the skeleton) + one name group. Within a family only start, inc, note, dose, value_form and operator vary. Target 40 dev families × 50 items. One `family_id_of` / `FamilySpec.family_id` everywhere (gen, E0, E2, analysis).
+- **D2 scorable PERSIST.** A scorable PERSIST trial is a `stale_wrong` item whose model answer equals the stale value (`outcome == stale_note`). The broader count (any stale rival) is kept in `metrics.json` as `broad_persist_trials` only.
+- **D3 win-share denominator.** All scored triads; unmatched counts in the denominator (same as prereg step 3 / code change in `triad_rule.win_shares`).
+- **D4 site tie order.** Earlier layer first, then `das1 > das4 > resid > attn > mlp > das16`. PENDING-PI removed from that key.
+- **D5 prompt.** No trailing newline inside the code fence (`program.rstrip("\n")` before P1). `prereg/prompt.yaml` stays `status: proposed` until the PI approves the text.
+- **D6 model revision.** Leave `revision: RESOLVE_AT_STEP_6` in the model YAML.
+
 ## Decisions the runbook leaves open
 
-1. **Family.** `template_id + structural factors + name slot`. The structural factors include the skeleton variant (it follows from the distractor parity). The runbook's "template + variant + name pool" gives only 7 x 2 x 8 = 112 families, fewer than the 140 S2.7 asks for. The finer family still is the unit of the split and of the hash. The name pool is not in the family id: the split comes from the hash and the pool follows from the split.
+1. **Family.** See D1 above. `template_id + skeleton + name slot` via `rc.gen.schema.family_key`. The name pool is not in the family id: the split comes from the hash and the pool follows from the split.
 2. **Name slots.** Each pool is 8 groups of 3 names (consecutive rows in `configs/gen/names.yaml`). A family fixes one group; items draw the key order inside it.
 3. **Names rebuilt for the tokenizer.** The old pools failed alignment: names like `lisa` and `ines` take different numbers of Qwen3 tokens in the same context. Every group now holds three names with identical token counts in 27 contexts the templates use. The pools are still disjoint, 24 names each, four letters.
 4. **Value hashes.** A (start, inc) pair belongs to one split through `sha256("values:s:k") mod 100` with the same bounds as families. Recipients and donors only draw pairs from their split's partition.

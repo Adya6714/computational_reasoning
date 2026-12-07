@@ -1,8 +1,8 @@
 """Family splits, value partitions, leakage checks and split-aware writing (runbook S2.6).
 
-A family is ``template_id`` + structural factors (which include the skeleton variant) + name slot, see
-``rc.gen.schema.family_key``. Its split is ``sha256(family_id) mod 100``: 0 to 42 train, 43 to 70 dev, 71 to 99
-test. The split is decided before any item exists, and everything else follows from it:
+A family is ``template_id`` + skeleton (distractors, alias hops, via_call, plus alias/consumer) + name slot, see
+``rc.gen.schema.family_key`` (PI decision D1). Its split is ``sha256(family_id) mod 100``: 0 to 42 train, 43 to 70
+dev, 71 to 99 test. The split is decided before any item exists, and everything else follows from it:
 
 - names come from the split's own pool, so name pools are disjoint across splits;
 - (start, inc) pairs come from the split's own value partition (``value_bucket``), so no value hash appears in two

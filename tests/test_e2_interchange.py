@@ -1,4 +1,4 @@
-"""E2 interchange (runbook S7.2 to S7.7): unit schema, distinctness, selection, labels, site rule, estimate."""
+"""E2 interchange (runbook S7.2 to S7.7): triad schema, distinctness, selection, labels, site rule, estimate."""
 from __future__ import annotations
 
 import json
@@ -30,47 +30,52 @@ def edit(text: str, line: int, new: str) -> str:
 
 
 def test_committed_fixture_matches_builder():
-    assert fx.DEV_PATH.read_text() == "".join(u.model_dump_json() + "\n" for u in fx.dev_units())
-    assert fx.TRAIN_PATH.read_text() == "".join(u.model_dump_json() + "\n" for u in fx.train_units())
-    assert all(e2.rejection_reason(u.predictions) is None for u in fx.dev_units() + fx.train_units())
+    assert fx.DEV_PATH.read_text() == "".join(t.model_dump_json() + "\n" for t in fx.dev_triads())
+    assert fx.TRAIN_PATH.read_text() == "".join(t.model_dump_json() + "\n" for t in fx.train_triads())
+    preds = [e2._predictions(t) for t in fx.dev_triads() + fx.train_triads()]
+    assert all(e2.rejection_reason(p) is None for p in preds)
 
 
 def test_family_zero_reproduces_the_design_worked_example():
-    u = {x.operator: x for x in fx.dev_units() if x.family_id == "fam00"}
-    p = u["v*3"].predictions
-    assert p == dict(value=[225, 225, 207], instruction=[195, 186, 195], binding=[165] * 3, none=[120] * 3)
-    c = u["v*3"].control_predictions
+    t_map = {x.operator: x for x in fx.dev_triads() if x.family_id == "fam00"}
+    p = e2._predictions(t_map["v*3"])
+    assert p["value"] == [225, 225, 207] and p["instruction"] == [195, 186, 195]
+    assert p["binding"] == [165] * 3 and p["none"] == [120] * 3
+    c = fx.control_predictions(0, "v*3")
     assert c["unrelated"]["value"] == [255] * 3 and c["unrelated"]["binding"] == [210] * 3
     assert c["reverse"] == dict(value=[120], instruction=[150], binding=[150], none=[225])
-    q = u["v+100"].predictions
+    q = e2._predictions(t_map["v+100"])
     assert (q["value"][0], q["instruction"][0], q["binding"][0], q["none"][0]) == (175, 165, 155, 140)
 
 
-@pytest.mark.parametrize("unit", fx.dev_units()[:4], ids=lambda u: u.unit_id)
-def test_fixture_predictions_come_from_executing_rival_edits(unit):
+@pytest.mark.parametrize("triad", fx.dev_triads()[:4], ids=lambda t: e2.make_unit_id(t.triad_id, t.operator))
+def test_fixture_predictions_come_from_executing_rival_edits(triad):
     """Runbook S2.2: every rival is an edit to the recipient, executed; none is the recipient itself."""
-    rec = unit.programs["recipient"]
+    rec = triad.recipient.program
     upd, read = rec.lines["update"], rec.lines["read"]
-    p = unit.predictions
-    assert [run_py(rec.text)] * 3 == p["none"]
+    preds = e2._predictions(triad)
+    assert [run_py(rec.text)] * 3 == preds["none"]
     for i, d in enumerate(e2.DONORS):
-        donor = unit.programs[d]
+        donor = triad.donors[d].program
         donor_v = run_py(edit(donor.text, read + 1, "x = v"))
         inc = donor.text.splitlines()[upd - 1].split("+= ")[1]
         r_inc = rec.text.splitlines()[upd - 1].split("+= ")[1]
-        assert run_py(edit(rec.text, read, f"v = {donor_v}")) == p["value"][i]
-        assert run_py(edit(rec.text, upd, f'box["A"] += {inc}')) == p["instruction"][i]
-        assert run_py(edit(rec.text, upd, f'box["A"] += {r_inc}')) == p["binding"][i]
-    assert [run_py(unit.programs["unrelated"].text)] * 3 == unit.control_predictions["unrelated"]["none"]
-    assert [run_py(unit.programs["snapshot"].text)] * 3 == unit.control_predictions["snapshot"]["none"]
-    assert [run_py(unit.programs["D1"].text)] == unit.control_predictions["reverse"]["none"]
+        assert run_py(edit(rec.text, read, f"v = {donor_v}")) == preds["value"][i]
+        assert run_py(edit(rec.text, upd, f'box["A"] += {inc}')) == preds["instruction"][i]
+        assert run_py(edit(rec.text, upd, f'box["A"] += {r_inc}')) == preds["binding"][i]
+    f_idx = int(triad.triad_id.removeprefix("wex"))
+    cpreds = fx.control_predictions(f_idx, triad.operator)
+    cprogs = fx.control_programs(f_idx, triad.operator)
+    assert [run_py(cprogs["unrelated"].text)] * 3 == cpreds["unrelated"]["none"]
+    assert [run_py(cprogs["snapshot"].text)] * 3 == cpreds["snapshot"]["none"]
+    assert [run_py(triad.donors["D1"].program.text)] == cpreds["reverse"]["none"]
 
 
 # --- schema, distinctness, IO, selection -------------------------------------------------------------------------
 
 
 def test_rejection_reason_flags_collisions_and_broken_signatures():
-    good = fx.dev_units()[0].predictions
+    good = e2._predictions(fx.dev_triads()[0])
     assert e2.rejection_reason(good) is None
     assert e2.rejection_reason({**good, "binding": [225, 225, 225]}) == "collision:value=binding"
     assert e2.rejection_reason({**good, "value": [225, 228, 207]}) == "signature:value"
@@ -79,63 +84,54 @@ def test_rejection_reason_flags_collisions_and_broken_signatures():
     assert e2.rejection_reason({**good, "none": [120, 120, 121]}) == "signature:none"
 
 
-def test_unit_validation():
-    u = fx.dev_units()[0]
-    data = json.loads(u.model_dump_json())
-    for bad in (
-        {**data, "unit_id": "has space"},
-        {**data, "programs": {k: v for k, v in data["programs"].items() if k != "D2"}},
-        {**data, "predictions": {**data["predictions"], "value": [1, 2]}},
-        {**data, "control_predictions": {"reverse": {"value": [1, 2]}}},
-        {**data, "control_predictions": {"bogus": {}}},
-    ):
-        with pytest.raises(ValueError):
-            e2.Unit.model_validate(bad)
-
-
-@pytest.mark.parametrize("name", ["units.jsonl", "units.jsonl.zst"])
-def test_units_round_trip_and_never_overwrite(tmp_path, name):
-    units = fx.dev_units()
-    path = e2.write_units(units, tmp_path / name)
-    assert e2.read_units(path) == units
+@pytest.mark.parametrize("name", ["triads.jsonl", "triads.jsonl.zst"])
+def test_triads_round_trip_and_never_overwrite(tmp_path, name):
+    triads = fx.dev_triads()
+    path = e2.write_triads(triads, tmp_path / name)
+    assert e2.read_triads(path) == triads
     with pytest.raises(FileExistsError):
-        e2.write_units(units, path)
+        e2.write_triads(triads, path)
 
 
-def test_select_units_takes_per_family_triads_with_pick_passing_heldout_operators():
-    pool = [fx.unit(f, op, "dev") for f in range(12) for op in e2.HELDOUT_OPERATORS + e2.TRAIN_OPERATORS]
-    pool += [fx.unit(f, "v*3", "train") for f in range(3)]
-    chosen, report = e2.select_units(pool, "dev", per_family=1, pick=2, seed=0)
-    assert all(u.split == "dev" and u.operator in e2.HELDOUT_OPERATORS for u in chosen)
-    assert all(e2.rejection_reason(u.predictions) is None for u in chosen)
-    per_family = pd.Series([u.family_id for u in chosen]).value_counts()
+def test_select_triads_takes_per_family_triads_with_pick_passing_heldout_operators():
+    pool = [fx.triad(f, op, "dev") for f in range(12) for op in e2.HELDOUT_OPERATORS + e2.TRAIN_OPERATORS]
+    pool += [fx.triad(f, "v*3", "train") for f in range(3)]
+    chosen, report = e2.select_triads(pool, "dev", per_family=1, pick=2, seed=0)
+    assert all(t.split == "dev" and t.operator in e2.HELDOUT_OPERATORS for t in chosen)
+    assert all(e2.rejection_reason(e2._predictions(t)) is None for t in chosen)
+    per_family = pd.Series([t.family_id for t in chosen]).value_counts()
     assert set(per_family) == {2}
     assert report["n_units"] == len(chosen) and report["rejections"]
-    again, _ = e2.select_units(list(reversed(pool)), "dev", per_family=1, pick=2, seed=0)
-    assert [u.unit_id for u in again] == [u.unit_id for u in chosen]
-    _, short = e2.select_units(pool, "dev", per_family=2, pick=2)
+    again, _ = e2.select_triads(list(reversed(pool)), "dev", per_family=1, pick=2, seed=0)
+    assert [e2.make_unit_id(t.triad_id, t.operator) for t in again] == \
+           [e2.make_unit_id(t.triad_id, t.operator) for t in chosen]
+    _, short = e2.select_triads(pool, "dev", per_family=2, pick=2)
     assert short["families_short"]
 
 
 # --- labels, evaluation and the site rule ------------------------------------------------------------------------
 
 
-def synthetic_rows(units, iv_meta, outcome):
-    """Long rows where ``outcome(unit, condition, seed)`` names the rival every donor answers."""
+def synthetic_rows(triads, iv_meta, outcome):
+    """Long rows where ``outcome(triad, condition, seed)`` names the rival every donor answers."""
     rows = []
     conds = [("targeted", -1), ("self_swap", -1), ("sham", -1), ("non_candidate", -1)]
     conds += [("random", s) for s in range(5)]
-    for u in units:
+    for t in triads:
+        uid = e2.make_unit_id(t.triad_id, t.operator)
+        preds = e2._predictions(t)
         for cond, seed in conds:
-            rival = outcome(u, cond, seed)
+            rival = outcome(t, cond, seed)
             for i, d in enumerate(e2.DONORS):
-                v = u.predictions[rival][i] if rival else 999
+                v = preds[rival][i] if rival else 999
                 lp = {k: (0.0 if k == rival else -5.0) for k in e2.RIVALS}
-                rows.append(dict(unit_id=u.unit_id, family_id=u.family_id, **iv_meta, condition=cond, seed=seed,
+                rows.append(dict(unit_id=uid, family_id=t.family_id, **iv_meta, condition=cond, seed=seed,
                                  donor=d, donor_idx=i, gen_value=v, tf_value=v, tf_logp=json.dumps(lp)))
+        f_idx = int(t.triad_id.removeprefix("wex"))
+        cpreds = fx.control_predictions(f_idx, t.operator)
         for i, d in enumerate(e2.DONORS):
-            v = u.control_predictions["unrelated"]["value"][i]
-            rows.append(dict(unit_id=u.unit_id, family_id=u.family_id, **iv_meta, condition="unrelated", seed=-1,
+            v = cpreds["unrelated"]["value"][i]
+            rows.append(dict(unit_id=uid, family_id=t.family_id, **iv_meta, condition="unrelated", seed=-1,
                              donor=d, donor_idx=i, gen_value=v, tf_value=v, tf_logp="{}"))
     return pd.DataFrame(rows)
 
@@ -145,11 +141,25 @@ def iv_meta(kind="resid", layer=3, position="pos_read", rank=-1):
     return dict(intervention=f"L{layer}.{position}.{fam}", kind=kind, layer=layer, position=position, rank=rank)
 
 
+def _by_id(triads):
+    return {e2.make_unit_id(t.triad_id, t.operator): t for t in triads}
+
+
+def _cpreds_by_id(triads):
+    """Control predictions keyed by unit_id (for label_table)."""
+    cpreds: dict[str, dict[str, dict[str, list[int]]]] = {}
+    for t in triads:
+        uid = e2.make_unit_id(t.triad_id, t.operator)
+        f_idx = int(t.triad_id.removeprefix("wex"))
+        cpreds[uid] = fx.control_predictions(f_idx, t.operator)
+    return cpreds
+
+
 def test_labels_and_evaluation_find_value_transfer_over_controls():
-    units = fx.dev_units()
-    by_id = {u.unit_id: u for u in units}
-    rows = synthetic_rows(units, iv_meta(), lambda u, c, s: "value" if c == "targeted" else "none")
-    labels = e2.label_table(rows, by_id)
+    triads = fx.dev_triads()
+    by_id = _by_id(triads)
+    rows = synthetic_rows(triads, iv_meta(), lambda t, c, s: "value" if c == "targeted" else "none")
+    labels = e2.label_table(rows, by_id, _cpreds_by_id(triads))
     tgt = labels[labels["condition"] == "targeted"]
     assert set(tgt["gen_label"]) == {"value"} and set(tgt["tf_label"]) == {"value"}
     assert (tgt["margin_value"] == 5.0).all()
@@ -165,27 +175,28 @@ def test_labels_and_evaluation_find_value_transfer_over_controls():
 
 
 def test_random_median_and_strongest_control():
-    units = fx.dev_units()
-    by_id = {u.unit_id: u for u in units}
+    triads = fx.dev_triads()
+    by_id = _by_id(triads)
 
-    def outcome(u, c, s):
+    def outcome(t, c, s):
         if c == "targeted":
             return "value"
         if c == "random":
             return "value" if s < 3 else "none"   # 3 of 5 seeds transfer: median 1
         return "none"
 
-    ev = e2.evaluate(e2.label_table(synthetic_rows(units, iv_meta(), outcome), by_id), n_boot=500)
+    ev = e2.evaluate(e2.label_table(synthetic_rows(triads, iv_meta(), outcome), by_id), n_boot=500)
     row = ev[ev["pattern"] == "value"].iloc[0]
     assert row["share_random"] == 1.0 and row["strongest_control"] == "random"
     assert row["advantage"] == 0.0 and not row["eligible"]
 
 
 def test_unparsed_answers_are_unmatched_and_count_against_the_share():
-    units = fx.dev_units()
-    by_id = {u.unit_id: u for u in units}
-    rows = synthetic_rows(units, iv_meta(), lambda u, c, s: "value" if c == "targeted" else "none")
-    first = rows.index[(rows["unit_id"] == units[0].unit_id) & (rows["condition"] == "targeted")][0]
+    triads = fx.dev_triads()
+    by_id = _by_id(triads)
+    rows = synthetic_rows(triads, iv_meta(), lambda t, c, s: "value" if c == "targeted" else "none")
+    uid = e2.make_unit_id(triads[0].triad_id, triads[0].operator)
+    first = rows.index[(rows["unit_id"] == uid) & (rows["condition"] == "targeted")][0]
     rows.loc[first, "gen_value"] = None
     labels = e2.label_table(rows, by_id)
     assert (labels["gen_label"] == "unmatched").sum() == 1
@@ -195,9 +206,9 @@ def test_unparsed_answers_are_unmatched_and_count_against_the_share():
 
 
 def test_choose_site_rule_and_ties():
-    units = fx.dev_units()
-    by_id = {u.unit_id: u for u in units}
-    frames = [synthetic_rows(units, iv_meta(k, L, "pos_read", r), lambda u, c, s: "value" if c == "targeted" else "none")
+    triads = fx.dev_triads()
+    by_id = _by_id(triads)
+    frames = [synthetic_rows(triads, iv_meta(k, L, "pos_read", r), lambda t, c, s: "value" if c == "targeted" else "none")
               for k, L, r in (("resid", 5, -1), ("das", 5, 16), ("resid", 3, -1), ("mlp", 3, -1), ("das", 3, 1))]
     ev = e2.evaluate(e2.label_table(pd.concat(frames, ignore_index=True), by_id), n_boot=200)
     choice = e2.choose_site(ev, e2.DEFAULTS["tie_order"], n_secondary=2)
@@ -205,16 +216,16 @@ def test_choose_site_rule_and_ties():
     assert choice["primary"]["intervention"] == "L3.pos_read.das1"
     assert [s["intervention"] for s in choice["secondary"]] == ["L3.pos_read.resid", "L3.pos_read.mlp"]
     assert all(s["exploratory"] for s in choice["secondary"])
-    none = synthetic_rows(units, iv_meta(), lambda u, c, s: "value")
+    none = synthetic_rows(triads, iv_meta(), lambda t, c, s: "value")
     ev2 = e2.evaluate(e2.label_table(none, by_id), n_boot=200)
     assert e2.choose_site(ev2, e2.DEFAULTS["tie_order"]) == dict(outcome="none_beats_control", primary=None,
                                                                   secondary=[])
 
 
 def test_too_few_families_gives_no_interval_and_no_site():
-    units = fx.dev_units()[:4]
-    by_id = {u.unit_id: u for u in units}
-    rows = synthetic_rows(units, iv_meta(), lambda u, c, s: "value" if c == "targeted" else "none")
+    triads = fx.dev_triads()[:4]
+    by_id = _by_id(triads)
+    rows = synthetic_rows(triads, iv_meta(), lambda t, c, s: "value" if c == "targeted" else "none")
     ev = e2.evaluate(e2.label_table(rows, by_id), n_boot=200)
     assert ev["lo"].isna().all() and not ev["eligible"].any()
 

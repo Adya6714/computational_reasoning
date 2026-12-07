@@ -149,12 +149,15 @@ def item_id_of(program_text: str, cell: FactorCell) -> str:
     return digest.hexdigest()[:16]
 
 
-STRUCTURAL_FIELDS = ("alias", "dose", "distractors", "value_form", "consumer", "via_call", "alias_hops")
+# D1: family = template + skeleton (distractor layout, alias hops, via_call) + name group.
+# alias/consumer also fix the skeleton (they do not vary within a family). dose and value_form vary inside it.
+STRUCTURAL_FIELDS = ("alias", "distractors", "consumer", "via_call", "alias_hops")
 
 
 def family_key(cell: FactorCell) -> list[object]:
-    """What makes two cells members of one family: template, structural factors and the name slot.
+    """What makes two cells members of one family: template, skeleton factors and the name slot.
 
+    Within a family only start, inc, note, dose, value_form and operator vary (PI decision D1).
     The name slot is the index of the group of three names the keys come from (``rc.gen.names``). Keys that are not a
     pool group (hand-written cells in tests) fall back to the sorted key set.
     """
@@ -182,15 +185,16 @@ def family_id_of(cell: FactorCell) -> str:
 
 
 class FamilySpec(BaseModel):
-    """The structural half of a cell. A family is every cell that shares it (see ``family_key``)."""
+    """The skeleton half of a cell. A family is every cell that shares it (see ``family_key``).
+
+    dose and value_form are not here: they vary within the family (PI decision D1).
+    """
 
     model_config = ConfigDict(frozen=True)
 
     template_id: str
     alias: Literal["alias", "copy"]
-    dose: int
     distractors: int
-    value_form: Literal["computed", "written"]
     consumer: Literal["FRESH", "SNAPSHOT"]
     via_call: bool
     alias_hops: int
@@ -198,5 +202,5 @@ class FamilySpec(BaseModel):
 
     @property
     def family_id(self) -> str:
-        values = {**self.model_dump(), "note": None}
+        values = self.model_dump()
         return family_hash([self.template_id, [values[f] for f in STRUCTURAL_FIELDS], self.slot])
