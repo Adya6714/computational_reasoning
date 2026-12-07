@@ -72,7 +72,7 @@ def label_triads(records: Iterable[Mapping[str, Any]], answers_key: str = "answe
     return out
 
 
-def _complete(labels: Sequence[str], families: Sequence[Any]) -> tuple[np.ndarray, np.ndarray]:
+def _check_labels(labels: Sequence[str], families: Sequence[Any]) -> tuple[np.ndarray, np.ndarray]:
     lab = np.asarray(labels, dtype=object)
     fam = np.asarray(families, dtype=object)
     if lab.shape != fam.shape:
@@ -80,30 +80,35 @@ def _complete(labels: Sequence[str], families: Sequence[Any]) -> tuple[np.ndarra
     bad = set(lab.tolist()) - set(LABELS)
     if bad:
         raise ValueError(f"unknown labels: {sorted(bad)}")
+    return lab, fam
+
+
+def _complete(labels: Sequence[str], families: Sequence[Any]) -> tuple[np.ndarray, np.ndarray]:
+    """Labels and families with unmatched triads dropped (used by bootstrap / permutation tests)."""
+    lab, fam = _check_labels(labels, families)
     keep = lab != UNMATCHED
     return lab[keep], fam[keep]
 
 
 def win_shares(labels: Sequence[str], families: Sequence[Any]) -> dict[str, Any]:
-    """Share of complete triads won by each pattern (and by "none"), per family and pooled.
+    """Win share per pattern = labelled triads / all scored triads (unmatched in the denominator).
 
-    Unmatched triads are left out of the shares and reported as unmatched_share of all triads.
+    Computed per family, then available pooled. Matches prereg/triad_rule.md step 3 and PI decision D3.
     """
-    lab_all = np.asarray(labels, dtype=object)
-    fam_all = np.asarray(families, dtype=object)
-    lab, fam = _complete(labels, families)
+    lab_all, fam_all = _check_labels(labels, families)
 
-    def shares(sel_lab: np.ndarray, n_all: int) -> dict[str, Any]:
+    def shares(sel_lab: np.ndarray) -> dict[str, Any]:
+        n_all = len(sel_lab)
         c = Counter(sel_lab.tolist())
-        n = len(sel_lab)
-        row: dict[str, Any] = {k: (c[k] / n if n else float("nan")) for k in COMPLETE_LABELS}
-        row.update(n_complete=n, unmatched_share=(n_all - n) / n_all if n_all else float("nan"))
+        n_complete = n_all - int(c.get(UNMATCHED, 0))
+        row: dict[str, Any] = {k: (c[k] / n_all if n_all else float("nan")) for k in COMPLETE_LABELS}
+        row.update(n_complete=n_complete, unmatched_share=(c.get(UNMATCHED, 0) / n_all if n_all else float("nan")))
         return row
 
     by_family = {}
     for f in sorted(set(fam_all.tolist()), key=str):
-        by_family[str(f)] = shares(lab[fam == f], int((fam_all == f).sum()))
-    return dict(by_family=by_family, pooled=shares(lab, len(lab_all)))
+        by_family[str(f)] = shares(lab_all[fam_all == f])
+    return dict(by_family=by_family, pooled=shares(lab_all))
 
 
 def primary_vs_control(

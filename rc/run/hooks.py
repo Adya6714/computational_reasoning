@@ -153,6 +153,11 @@ def capture_attn_rows(loaded, layers: Sequence[int], store: dict, positions: Seq
         yield store
 
 
+def sham(loaded, site: str, layer: int, positions: Sequence[int]):
+    """Attach a patch hook at ``site`` of ``layer`` that writes the positions back unchanged (sham control)."""
+    return _edit_output(site_module(loaded, site, layer), _at_positions(positions, lambda h: h))
+
+
 def patch_resid(loaded, layer: int, positions: Sequence[int], values):
     """Replace the residual stream after ``layer`` (-1: embeddings) at ``positions`` with ``values`` [P|B,P, d]."""
     return _patch(site_module(loaded, "resid", layer), positions, values)
@@ -216,8 +221,9 @@ def random_control(
     n_seeds: int = N_CONTROL_SEEDS,
     seed: int = 0,
     rank: int | None = None,
+    site: str = "resid",
 ) -> Iterator[dict[str, Any]]:
-    """Random-control patches for ``n_seeds`` seeds in one batch, on the residual after ``layer``.
+    """Random-control patches for ``n_seeds`` seeds in one batch, at ``site`` of ``layer`` (default: the residual).
 
     The batch must be ``n_seeds`` equal groups, seed-major: rows [i*m, (i+1)*m) use seed ``seed + i``.
     With ``rank=None`` each row moves by a random direction with the norm of (source - h) at each
@@ -245,5 +251,5 @@ def random_control(
             return hf + d * (src - hf).norm(dim=-1, keepdim=True)
         return hf + torch.einsum("bpd,bdk,bek->bpe", src - hf, d, d)
 
-    with _edit_output(site_module(loaded, "resid", layer), _at_positions(positions, f)):
+    with _edit_output(site_module(loaded, site, layer), _at_positions(positions, f)):
         yield {"seeds": seeds, "draws": draws}

@@ -1,7 +1,7 @@
 """Command-line entry point: ``rc gen | run | analyse | gate``.
 
-Every command loads its YAML config and writes ``<out>/manifest.json`` before doing any work.
-Commands are placeholders until their build step lands; they exit with code 2.
+Every command that writes into ``--out`` writes ``<out>/manifest.json`` before doing any work.
+Placeholder commands exit with code 2 until their build step lands.
 """
 from __future__ import annotations
 
@@ -26,8 +26,11 @@ gate.add_typer(__import__("rc.gate_cli", fromlist=["app"]).app)
 app.add_typer(__import__("rc.exp.e1_probes", fromlist=["app"]).app, name="e1")
 app.add_typer(__import__("rc.toy.cli", fromlist=["app"]).app, name="toy")
 app.add_typer(__import__("rc.exp.e4_train", fromlist=["app"]).app, name="e4")
+app.add_typer(__import__("rc.exp.e2_interchange", fromlist=["app"]).app, name="e2")
+app.add_typer(__import__("rc.exp.e5_attrib", fromlist=["app"]).app, name="e5")
 
 DEFAULT_GEN_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "gen" / "tier1.yaml"
+DEFAULT_MODEL_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "models" / "qwen3-4b.yaml"
 
 ConfigOpt = Annotated[Path, typer.Option("--config", exists=True, dir_okay=False, help="YAML config file.")]
 OutOpt = Annotated[Path, typer.Option("--out", file_okay=False, help="Output directory (manifest.json goes here).")]
@@ -51,9 +54,45 @@ def _placeholder(config: Path, out: Path, step: str) -> None:
 
 
 @gen.command("items")
-def gen_items(config: ConfigOpt, out: OutOpt) -> None:
-    """Generate items from a tier config (configs/gen/*.yaml)."""
-    _placeholder(config, out, "TBD")
+def gen_items(
+    config: ConfigOpt,
+    out: OutOpt,
+    split: Annotated[str, typer.Option(help="Split to generate: train, dev or test (test goes to the sealed store).")] = "dev",
+    families: Annotated[int, typer.Option(help="Number of families that hash into the split.")] = 4,
+    per_family: Annotated[int, typer.Option(help="Accepted triads per family (four items each).")] = 3,
+    seed: Annotated[int, typer.Option(help="Seed for families, numbers and operators.")] = 0,
+    family: Annotated[str, typer.Option(help="Restrict to one family: R1, R2 or R3 (default: all enabled).")] = "",
+    traces: Annotated[bool, typer.Option("--traces/--no-traces", help="Also run the traced oracle and write traces.parquet.")] = True,
+    model_config: Annotated[
+        Path, typer.Option("--model-config", exists=True, dir_okay=False, help="Model YAML whose tokenizer is pinned.")
+    ] = DEFAULT_MODEL_CONFIG,
+) -> None:
+    """Generate triads for one split: items with oracle answers, every rival prediction, rejections and a manifest."""
+    from rc.gen.align import load_tokenizer, tokenizer_spec
+    from rc.gen.items import format_rates, generate_items
+    from rc.gen.render import git_commit
+    from rc.gen.splits import SPLITS
+
+    if split not in SPLITS:
+        raise typer.BadParameter(f"split must be one of {SPLITS}")
+    cfg = load_config(config)
+    hf_id, revision = tokenizer_spec(str(model_config))
+    run_config = {
+        **cfg, "seed": seed, "split": split, "n_families": families, "per_family": per_family,
+        "model": {"hf_id": hf_id, "tokenizer_revision": revision},
+    }
+    manifest = write_manifest(out, run_config)
+    typer.echo(f"manifest: {manifest}")
+    result = generate_items(
+        cfg, split, tok=load_tokenizer(str(model_config)), out_dir=out, n_families=families, per_family=per_family,
+        seed=seed, commit=git_commit(), family=family or None, traces=traces, tokenizer_revision=revision,
+    )
+    typer.echo(f"{len(result.triads)} triads ({4 * len(result.triads)} items) for {families} families in split {split}")
+    typer.echo(f"screen redraws (not rejections): {result.screen_redraws}")
+    typer.echo(format_rates(result.stats))
+    for name, path in result.files.items():
+        typer.echo(f"  {name}: {path}")
+    finish_manifest(manifest)
 
 
 GenConfigOpt = Annotated[
@@ -170,22 +209,124 @@ def gen_balance(
     typer.echo(f"min {min(values)}, max {max(values)}, spread {max(values) - min(values)}")
 
 
+RunsOpt = Annotated[list[Path], typer.Option("--runs", help="Run or analysis folders (repeat, or list after it).")]
+MoreRuns = Annotated[list[Path] | None, typer.Argument(help="More folders, so --runs a b c works.", show_default=False)]
+
+
 @run.command("score")
-def run_score(config: ConfigOpt, out: OutOpt) -> None:
-    """Score items with a model config (configs/models/*.yaml)."""
-    _placeholder(config, out, "TBD")
+def run_score(
+    config: ConfigOpt,
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Run folder (not needed with --dry-run).")]
+    = None,
+    items: Annotated[Path | None, typer.Option(help="Input records file or folder (default: items.path).")] = None,
+    n: Annotated[int | None, typer.Option(help="Number of items (default: items.n).")] = None,
+    shard: Annotated[str, typer.Option(help="Shard i/n of the selected items.")] = "0/1",
+    model: Annotated[str | None, typer.Option(help="Model config name or path, replacing the campaign's.")] = None,
+    device: Annotated[str | None, typer.Option(help="Device, replacing the campaign's (cpu, cuda).")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print item count, forward passes and A100 hours.")]
+    = False,
+    timing: Annotated[Path | None, typer.Option(help="Run folder whose timing.json replaces the estimate.")] = None,
+    no_log_pass: Annotated[bool, typer.Option("--no-log-pass", help="Skip the activation log.")] = False,
+    random_init: Annotated[bool, typer.Option("--random-init", help="Random weights, seed from config (S6.6).")]
+    = False,
+    offline: Annotated[bool, typer.Option("--offline", help="Load the model from the local cache only.")] = False,
+) -> None:
+    """Run a campaign config: per item free generation, rival scoring and the one-pass log (runbook S6.2)."""
+    from rc.exp import e0_competence as e0
+
+    cfg = load_config(config)
+    if model:
+        cfg["model"] = model
+    if device:
+        cfg["device"] = device
+    if no_log_pass:
+        cfg["per_item"] = {**(cfg.get("per_item") or {}), "log_pass": False}
+    if random_init:
+        cfg["model_init"] = "random"
+    try:
+        shard_t = e0.parse_shard(shard)
+        if dry_run:
+            e0.dry_run(cfg, items, n, shard_t, timing, echo=typer.echo)
+            return
+        if out is None:
+            raise e0.CampaignError("--out is required unless --dry-run")
+        summary = e0.run(cfg, out, items, n, shard_t, local_files_only=offline, echo=typer.echo)
+    except (e0.CampaignError, FileNotFoundError) as e:
+        typer.echo(f"refused: {e}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"wrote {summary['items']} results ({summary['new_items']} new) to {summary['out']}")
+    typer.echo(waterfall_text(summary["waterfall"]))
+    typer.echo(f"checksums: {summary['sums']}")
+
+
+run.command("campaign", help="Alias of `rc run score` (the runbook's spelling).")(run_score)
+
+
+def waterfall_text(stages: list[dict[str, Any]]) -> str:
+    from rc.analysis.waterfall import denominator_waterfall, to_markdown
+
+    return to_markdown(denominator_waterfall(stages))
+
+
+@analyse.command("waterfall")
+def analyse_waterfall(run_dir: Annotated[Path, typer.Option("--run", exists=True, file_okay=False)]) -> None:
+    """Quick look at one run (S6.3): outcome counts; stop if format failures exceed 10%."""
+    from rc.exp import e0_competence as e0
+
+    df = e0.load_results([run_dir])
+    typer.echo(waterfall_text(e0.run_waterfall(df.to_dict("records"))))
+    typer.echo("")
+    typer.echo(e0.md_table(e0.outcome_table(df)))
+    rate = float((df["outcome"] == e0.FORMAT_FAILURE).mean())
+    if rate > 0.10:
+        typer.echo(f"STOP: format failures {rate:.1%} exceed 10%; fix the prompt or parser offline (S6.3)", err=True)
+        raise typer.Exit(code=1)
 
 
 @analyse.command("report")
-def analyse_report(config: ConfigOpt, out: OutOpt) -> None:
-    """Build statistics and a report from stored runs."""
-    _placeholder(config, out, "TBD")
+def analyse_report(
+    out: OutOpt,
+    runs: RunsOpt,
+    more_runs: MoreRuns = None,
+    gate_name: Annotated[str, typer.Option("--gate", help="Gate in prereg/gates.yaml.")] = "G0",
+    packet: Annotated[Path | None, typer.Option(help="Packet path (default docs/gates/<gate>.md).")] = None,
+) -> None:
+    """Analyse run folders into --out (metrics, tables) and build the gate packet (runbook S6.8, S6.11)."""
+    from rc.analysis import report
+    from rc.exp import e0_competence as e0
+
+    run_dirs = [*runs, *(more_runs or [])]
+    manifest = write_manifest(out, {"command": "analyse report", "gate": gate_name,
+                                    "runs": [str(d) for d in run_dirs]})
+    if gate_name == "G0":
+        e0.analyse(run_dirs, out)
+    path = report.build(gate_name, [out, *run_dirs], out=packet)
+    finish_manifest(manifest)
+    typer.echo(f"analysis: {out}")
+    typer.echo(f"packet: {path}")
+
+
+analyse.command("e0", help="Alias of `rc analyse report --gate G0` (runbook S6.8).")(analyse_report)
 
 
 @gate.command("check")
-def gate_check(config: ConfigOpt, out: OutOpt) -> None:
-    """Check a preregistered gate (prereg/gates.yaml)."""
-    _placeholder(config, out, "TBD")
+def gate_check(
+    gate_name: Annotated[str, typer.Argument(help="Gate name in prereg/gates.yaml, for example G0.")],
+    runs: RunsOpt,
+    more_runs: MoreRuns = None,
+) -> None:
+    """Evaluate a gate's criteria on run folders. Exit 0 pass, 1 fail, 3 incomplete."""
+    from rc.exp import e0_competence as e0
+
+    run_dirs = [*runs, *(more_runs or [])]
+    metrics = e0.metrics_for(run_dirs)
+    overall, rows = e0.check_gate(gate_name, metrics)
+    for r in rows:
+        observed = "" if r["observed"] is None else f"{r['observed']:.4g}"
+        typer.echo(f"{r['status']:18s} {r['id']:22s} {r['metric']:28s} {observed:>8s} {r['rule']}")
+    typer.echo(f"{gate_name}: {overall}")
+    if overall != "pass":
+        raise typer.Exit(code=1 if overall == "fail" else 3)
 
 
 if __name__ == "__main__":

@@ -105,18 +105,30 @@ def removal_rescue(
     """Attribute the tuned model's gain over ``base`` to the weight-delta groups; see the module doc."""
     deltas, ungrouped = group_deltas(base, tuned, groups)
     values = subset_values(base, deltas, metric)
-    players = list(groups)
+    delta_l2 = {g: math.sqrt(sum(float((d.double() ** 2).sum()) for d in deltas[g].values())) for g in groups}
+    return summarize(values, list(groups), metric(tuned) - metric(base), delta_l2, ungrouped)
+
+
+def summarize(
+    values: dict[frozenset[str], float],
+    players: Sequence[str],
+    tuned_gain: float,
+    delta_l2: dict[str, float],
+    ungrouped: Sequence[str] = (),
+) -> dict:
+    """Removal, rescue, Shapley and share per group from the subset gains ``values`` (see the module doc).
+
+    Model-agnostic: rc.exp.e5_attrib builds ``values`` from LoRA deltas and calls this same function."""
     everything = frozenset(players)
     total = values[everything]
     phi = shapley(values, players)
-    tuned_gain = metric(tuned) - metric(base)
     per_group = {
         g: {
             "rescue": values[frozenset({g})],
             "removal": total - values[everything - {g}],
             "shapley": phi[g],
             "share": phi[g] / total if total != 0 else float("nan"),
-            "delta_l2": math.sqrt(sum(float((d.double() ** 2).sum()) for d in deltas[g].values())),
+            "delta_l2": delta_l2[g],
         }
         for g in players
     }
@@ -126,6 +138,6 @@ def removal_rescue(
         "tuned_gain": tuned_gain,
         "residual_gain": tuned_gain - total,
         "shapley_sum": sum(phi.values()),
-        "ungrouped_changed": ungrouped,
+        "ungrouped_changed": list(ungrouped),
         "subset_gains": {"+".join(sorted(s)) or "none": v for s, v in sorted(values.items(), key=lambda kv: len(kv[0]))},
     }

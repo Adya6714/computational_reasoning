@@ -1,14 +1,16 @@
 """Experiment E1 (runbook S7.1): offline linear probes on cached residual-stream activations.
 
-Input is one output directory of ``rc.run.cache.log_pass``. The layout below is provisional until
-cache.py lands:
+Input is one output directory of ``rc.run.cache.log_pass``:
 
-    acts.npy        float array (n_items, n_layers, n_positions, d_model), rows in items.parquet order
-    items.parquet   one row per item with columns item_id, family_id, value (int), candidates (list of int),
-                    source_line (int), target_idx (int, index of the target in candidates),
-                    pair_id (nullable, shared by the members of a minimal pair), tokens (list of token ids)
-                    and token_index (list of int, the token index of each probed position)
-    meta.json       {"layers": [...], "positions": [...]} naming the layer and position axes of acts.npy
+    <item_id>.npz.zst   arrays from ``rc.run.cache`` (ids, positions, resid [L,P,d], ...)
+    index.parquet      one row per item (item_id, file, positions, n_layers, d_model, ...)
+
+Probe labels (family_id, value, candidates, source_line, target_idx, pair_id) come from
+``items.parquet`` in the same directory when present, or from a sibling ``results.jsonl`` written by
+E0 (``rc run score``). Position names are taken from each result row's ``positions`` map when available,
+else ``pos_0`` .. ``pos_{P-1}``.
+
+The packed form ``acts.npy`` + ``items.parquet`` + ``meta.json`` is still accepted (tests).
 
 A second log_pass directory from a random-init model, with the same items, supplies the random-init control.
 
@@ -116,25 +118,130 @@ class ProbeData:
             raise ValueError("every token_index list must have one entry per position")
 
 
+def _items_from_results(results_path: Path, index: pd.DataFrame) -> pd.DataFrame:
+    """Build the E1 items table from an E0 ``results.jsonl``, aligned to ``index`` order."""
+    rows_by_id = {}
+    with results_path.open(encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                row = json.loads(line)
+                rows_by_id[row["item_id"]] = row
+    out = []
+    for item_id in index["item_id"].tolist():
+        if item_id not in rows_by_id:
+            raise ValueError(f"{results_path} has no row for cached item {item_id}")
+        r = rows_by_id[item_id]
+        rivals = r.get("rivals") or r.get("rivals_scored") or {}
+        candidates = sorted({int(v) for v in rivals.values()})
+        value = int(r["answer"])
+        if value not in candidates:
+            candidates = sorted(set(candidates) | {value})
+        target_idx = candidates.index(value)
+        pos_map = r.get("positions") or {}
+        token_index = [int(pos_map[k]) for k in sorted(pos_map, key=lambda k: pos_map[k])] if pos_map else list(
+            index.loc[index["item_id"] == item_id, "positions"].iloc[0]
+        )
+        out.append({
+            "item_id": item_id,
+            "family_id": r["family_id"],
+            "value": value,
+            "candidates": candidates,
+            "source_line": int((r.get("positions") or {}).get("pos_update", 0) or 0),
+            "target_idx": target_idx,
+            "pair_id": r.get("pair_id"),
+            "tokens": [],  # filled from the npz below when packing
+            "token_index": token_index,
+            "_pos_names": list(pos_map) if pos_map else None,
+        })
+    return pd.DataFrame(out)
+
+
+def _pack_npz_cache(root: Path) -> tuple[np.ndarray, pd.DataFrame, list[int], list[str]]:
+    """Stack ``resid`` from each ``*.npz.zst`` into (N, L, P, d) and join probe labels.
+
+    Items can log different numbers of positions (notes vary). We keep the intersection of named
+    positions across items when names are known, else the final two positions of every item.
+    """
+    from rc.run import cache as run_cache
+
+    index = run_cache.read_index(root)
+    if len(index) == 0:
+        raise ValueError(f"{root} has no index.parquet")
+    index = index.reset_index(drop=True)
+    items_path = root / "items.parquet"
+    results_path = root.parent / "results.jsonl"
+    if items_path.exists():
+        items = pd.read_parquet(items_path)
+        by_id = {r["item_id"]: i for i, r in items.iterrows()}
+        order = [by_id[i] for i in index["item_id"].tolist()]
+        items = items.iloc[order].reset_index(drop=True)
+    elif results_path.exists():
+        items = _items_from_results(results_path, index)
+    else:
+        raise ValueError(f"{root}: need items.parquet or sibling results.jsonl for probe labels")
+
+    loaded = [run_cache.load_item(root, item_id) for item_id in index["item_id"].tolist()]
+    named_lists: list[list[str] | None] = []
+    for i, arrays in enumerate(loaded):
+        named = items.iloc[i]["_pos_names"] if "_pos_names" in items.columns else None
+        if named is not None and len(named) == len(arrays["positions"]):
+            named_lists.append(list(named))
+        else:
+            named_lists.append(None)
+    if all(n is not None for n in named_lists):
+        common = list(named_lists[0])  # type: ignore[arg-type]
+        for n in named_lists[1:]:
+            common = [p for p in common if p in n]  # type: ignore[operator]
+        if not common:
+            raise ValueError(f"{root}: no shared named positions across items")
+        pos_names = common
+        index_maps = [{name: k for k, name in enumerate(n)} for n in named_lists]  # type: ignore[arg-type]
+        picks = [[im[name] for name in pos_names] for im in index_maps]
+    else:
+        pos_names = ["pos_read", "pos_pre_answer"]
+        picks = [[max(0, len(a["positions"]) - 2), len(a["positions"]) - 1] for a in loaded]
+
+    acts_list = []
+    tokens = []
+    token_index = []
+    for arrays, pick in zip(loaded, picks, strict=True):
+        resid = np.asarray(arrays["resid"], dtype=np.float32)  # (L, P, d)
+        acts_list.append(resid[:, pick, :])
+        tokens.append(np.asarray(arrays["ids"], dtype=np.int32).tolist())
+        token_index.append([int(arrays["positions"][j]) for j in pick])
+    items = items.drop(columns=[c for c in ("_pos_names",) if c in items.columns], errors="ignore")
+    items["tokens"] = tokens
+    items["token_index"] = token_index
+    acts = np.stack(acts_list, axis=0)
+    layers = list(range(acts.shape[1]))
+    return acts, items, layers, pos_names
+
+
 def load_cache(cache_dir: str | Path, random_cache_dir: str | Path | None = None) -> ProbeData:
     """Load a log_pass output directory (and optionally a random-init one with the same items) as ``ProbeData``."""
     root = Path(cache_dir)
-    meta = json.loads((root / "meta.json").read_text(encoding="utf-8"))
-    items = pd.read_parquet(root / "items.parquet")
+    if (root / "acts.npy").exists() and (root / "items.parquet").exists() and (root / "meta.json").exists():
+        meta = json.loads((root / "meta.json").read_text(encoding="utf-8"))
+        items = pd.read_parquet(root / "items.parquet")
+        acts: np.ndarray = np.load(root / "acts.npy", mmap_mode="r")
+        layers = [int(x) for x in meta["layers"]]
+        positions = [str(x) for x in meta["positions"]]
+    else:
+        acts, items, layers, positions = _pack_npz_cache(root)
+
     acts_random = None
     if random_cache_dir is not None:
         rand = Path(random_cache_dir)
-        rand_ids = pd.read_parquet(rand / "items.parquet", columns=["item_id"])["item_id"].tolist()
-        if rand_ids != items["item_id"].tolist():
-            raise ValueError(f"{rand} does not hold the same items in the same order as {root}")
-        acts_random = np.load(rand / "acts.npy", mmap_mode="r")
-    return ProbeData(
-        acts=np.load(root / "acts.npy", mmap_mode="r"),
-        items=items,
-        layers=[int(x) for x in meta["layers"]],
-        positions=[str(x) for x in meta["positions"]],
-        acts_random=acts_random,
-    )
+        if (rand / "acts.npy").exists():
+            rand_ids = pd.read_parquet(rand / "items.parquet", columns=["item_id"])["item_id"].tolist()
+            if rand_ids != items["item_id"].tolist():
+                raise ValueError(f"{rand} does not hold the same items in the same order as {root}")
+            acts_random = np.load(rand / "acts.npy", mmap_mode="r")
+        else:
+            acts_random, rand_items, _, _ = _pack_npz_cache(rand)
+            if rand_items["item_id"].tolist() != items["item_id"].tolist():
+                raise ValueError(f"{rand} does not hold the same items in the same order as {root}")
+    return ProbeData(acts=acts, items=items, layers=layers, positions=positions, acts_random=acts_random)
 
 
 def digits(values: Any, n_digits: int | None = None) -> np.ndarray:
@@ -340,17 +447,21 @@ def _metrics(
 ) -> dict[str, float]:
     pred, chance = _out_of_fold(head, x, y, folds)
     own, other = pairs
-    differs = (y[own] != y[other]).reshape(len(own), -1).any(axis=1)
-    own, other = own[differs], other[differs]
-    margin = head.margin(pred[own], y[own], y[other])
+    if len(own):
+        differs = (y[own] != y[other]).reshape(len(own), -1).any(axis=1)
+        own, other = own[differs], other[differs]
+        margin = head.margin(pred[own], y[own], y[other]) if len(own) else np.asarray([])
+        mp_acc = float(np.mean((margin > 0) + 0.5 * (margin == 0))) if len(own) else float("nan")
+    else:
+        mp_acc = float("nan")
     row = {
         "n_items": len(y),
         "logloss": float(head.nll(pred, y).mean()),
         "chance_logloss": float(head.nll(chance, y).mean()),
         "acc": float(head.correct(pred, y).mean()),
         "chance_acc": float(head.correct(chance, y).mean()),
-        "mp_acc": float(np.mean((margin > 0) + 0.5 * (margin == 0))) if len(own) else float("nan"),
-        "n_pairs": len(own),
+        "mp_acc": mp_acc,
+        "n_pairs": int(len(own)),
     }
     if order is not None:
         bits, uniform = _online_codelength(head, x, y, order), head.uniform_nats(len(y)) / math.log(2)

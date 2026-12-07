@@ -1,0 +1,75 @@
+# E0 calibration round 1 (runbook S6.2): Qwen3-4B, non-thinking, 1,200 dev items.
+# Per item: free generation, teacher-forced rival scoring and the one-pass activation log (S3.6).
+#
+#   uv run rc run score --config configs/campaigns/e0_round1.yaml --dry-run
+#   uv run rc run score --config configs/campaigns/e0_round1.yaml --out store/runs/e0_r1
+#   uv run rc analyse waterfall --run store/runs/e0_r1                                  # S6.3 quick look
+#   uv run rc analyse report --runs store/runs/e0_r1 --out docs/gates/G0                # S6.8, S6.11
+#   uv run rc gate check G0 --runs store/runs/e0_r1
+#
+# Real items come from Step 2:
+#   uv run rc gen items --config configs/gen/tier1.yaml --split dev --n-families 40 --per-family 50 --out store/dev
+# CPU smoke keeps the hand-made fixture for tests only (--items):
+#   uv run rc run score --config configs/campaigns/e0_round1.yaml --items tests/fixtures/e0_items.jsonl \
+#       --model pythia-70m-deduped --device cpu --offline --out store/runs/smoke_e0
+#
+# Refinement rounds (S6.4) copy this file as e0_round<k>.yaml with items.n: 200 and the filter narrowed to the
+# distractor levels that bracket each family's band. Thinking mode (S6.5) is not wired yet: enable_thinking: true
+# is refused.
+
+experiment: e0
+name: e0_round1
+round: 1
+model: qwen3-4b                  # configs/models/qwen3-4b.yaml (revision pinned at S3.1)
+model_init: pretrained           # random: S6.6 random-init baseline (or --random-init)
+device: cuda
+seed: 0
+deterministic: true
+prompt_id: P1
+enable_thinking: false
+max_new_tokens: 8
+
+# S5.1 / S6.0: GPU runs refuse to start unless this freeze is in prereg/ledger.jsonl.
+requires_freeze: G0
+
+items:
+  path: store/dev                # items.jsonl.zst written by Step 2 (rc gen items --split dev)
+  split: dev
+  n: 1200
+  # Round-robin over these cells in item_id order, so every difficulty level gets equal items.
+  balance_by: [family, distractors, alias_hops]
+  filter:
+    family: [R1, R2, R3]
+    distractors: [3, 5, 8]
+    alias_hops: [1, 2, 3]
+    value_form: [computed, written]
+    note: [none, stale_wrong, stale_correct]
+    dose: [0, 1, 2, 3]
+
+per_item:
+  generate: true
+  score: true
+  log_pass: true                 # positions: pos_update, every pos_note_k, pos_read, pos_pre_answer
+
+analysis:
+  other_cell_by: [family, distractors, alias_hops, value_form]
+  min_cell_n: 10                 # cells with fewer items are listed but not used for max_cell_other_rate
+  audit_n: 50                    # S6.9 sample size per audit
+  seed: 0
+
+budget:
+  line: "E0: 5 calibration rounds, 1 thinking-mode round, logging pass"
+  line_rupees: 168               # design budget table, upper end, before GST
+  stop_fraction: 0.8             # S5.8: stop if the projected cost passes 80% of the line
+  gpu: A100-40GB
+  rupees_per_hour: 84            # JarvisLabs on-demand, before GST (checked 6 Dec 2026)
+  gst: 0.18
+  n_params: 4.02e9               # Qwen3-4B
+  peak_tflops: 312               # A100 bf16 dense
+  mfu: 0.35                      # assumed; replace with S6.1 timings (--timing <run>)
+  seconds_per_pass_overhead: 0.03
+  log_seconds_per_item: 0.3      # hooks, eager attention rows, fp16 and zstd write
+  default_prompt_tokens: 600     # used only when no items or tokenizer are available
+  answer_tokens: 4               # digits plus end-of-turn
+  default_rivals: 5
+  setup_hours: 0.5
