@@ -2,117 +2,117 @@
 
 Format: Markdown. Convert to LaTeX only when a venue is chosen.
 
-Status: BLOCKED. The design doc (https://claude.ai/artifact/N9GrNjjgagRkKByhx3e63U) could not be read from the drafting environment, and its text is not in the repository. This file is therefore a structural skeleton only. It contains no claims, no citations and no numbers. Every slot below says what must be copied in from the design doc once the PI supplies its text. See the pull request for the open questions, including which experiments belong to Paper 2.
+Status: SKELETON. The design text is now in the repository at [docs/design_v1.1.md](../../docs/design_v1.1.md). Every slot below points to the section of that file it must be written from. No prose, citations or numbers have been copied in yet, so this file still contains no claims. The design doc assigns E4, E5A, E5B and the toy track to Paper 2 (see "Claims and novelty" and the budget table in "Budget under Rs 10,000"); E6 is a separate product claim.
 
 ## Placeholder legend
 
 | Placeholder | Meaning |
 |---|---|
-| `[FROM DESIGN DOC: ...]` | Text to be written from the named part of the design doc. Nothing may be added that the design doc does not say. |
+| `[DESIGN: "Section" > "Subsection"]` | Text to be written from that section of `docs/design_v1.1.md`. Nothing may be added that the design doc does not say. |
 | `[RESULT]` | A result in the abstract or introduction. Filled only after the matching gate has been passed and the PI has unsealed the data. |
-| `[FROM GATE G?: ...]` | A table cell or figure panel filled from the output of a preregistered gate in `prereg/gates.yaml`. The gate ID is copied from the design doc. |
+| `[FROM GATE G?: ...]` | A table cell or figure panel filled from the output of a preregistered gate in `prereg/gates.yaml`. |
 | `[CITE: ...]` | A citation to a paper the design doc cites, written as author, year and arXiv ID exactly as the design doc gives them. |
-| `[VERIFY]` | Appended to any citation the design doc lists as unverified. |
+| `[VERIFY]` | Appended to any citation the design doc lists as unverified (see "Claims and novelty", the list that starts "Unverified citations to check"). |
 
 Rules for whoever fills this in:
 
 - Use only papers the design doc cites, with the arXiv IDs it gives.
 - Never write a number that the design doc does not contain, not even as an example.
 - Results sections hold only table and figure shells until the gates run.
+- Obey the "Do not write, anywhere" list in "Claims and novelty".
 - Plain wording, no em dashes.
 
 ## Title options
 
-- [FROM DESIGN DOC: title option]
-- [FROM DESIGN DOC: title option]
-- [FROM DESIGN DOC: title option]
+- [DESIGN: "Claims and novelty" > Paper 2 target sentence]
+- [DESIGN: "Mechanistic decomposition of use (E5 attribution)" > "The four components"]
+- [DESIGN: "Verdict and what changed" > first paragraph]
 
 ## Abstract
 
-[FROM DESIGN DOC: one sentence on the problem Paper 2 addresses.]
-[FROM DESIGN DOC: one sentence on how Paper 2 builds on Paper 1.]
-[FROM DESIGN DOC: one or two sentences on the method.]
+[DESIGN: "Claims and novelty" > Paper 2 (learning; RQ4), for the problem.]
+[DESIGN: "Verdict and what changed" > first paragraph, for how Paper 2 builds on Paper 1.]
+[DESIGN: "Experiments: protocols and gates" > E4 and E5A, and "Mechanistic decomposition of use (E5 attribution)" > "Three converging methods", for the method.]
 We find that [RESULT].
 We further find that [RESULT].
-[FROM DESIGN DOC: one sentence on what the result means, worded so it holds whichever way the gates come out.]
+[DESIGN: "Mechanistic decomposition of use (E5 attribution)" > "Predicted signatures (hypotheses, not results)", for what the result means whichever way the gates come out.]
 
 ## Introduction
 
-Paragraph on motivation: [FROM DESIGN DOC: motivation for Paper 2.]
+Paragraph on motivation: [DESIGN: "Verdict and what changed" and "Claims and novelty" > rows C3 and C4.]
 
-Paragraph on the research question: [FROM DESIGN DOC: the exact research question or questions Paper 2 answers.]
+Paragraph on the research question: [DESIGN: "Claims and novelty" > Paper 2 (learning; RQ4).]
 
-Paragraph on the approach: [FROM DESIGN DOC: summary of the experiments assigned to Paper 2.]
+Paragraph on the approach: [DESIGN: "Experiments: protocols and gates" > E4, E5A, E5B and "T. Toy model with planted ground truth (validates E5 attribution)".]
 
 Contributions:
 
-- [FROM DESIGN DOC: contribution]
-- [FROM DESIGN DOC: contribution]
-- [FROM DESIGN DOC: contribution]
+- [DESIGN: "Claims and novelty" > row C4, the headline of Paper 2]
+- [DESIGN: "Mechanistic decomposition of use (E5 attribution)" > "Three converging methods"]
+- [DESIGN: "Learning Mechanics: three falsifiable contributions"]
 
-Paragraph on claims not made: [FROM DESIGN DOC: the list of claims the design doc says the project does not make, if it has one.]
+Paragraph on claims not made: [DESIGN: "Claims and novelty" > "Do not write, anywhere" and "Scope of each claim (PENDING-PI)". In particular E5 is interpretable only after E4 shows a repeatable cue-free recovery gain.]
 
 ## Related work
 
 Only papers cited in the design doc, each with its arXiv ID. Citations the design doc lists as unverified carry `[VERIFY]`.
 
-Subsection: [FROM DESIGN DOC: first related-work theme.]
-[FROM DESIGN DOC: what prior work covers.] [CITE: ...]
-[FROM DESIGN DOC: what Paper 2 adds.]
+Subsection, cue training and recovery: [DESIGN: "Claims and novelty" > row C3.] [CITE: ...]
+[DESIGN: "Experiments: protocols and gates" > E4, for what Paper 2 adds.]
 
-Subsection: [FROM DESIGN DOC: second related-work theme.]
-[FROM DESIGN DOC: what prior work covers.] [CITE: ...]
-[FROM DESIGN DOC: what Paper 2 adds.]
+Subsection, decomposing a training effect into components: [DESIGN: "Claims and novelty" > row C4.] [CITE: ...]
+[DESIGN: "Mechanistic decomposition of use (E5 attribution)", for what Paper 2 adds.]
 
-Subsection: [FROM DESIGN DOC: third related-work theme.]
-[FROM DESIGN DOC: what prior work covers.] [CITE: ...]
-[FROM DESIGN DOC: what Paper 2 adds.]
+Subsection, similarity of trained models and features: [DESIGN: "Claims and novelty" > row C6, and "Learning Mechanics: three falsifiable contributions" > Directions 4, 10 and 12.] [CITE: ...]
+[DESIGN: "Learning Mechanics: three falsifiable contributions", for what Paper 2 adds. Use the phrase "contributes a falsifiable instance", not "resolves".]
 
 ## Method
 
-[FROM DESIGN DOC: definitions carried over from Paper 1, restated briefly.]
+[DESIGN: "Benchmark: StaleState-Py plus two anchors" > "Oracle and distinctness" and "Worked example: the donor triad", restated briefly from Paper 1.]
 
-Subsection, training arms: [FROM DESIGN DOC: if training is part of Paper 2, the arms, their data and their adapters. Code: `rc/exp/e4_train.py`.]
+Subsection, training arms: [DESIGN: "Experiments: protocols and gates" > "E4. Train for recovery (RQ4)".] Code: `rc/exp/e4_train.py`.
 
-Subsection, attribution: [FROM DESIGN DOC: if attribution is part of Paper 2, the method. Code: `rc/exp/e5_attrib.py`.]
+Subsection, attribution: [DESIGN: "Mechanistic decomposition of use (E5 attribution)" > "The four components" and "Three converging methods", and "E5A. What training changed (RQ4; core learning experiment)".] Code: `rc/toy/attrib.py` for the toy validation; the E5 module is not yet in the repository.
 
-Subsection, composition: [FROM DESIGN DOC: if composition is part of Paper 2, the method. Code: `rc/exp/e5b_compose.py`.]
+Subsection, composition: [DESIGN: "Experiments: protocols and gates" > "E5B. New downstream operation (RQ2 and RQ4; compositionality)".]
 
-Subsection, policy-level experiment: [FROM DESIGN DOC: if the policy experiment is part of Paper 2, the method. Code: `rc/exp/e6_policy.py`.]
+Subsection, policy-level experiment: [DESIGN: "Experiments: protocols and gates" > "E6. Reliability layer (product)". The design doc treats E6 as a separate, smaller claim; confirm with the PI whether it appears in Paper 2.]
 
-Subsection, measuring change in the mechanism: [FROM DESIGN DOC: how the Paper 1 measurements (probes, interventions, triad rule) are reused to compare models before and after training.]
+Subsection, toy validation: [DESIGN: "Experiments: protocols and gates" > "T. Toy model with planted ground truth (validates E5 attribution)".] Code: `rc/toy/`.
 
-Subsection, decision rule: [FROM DESIGN DOC: the decision rule for Paper 2, copied once frozen in `prereg/`.]
+Subsection, measuring change in the mechanism: [DESIGN: "Experiments: protocols and gates" > E5A, reusing the E1 probes and E2 triad from "Worked example: the donor triad".]
+
+Subsection, decision rule: [DESIGN: "Mechanistic decomposition of use (E5 attribution)" > "Predicted signatures (hypotheses, not results)". A component is claimed only when at least two of three methods agree. Copy once frozen in `prereg/`.]
 
 ## Benchmark
 
-[FROM DESIGN DOC: which parts of StaleState-Py Paper 2 uses, and anything it adds beyond Paper 1.]
+[DESIGN: "Benchmark: StaleState-Py plus two anchors", for the parts Paper 2 uses.]
 
-Subsection, training and evaluation data: [FROM DESIGN DOC: which splits are used for training and which for evaluation, and how leakage is prevented. Code: `rc/gen/splits.py`, `rc/analysis/sealed.py`.]
+Subsection, training and evaluation data: [DESIGN: "Benchmark: StaleState-Py plus two anchors" > "Splits, scoring and data contract" and "Experiments: protocols and gates" > E4.] Code: `rc/gen/splits.py`, `rc/analysis/sealed.py`.
 
-Subsection, held-out conditions: [FROM DESIGN DOC: held-out operators or other held-out factors used to test generalisation. The tier configs in `configs/gen/` hold the values; quote them here only if the design doc states the same values.]
+Subsection, held-out conditions: [DESIGN: "Worked example: the donor triad" > "Why held-out operators are required". The tier configs in `configs/gen/` hold the values; quote them here only if the design doc states the same values.]
 
-Subsection, ground truth: [FROM DESIGN DOC: labels come from executing the generated programs, never from an LLM. Code: `rc/gen/oracle.py`.]
+Subsection, ground truth: [DESIGN: "Benchmark: StaleState-Py plus two anchors" > "Oracle and distinctness". Labels come from executing the generated programs, never from an LLM.] Code: `rc/gen/oracle.py`.
 
 Table shell, data summary:
 
 | Split | Role in Paper 2 | Items |
 |---|---|---|
-| [FROM DESIGN DOC] | [FROM DESIGN DOC] | [FROM GATE G?: item counts] |
+| [DESIGN: "Splits, scoring and data contract"] | [DESIGN: "E4. Train for recovery (RQ4)"] | [FROM GATE G?: item counts] |
 
 ## Experimental setup
 
-Subsection, models: [FROM DESIGN DOC: base models and trained variants for Paper 2, and revisions. Revisions are pinned in `configs/models/` at the step the design doc names.]
+Subsection, models: [DESIGN: "Experiments: protocols and gates" > the "Models." paragraph and E4.] Revisions are pinned in `configs/models/`.
 
-Subsection, training details: [FROM DESIGN DOC: training procedure and the hyperparameters the design doc fixes.]
+Subsection, training details: [DESIGN: "Experiments: protocols and gates" > "E4. Train for recovery (RQ4)" and "Statistics, pre-registration and reproducibility" > "Reproducibility".] The PI decisions on optimizer, gate direction and the SHUF arm are applied in `rc/exp/e4_train.py`.
 
-Subsection, prompting: [FROM DESIGN DOC: the prompt format, copied once frozen in `prereg/prompt.yaml`.]
+Subsection, prompting: [DESIGN: "Benchmark: StaleState-Py plus two anchors" > "Splits, scoring and data contract", copied once frozen in `prereg/prompt.yaml`.] Code: `rc/run/prompts.py`.
 
-Subsection, preregistration: [FROM DESIGN DOC: what is frozen before data is seen, and the gates. Files: `prereg/gates.yaml`, `prereg/thresholds.yaml`, `prereg/ledger.jsonl`.]
+Subsection, preregistration: [DESIGN: "Statistics, pre-registration and reproducibility" > "Pre-registration ledger".] Files: `prereg/gates.yaml`, `prereg/thresholds.yaml`, `prereg/ledger.jsonl`.
 
-Subsection, statistics: [FROM DESIGN DOC: estimands, intervals, seeds and multiple-comparison handling. Code: `rc/analysis/stats.py`.]
+Subsection, statistics: [DESIGN: "Statistics, pre-registration and reproducibility" > "Estimands", "Multiplicity and selection" and "Sample size".] Code: `rc/analysis/stats.py`.
 
-Subsection, compute and reproducibility: [FROM DESIGN DOC: compute plan and spend approval.] Every run writes a manifest with the git commit, config hash, ledger hash, lock-file hash and seeds (`rc/common/manifest.py`).
+Subsection, compute and reproducibility: [DESIGN: "Budget under Rs 10,000" and "Statistics, pre-registration and reproducibility" > "Reproducibility".] Every run writes a manifest with the git commit, config hash, ledger hash, lock-file hash and seeds (`rc/common/manifest.py`).
 
 ## Results
 
@@ -122,26 +122,24 @@ Table shell, behaviour after training:
 
 | Model | Training arm | Condition | Accuracy | Interval |
 |---|---|---|---|---|
-| [FROM DESIGN DOC] | [FROM DESIGN DOC] | [FROM DESIGN DOC] | [FROM GATE G?: ...] | [FROM GATE G?: ...] |
+| [DESIGN: "E4. Train for recovery (RQ4)"] | [DESIGN: "E4. Train for recovery (RQ4)"] | [DESIGN: "E4. Train for recovery (RQ4)"] | [FROM GATE G2: ...] | [FROM GATE G2: ...] |
 
 Table shell, mechanism before and after training:
 
 | Model | Training arm | Measurement | Before | After | Difference |
 |---|---|---|---|---|---|
-| [FROM DESIGN DOC] | [FROM DESIGN DOC] | [FROM DESIGN DOC] | [FROM GATE G?: ...] | [FROM GATE G?: ...] | [FROM GATE G?: ...] |
+| [DESIGN: "E5A. What training changed"] | [DESIGN: "E4. Train for recovery (RQ4)"] | [DESIGN: "E5A. What training changed"] | [FROM GATE G?: ...] | [FROM GATE G?: ...] | [FROM GATE G?: ...] |
 
-Figure shell: [FROM DESIGN DOC: figure description.] Data: [FROM GATE G?: ...].
+Table shell, component attribution: [DESIGN: "Mechanistic decomposition of use (E5 attribution)" > "Three converging methods".] Data: [FROM GATE G?: ...].
 
-Figure shell: [FROM DESIGN DOC: figure description.] Data: [FROM GATE G?: ...].
-
-[FROM DESIGN DOC: any further table or figure the design doc plans for Paper 2.]
+Figure shell: composition on new downstream operations. [DESIGN: "E5B. New downstream operation (RQ2 and RQ4; compositionality)".] Data: [FROM GATE E5B: ...].
 
 ## Limitations
 
-- [FROM DESIGN DOC: limitation]
-- [FROM DESIGN DOC: limitation]
-- [FROM DESIGN DOC: limitation]
+- [DESIGN: "Claims and novelty" > "Scope of each claim (PENDING-PI)"]
+- [DESIGN: "Adversarial review"]
+- [DESIGN: "Verdict and what changed" > "What the Pythia record actually says"]
 
 ## References
 
-[FROM DESIGN DOC: one entry per cited paper, with arXiv ID. Unverified entries carry `[VERIFY]`.]
+[DESIGN: "Claims and novelty" > claims table and the "Unverified citations to check" list. One entry per cited paper, with arXiv ID. Unverified entries carry `[VERIFY]`.]
