@@ -1,68 +1,72 @@
-"""CLI entry point for the rc package.
+"""Command-line entry point: ``rc gen | run | analyse | gate``.
 
-Subcommands are stubs until their checklist items are implemented.
+Every command loads its YAML config and writes ``<out>/manifest.json`` before doing any work.
+Commands are placeholders until their build step lands; they exit with code 2.
 """
-
 from __future__ import annotations
 
-import argparse
+from pathlib import Path
+from typing import Annotated, Any
 
-# subcommand -> checklist item shown in the stub message
-SUBCOMMANDS: dict[str, str] = {
-    "fetch": "1.1",
-    "inventory": "1.2",
-    "screen": "1.3",
-    "show": "1.4",
-    "select": "1.7",
-    "split": "1.13",
-    "reproduce": "1.5",
-    "label-packet": "1.10",
-    "run": "2.4",
-    "report": "3.3",
-}
-IMPLEMENTED = {"run-all"}
+import typer
+import yaml
 
+from rc.common.manifest import finish_manifest, write_manifest
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="rc.cli",
-        description="Computational Reasoning CLI (skeleton stubs).",
-    )
-    sub = parser.add_subparsers(dest="command")
-    for name in SUBCOMMANDS:
-        sub.add_parser(name, help=f"checklist item {SUBCOMMANDS[name]}")
-    ra = sub.add_parser("run-all", help="resumable toy CPU campaign")
-    ra.add_argument("--config", required=True)
-    ra.add_argument("--only", nargs="*")
-    return parser
+app = typer.Typer(no_args_is_help=True, help="StaleState-Py research CLI (v1.1).")
+gen = typer.Typer(no_args_is_help=True, help="Generate items, triads and splits.")
+run = typer.Typer(no_args_is_help=True, help="Run models: score, generate, cache activations, intervene.")
+analyse = typer.Typer(no_args_is_help=True, help="Statistics, the triad rule and reports.")
+gate = typer.Typer(no_args_is_help=True, help="Check preregistered gates before freezes and spend.")
+app.add_typer(gen, name="gen")
+app.add_typer(run, name="run")
+app.add_typer(analyse, name="analyse")
+app.add_typer(gate, name="gate")
+
+ConfigOpt = Annotated[Path, typer.Option("--config", exists=True, dir_okay=False, help="YAML config file.")]
+OutOpt = Annotated[Path, typer.Option("--out", file_okay=False, help="Output directory (manifest.json goes here).")]
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.command is None:
-        parser.print_help()
-        return 0
-    if args.command == "fetch":
-        from rc.data.swebp import fetch_dataset
+def load_config(path: Path) -> dict[str, Any]:
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if cfg is None:
+        return {}
+    if not isinstance(cfg, dict):
+        raise typer.BadParameter(f"{path} must contain a YAML mapping")
+    return cfg
 
-        path, sha = fetch_dataset()
-        print(f"dataset ready: {path} sha256={sha}")
-        return 0
-    if args.command == "inventory":
-        from rc.data.swebp import build_inventory
 
-        rows, _ = build_inventory()
-        print(f"question ledger written: {len(rows)} rows")
-        return 0
-    if args.command == "run-all":
-        from rc.campaign import run_all
-        st = run_all(args.config, args.only)
-        return 0 if all(v.get("status") == "done" for v in st["tasks"].values()) else 1
-    item = SUBCOMMANDS[args.command]
-    print(f"not implemented yet (checklist item {item})")
-    return 2
+def _placeholder(config: Path, out: Path, step: str) -> None:
+    manifest = write_manifest(out, load_config(config))
+    typer.echo(f"manifest: {manifest}")
+    typer.echo(f"not implemented: Step {step}")
+    finish_manifest(manifest)
+    raise typer.Exit(code=2)
+
+
+@gen.command("items")
+def gen_items(config: ConfigOpt, out: OutOpt) -> None:
+    """Generate items from a tier config (configs/gen/*.yaml)."""
+    _placeholder(config, out, "TBD")
+
+
+@run.command("score")
+def run_score(config: ConfigOpt, out: OutOpt) -> None:
+    """Score items with a model config (configs/models/*.yaml)."""
+    _placeholder(config, out, "TBD")
+
+
+@analyse.command("report")
+def analyse_report(config: ConfigOpt, out: OutOpt) -> None:
+    """Build statistics and a report from stored runs."""
+    _placeholder(config, out, "TBD")
+
+
+@gate.command("check")
+def gate_check(config: ConfigOpt, out: OutOpt) -> None:
+    """Check a preregistered gate (prereg/gates.yaml)."""
+    _placeholder(config, out, "TBD")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    app()

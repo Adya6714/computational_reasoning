@@ -1,10 +1,18 @@
 """SWARM-GENERATED | role=verifier | item=3.4 | date=2026-12-04
 G5/G6/G9-style tests on tiny random models of BOTH families (no downloads)."""
 import pytest
+
 torch = pytest.importorskip("torch")
-from transformers import GPTNeoXConfig, GPTNeoXForCausalLM, Qwen3Config, Qwen3ForCausalLM
-from rc.run.hooks import (assert_no_hooks, capture_residual, patch_residual, position_patch, count_hooks)
-from rc.run.score import sequence_logprobs
+from transformers import GPTNeoXConfig, GPTNeoXForCausalLM, Qwen3Config, Qwen3ForCausalLM  # noqa: E402
+
+from rc.run.hooks import (  # noqa: E402
+    assert_no_hooks,
+    capture_residual,
+    count_hooks,
+    patch_residual,
+    position_patch,
+)
+from rc.run.score import sequence_logprobs  # noqa: E402
 
 torch.manual_seed(0)
 

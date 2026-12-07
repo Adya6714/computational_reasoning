@@ -46,10 +46,16 @@ def _hidden(out):
     return out[0] if isinstance(out, tuple) else out
 
 
+def _is_library_hook(hook) -> bool:
+    """transformers>=5 attaches persistent output-capturing hooks when output_hidden_states=True."""
+    return getattr(hook, "__module__", "").startswith("transformers")
+
+
 def count_hooks(model) -> int:
     n = 0
     for m in model.modules():
-        n += len(m._forward_hooks) + len(m._forward_pre_hooks) + len(m._backward_hooks)
+        for hooks in (m._forward_hooks, m._forward_pre_hooks, m._backward_hooks):
+            n += sum(not _is_library_hook(h) for h in hooks.values())
     return n
 
 

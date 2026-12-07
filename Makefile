@@ -1,0 +1,13 @@
+.PHONY: test test-heavy test-gpu lint
+
+test:
+	uv run pytest -q -n auto -m "not gpu" --ignore=tests/heavy
+
+test-heavy:
+	uv run pytest -q tests/heavy
+
+test-gpu:
+	uv run pytest -q -m gpu
+
+lint:
+	uv run ruff check rc tests && uv run mypy rc --ignore-missing-imports

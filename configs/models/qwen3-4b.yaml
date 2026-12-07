@@ -1,12 +1,15 @@
-# SWARM-GENERATED | role=interp | item=4.x | date=2026-12-04 | PENDING-PI (GPU, not run)
-name: qwen3-4b
 hf_id: Qwen/Qwen3-4B
-revision: PENDING-resolve-at-run-time
-tokenizer_revision: PENDING-resolve-at-run-time
+revision: RESOLVE_AT_STEP_6
+dtype: bfloat16
+enable_thinking: false
+max_new_tokens: 8
+
+# Fields read by rc.run.model.load_cfg (architecture checks at load time).
+name: qwen3-4b
+tokenizer_revision: RESOLVE_AT_STEP_6
 family: qwen3
 layers_path: model.layers
 n_layers: 36
 hidden_size: 2560
 chat_template: non_thinking   # apply_chat_template(..., enable_thinking=False)
-dtype: bfloat16
 device: cuda

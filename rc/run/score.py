@@ -18,6 +18,7 @@ def encode(tok, text: str) -> list[int]:
 def sequence_logprobs(model, prompt_ids: list[int], conts: list[list[int]], hooks=None, device="cpu"):
     """Return list of float: sum log P(cont | prompt) per continuation. ``hooks`` is an optional context manager."""
     import contextlib
+
     import torch
     seqs = [prompt_ids + c for c in conts]
     T = max(len(s) for s in seqs)

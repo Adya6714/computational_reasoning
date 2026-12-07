@@ -94,7 +94,8 @@ def _seeds(config: dict) -> list[int]:
 
 def _revisions(config: dict) -> dict[str, str]:
     out = {}
-    model = config.get("model") if isinstance(config.get("model"), dict) else config
+    nested = config.get("model")
+    model: dict = nested if isinstance(nested, dict) else config
     for key in ("hf_id", "revision", "tokenizer_revision"):
         if key in model:
             out[key] = str(model[key])

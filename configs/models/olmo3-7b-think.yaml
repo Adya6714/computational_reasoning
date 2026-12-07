@@ -1,0 +1,8 @@
+hf_id: TODO_PI_CONFIRM
+revision: RESOLVE_AT_STEP_6
+dtype: bfloat16
+enable_thinking: false   # TODO_PI_CONFIRM: this is the think variant
+max_new_tokens: 8        # TODO_PI_CONFIRM: too short if thinking is on
+
+# Fields read by rc.run.model.load_cfg are added once the PI confirms hf_id.
+name: olmo3-7b-think

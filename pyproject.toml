@@ -1,24 +1,58 @@
-[build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
-
 [project]
 name = "rc"
-version = "0.0.0"
-description = "Computational Reasoning research package (skeleton)"
+version = "0.1.0"
+description = "StaleState-Py: how language models track current versus stale program state (v1.1)"
+readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "accelerate",
+    "huggingface-hub",
+    "numpy",
+    "pandas",
+    "peft",
+    "pyarrow",
+    "pydantic",
+    "pyyaml",
+    "rich",
+    "safetensors",
+    "scikit-learn",
+    "scipy",
+    "torch",
+    "tqdm",
+    "transformers",
+    "typer",
+    "zstandard",
+]
 
-[project.optional-dependencies]
-dev = ["pytest"]
-data = ["huggingface_hub", "pyarrow", "pandas", "pyyaml"]
-ml = ["torch", "transformers"]
+[project.scripts]
+rc = "rc.cli:app"
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["rc*"]
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "rc"
+module-root = ""
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# torch-dependent tests live in tests/heavy and run as: pytest tests/heavy -p no:cacheprovider -o addopts=""
-addopts = "--ignore=tests/heavy"
+markers = [
+    "gpu: needs a CUDA GPU; excluded from make test and CI",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[dependency-groups]
+dev = [
+    "hypothesis",
+    "mypy",
+    "pytest",
+    "pytest-xdist",
+    "ruff",
+]
