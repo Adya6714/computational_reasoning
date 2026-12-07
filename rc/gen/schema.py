@@ -44,6 +44,8 @@ class FactorCell(BaseModel):
     operator: Operator
     names_pool: NamesPool
     keys: tuple[str, ...]
+    # Family-specific integer settings (graph size, edge weights, ...). Empty for Tier 1.
+    params: dict[str, int] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check(self) -> FactorCell:
