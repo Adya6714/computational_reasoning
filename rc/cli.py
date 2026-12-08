@@ -257,6 +257,43 @@ def gen_e0_items(
     finish_manifest(manifest)
 
 
+@gen.command("e4-items")
+def gen_e4_items(
+    items: Annotated[
+        Path | None,
+        typer.Option("--items", help="Step 2 train items file or directory (items.jsonl.zst)."),
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Output JSONL path, e.g. store/train/e4_items.jsonl."),
+    ] = None,
+    split: Annotated[str, typer.Option(help="Must be train.")] = "train",
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the filter and a Rs 0 cost.")] = False,
+) -> None:
+    """Convert Step 2 TRAIN items into the E4 training schema (never reads dev/test)."""
+    from rc.gen.e4_items import dry_run_report, generate_e4_items
+
+    if split != "train":
+        raise typer.BadParameter("e4-items only converts the train split")
+    if dry_run:
+        for line in dry_run_report(items):
+            typer.echo(line)
+        return
+    if items is None or out is None:
+        raise typer.BadParameter("--items and --out are required unless --dry-run")
+    out_dir = out if out.suffix == "" and not str(out).endswith(".jsonl") else out.parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest = write_manifest(
+        out_dir,
+        {"command": "e4-items", "split": split, "items": str(items), "out": str(out), "device": "cpu"},
+    )
+    typer.echo(f"manifest: {manifest}")
+    result = generate_e4_items(items, out, split=split, echo=typer.echo)
+    typer.echo(f"{result['n_out']} E4 items written to {result['path']} (from {result['n_in']} Step 2 rows)")
+    typer.echo("cost: Rs 0 (CPU only, no GPU, no API)")
+    finish_manifest(manifest)
+
+
 DEFAULT_PROMPT = Path(__file__).resolve().parents[1] / "prereg" / "prompt.yaml"
 
 
