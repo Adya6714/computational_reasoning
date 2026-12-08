@@ -27,7 +27,13 @@ Stages (each a CLI command under ``rc e2``):
                      every control; applies the pre-specified site rule and proposes sites.yaml
     write-sites      S7.5  copy the proposal (and any DAS basis) into prereg/
     test       S7.7  the frozen site only, on the sealed test units opened through rc.analysis.sealed.open_test
+    cmap             cross-model patch (Prakash et al. 2402.14811): base activations at one site patched into
+                     the trained model, and the reverse; labels from rc.analysis.triad_rule
     estimate         dry-run pass, token and rupee count for every stage (also ``--dry-run`` on each stage)
+
+Every command accepts ``--adapter``, an E4 LoRA directory loaded by ``rc.run.model.load_adapter``.
+The site and the triad file do not depend on the adapter, so the same frozen site and the same triads
+run on the base model and on every BIND, SHUF and NEUTRAL checkpoint.
 
 Controls, each run with free generation and teacher-forced scores (design_v1.1.md worked example):
 
@@ -92,6 +98,8 @@ KINDS = ("resid", "attn", "mlp")
 NULL_CONTROLS = ("self_swap", "sham", "random", "non_candidate")
 PREDICTION_CONTROLS = ("unrelated", "snapshot", "reverse")
 CONDITIONS = ("targeted", *NULL_CONTROLS, *PREDICTION_CONTROLS)
+CMAP_DIRECTIONS = ("base_into_trained", "trained_into_base")
+E4_ARMS = ("BIND", "SHUF", "NEUTRAL")
 CONTROL_LENGTHS = {"unrelated": 3, "snapshot": 3, "reverse": 1}
 UNIT_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 UNITS_NAME = "triads_e2.jsonl.zst"
@@ -1088,6 +1096,45 @@ def estimate(cfg: dict[str, Any], n_layers: int, stats: dict[str, Any] | None = 
     )
 
 
+def estimate_cmap(cfg: dict[str, Any], stats: dict[str, Any] | None = None, n_units: int | None = None) -> dict[str, Any]:
+    """GPU-equivalent cost of one adapter: two directions, donor capture on the source, patched suffix on the target.
+
+    Multiply ``gpu_hours`` by the number of E4 checkpoints. A CPU smoke test does not spend this."""
+    c = cfg["cost"]
+    T = int(round(stats["prompt_tokens"])) if stats else int(c["prompt_tokens"])
+    suffix = {p: max(1, int(round(T * float(frac)))) for p, frac in c["suffix_fraction"].items()}
+    if stats:
+        suffix.update({p: max(1, int(round(s))) for p, s in stats["suffix"].items()})
+    s = suffix.get("pos_read", max(1, T // 4))
+    A = int(round(stats["answer_tokens"])) if stats else int(c["answer_tokens"])
+    G = int(c["gen_steps"])
+    U = int(n_units if n_units is not None else c["n_test_units"])
+    mr = int(cfg["max_rows"])
+    rivals = len(RIVALS)
+    tally = Tally()
+    for _ in range(2):
+        tally.passes += U * 4
+        tally.tokens += U * 4 * T
+        for _ in range(U):
+            tally.run(3, s, rivals, A, G, mr)
+    rate = float(c["rupees_per_gpu_hour"])
+    gst = 1 + float(c["gst"])
+    setup = float(c["setup_hours_per_instance"])
+    hours = tally.seconds(c) / 3600
+    stages = dict(cmap=dict(
+        passes=tally.passes, token_rows=tally.tokens, gpu_hours=round(hours, 3), wall_hours=round(hours, 3),
+        instances=1, rupees_before_gst=round(hours * rate, 1),
+    ))
+    total = (hours + setup) * rate
+    return dict(
+        assumptions=dict(prompt_tokens=T, suffix_tokens=s, answer_tokens=A, gen_steps=G, n_units=U,
+                         n_directions=2, source_forwards_per_unit=4, one_checkpoint=True,
+                         **{k: c[k] for k in ("pass_overhead_s", "tokens_per_second", "rupees_per_gpu_hour")}),
+        stages=stages, setup_hours=setup, gpu_hours=round(hours, 2),
+        rupees_before_gst=round(total, 0), rupees_with_gst=round(total * gst, 0),
+    )
+
+
 def measure_speed(loaded, ids: Sequence[int], rows: int = 8, repeats: int = 3) -> dict[str, float]:
     """Seconds per tiny pass (overhead) and token-rows per second for full prompts, on the loaded model."""
     import torch
@@ -1126,12 +1173,18 @@ def merge_config(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_model(cfg: dict[str, Any]):
+    """Pinned base model, or that base plus an E4 LoRA adapter when ``cfg["adapter"]`` is set."""
     from rc.run import model
 
     overrides: dict[str, Any] = {}
     if cfg.get("device"):
         overrides["device"] = "cuda" if cfg["device"] == "gpu" else cfg["device"]
-    return model.load(model.load_cfg(cfg["model"], **overrides), local_files_only=bool(cfg.get("local_files_only")))
+    loaded_cfg = model.load_cfg(cfg["model"], **overrides)
+    local = bool(cfg.get("local_files_only"))
+    adapter = cfg.get("adapter")
+    if adapter:
+        return model.load_adapter(loaded_cfg, adapter, local_files_only=local)
+    return model.load(loaded_cfg, local_files_only=local)
 
 
 def parse_shard(shard: str) -> tuple[int, int]:
@@ -1417,6 +1470,122 @@ def summarize_test(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad]) -> d
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Cross-model activation patching (CMAP)
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def _cmap_record(
+    triad: Triad, iv: Intervention, direction: str, *, aligned: bool, gen: Sequence[Any], tf: Sequence[Any],
+    arm: str, seed: int | None, adapter: str,
+) -> dict[str, Any]:
+    """One triad in one direction. Labels come from the executed predictions, including when unaligned."""
+    preds = _predictions(triad)
+    gen_answers = _answers(gen) if aligned else [None, None, None]
+    tf_answers = _answers(tf) if aligned else [None, None, None]
+    return dict(
+        **_triad_meta(triad), **iv.meta(), direction=direction, aligned=aligned, arm=arm, seed=seed,
+        adapter=adapter, site=iv.id, label=triad_rule.label_triad(gen_answers, preds),
+        tf_label=triad_rule.label_triad(tf_answers, preds), gen_values=gen_answers, tf_values=tf_answers,
+        model=(f"{arm}-s{seed}" if arm else "trained"),
+    )
+
+
+def patch_across(source, target, engine: Engine, triad: Triad, iv: Intervention) -> tuple[bool, list[Any], list[Any]]:
+    """Patch ``source`` donor activations at ``iv`` into ``target``'s recipient.
+
+    Returns ``(aligned, gen_values, tf_values)``. Misaligned prompts are not patched.
+    """
+    src = prepare(source, triad, [iv.layer], [iv.site])
+    tgt_ids, tgt_pos = program_positions(target.tok, triad.recipient.program)
+    src_pos = src.pos.get("recipient", {})
+    aligned = (
+        src.ids.get("recipient") == list(tgt_ids)
+        and iv.position in src_pos and iv.position in tgt_pos
+        and src_pos[iv.position] == tgt_pos[iv.position]
+        and src.has(DONORS, iv.position)
+    )
+    if not aligned:
+        return False, [None, None, None], [None, None, None]
+    p = tgt_pos[iv.position]
+    tables = [pattern_table(triad, i) for i in range(3)]
+    reqs = [Request(src.vec(d, iv.site, iv.layer, iv.position), tables[i]) for i, d in enumerate(DONORS)]
+    res = engine.run(tgt_ids, p, reqs, lambda v, g0, ng: iv.patch(target, [0], v))[0]
+    return True, [r.value for r in res], [r.pick for r in res]
+
+
+def run_cmap(
+    base, trained, triads: Sequence[Triad], iv: Intervention, out: Path, *, arm: str = "",
+    seed: int | None = None, adapter: str = "", max_new_tokens: int = 8, max_rows: int = 64,
+    log: Callable[[str], None] = print,
+) -> dict[str, Any]:
+    """Patch base site activations into the trained model and the reverse. Label with the triad rule.
+
+    ``arm`` is BIND, SHUF or NEUTRAL when these rows will be compared in ``rc.analysis.post_training``.
+    The same ``iv`` and the same ``triads`` are the frozen site and the test triads used for every checkpoint.
+    """
+    from rc.run.hooks import assert_no_hooks
+
+    if arm and arm not in E4_ARMS:
+        raise ValueError(f"arm must be one of {E4_ARMS}")
+    if arm and seed is None:
+        raise ValueError("--seed is required with --arm")
+    if base.d_model != trained.d_model or base.n_layers != trained.n_layers:
+        raise ValueError("CMAP needs the trained adapter on the same base architecture")
+    engines = {
+        "base": Engine(base, max_new_tokens, max_rows),
+        "trained": Engine(trained, max_new_tokens, max_rows),
+    }
+    models = {"base": base, "trained": trained}
+    pairs = (("base_into_trained", "base", "trained"), ("trained_into_base", "trained", "base"))
+    records: list[dict[str, Any]] = []
+    out.mkdir(parents=True, exist_ok=True)
+    for k, triad in enumerate(triads):
+        for direction, source_name, target_name in pairs:
+            aligned, gen, tf = patch_across(
+                models[source_name], models[target_name], engines[target_name], triad, iv,
+            )
+            records.append(_cmap_record(
+                triad, iv, direction, aligned=aligned, gen=gen, tf=tf, arm=arm,
+                seed=seed if arm else None, adapter=adapter,
+            ))
+        for engine in engines.values():
+            engine.reset()
+        log(f"cmap {k + 1}/{len(triads)} units")
+    assert_no_hooks(base.model)
+    assert_no_hooks(trained.model)
+    path = out / "labels.jsonl"
+    if arm:
+        from rc.analysis.post_training import dump_records
+
+        # CMAP rows carry the trained arm; base-into-trained is not the base model's own label.
+        dump_records(path, [{**r, "arm": arm, "seed": seed} for r in records])
+    else:
+        if path.exists():
+            raise FileExistsError(path)
+        path.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in records), encoding="utf-8")
+    summary: dict[str, Any] = dict(
+        status="exploratory", site=iv.id, adapter=adapter or None, arm=arm or None, seed=seed,
+        n_units=len(triads), directions={},
+    )
+    for direction in CMAP_DIRECTIONS:
+        rows = [r for r in records if r["direction"] == direction]
+        summary["directions"][direction] = dict(
+            n_aligned=sum(bool(r["aligned"]) for r in rows),
+            win_shares=triad_rule.win_shares([r["label"] for r in rows], [r["family_id"] for r in rows]),
+        )
+    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=_json_default) + "\n", encoding="utf-8")
+    return summary
+
+
+def write_within_labels(labels_path: Path, dest: Path, arm: str, seed: int) -> Path:
+    """Tag an E2 targeted-label table as within-model post-training records."""
+    from rc.analysis.post_training import dump_records, from_e2_rows
+
+    rows = pd.read_parquet(labels_path).to_dict("records")
+    return dump_records(dest, from_e2_rows(rows, arm=arm, seed=seed, direction="within"))
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------------------------------------------
 
@@ -1424,6 +1593,30 @@ app = typer.Typer(no_args_is_help=True, help="Experiment E2: interchange interve
 ConfigOpt = Annotated[Path, typer.Option("--config", exists=True, dir_okay=False, help="Campaign YAML.")]
 OutOpt = Annotated[Path, typer.Option("--out", file_okay=False, help="Output directory (manifest.json goes here).")]
 DryOpt = Annotated[bool, typer.Option("--dry-run", help="Print the cost estimate and exit without loading a model.")]
+AdapterOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--adapter", exists=True, file_okay=False,
+        help="E4 LoRA adapter directory (rc.run.model.load_adapter). Site and triads stay those of the config or freeze.",
+    ),
+]
+ArmOpt = Annotated[str, typer.Option(help="E4 arm written onto the label file: BIND, SHUF or NEUTRAL.")]
+SeedOpt = Annotated[int | None, typer.Option(help="E4 seed written onto the label file.")]
+
+
+def _with_adapter(cfg: dict[str, Any], adapter: Path | None) -> dict[str, Any]:
+    if adapter is None:
+        return cfg
+    return {**cfg, "adapter": str(adapter)}
+
+
+def _check_arm(arm: str, seed: int | None) -> None:
+    if not arm:
+        return
+    if arm not in E4_ARMS:
+        raise typer.BadParameter(f"arm must be one of {E4_ARMS}")
+    if seed is None:
+        raise typer.BadParameter("--seed is required with --arm")
 
 
 def _load_cfg(path: Path) -> dict[str, Any]:
@@ -1452,7 +1645,26 @@ def _print_estimate(est: dict[str, Any], only: str | None = None) -> None:
 
 
 def _dry_run(cfg: dict[str, Any], only: str) -> None:
+    if cfg.get("adapter"):
+        typer.echo(f"adapter: {cfg['adapter']} (one E4 checkpoint; site and triads are unchanged; "
+                   "multiply gpu_hours by the number of checkpoints)")
     _print_estimate(estimate(cfg, _model_layers(cfg)), only)
+
+
+def _frozen_test_inputs(cfg: dict[str, Any], freeze: str, purpose: str) -> tuple[list[Triad], Intervention]:
+    """Sealed triads and the frozen primary site. Opens the sealed split once."""
+    from rc.analysis.sealed import find_freeze, open_test
+
+    entry = find_freeze(freeze)
+    if entry is None or PREREG_SITES.as_posix() not in (entry.get("files") or {}):
+        raise typer.BadParameter(f"freeze {freeze!r} must exist and cover {PREREG_SITES}")
+    sites = yaml.safe_load((ROOT / PREREG_SITES).read_text(encoding="utf-8"))
+    iv = frozen_intervention(sites)
+    paths = [p for p in open_test(freeze, purpose=purpose) if p.name == cfg["triads_file"]]
+    if len(paths) != 1:
+        raise typer.BadParameter(f"expected one {cfg['triads_file']} in the sealed split, found {len(paths)}")
+    units = [t for t in read_triads(paths[0]) if t.operator in HELDOUT_OPERATORS]
+    return units, iv
 
 
 @app.command("units")
@@ -1463,10 +1675,11 @@ def units_cmd(
     per_family: Annotated[int, typer.Option(help="Triads per family.")] = 3,
     pick: Annotated[int, typer.Option(help="Held-out operators per triad.")] = 2,
     seed: Annotated[int, typer.Option(help="Seed for the reproducible draw.")] = 0,
+    adapter: AdapterOpt = None,
 ) -> None:
     """S7.2: select dev units (per_family triads x pick held-out operators that pass distinctness)."""
     cfg = dict(experiment="e2", stage="units", triads=str(triads), split=split, per_family=per_family, pick=pick,
-               seed=seed)
+               seed=seed, adapter=str(adapter) if adapter else None)
     manifest = write_manifest(out, cfg)
     chosen, report = select_triads(read_triads(triads), split, per_family, pick, HELDOUT_OPERATORS, seed)
     path = write_triads(chosen, out / UNITS_NAME)
@@ -1479,9 +1692,9 @@ def units_cmd(
 @app.command("sweep")
 def sweep_cmd(config: ConfigOpt, out: OutOpt,
               shard: Annotated[str, typer.Option(help="Layer shard i/n (layers with layer % n == i).")] = "0/1",
-              dry_run: DryOpt = False) -> None:
+              dry_run: DryOpt = False, adapter: AdapterOpt = None) -> None:
     """S7.3 sweep: every layer x position x kind, teacher-forced margins only."""
-    cfg = _load_cfg(config)
+    cfg = _with_adapter(_load_cfg(config), adapter)
     if dry_run:
         return _dry_run(cfg, "sweep")
     t0 = time.time()
@@ -1497,10 +1710,10 @@ def sweep_cmd(config: ConfigOpt, out: OutOpt,
 def localize_cmd(
     config: ConfigOpt, out: OutOpt,
     sweep: Annotated[list[Path], typer.Option("--sweep", exists=True, file_okay=False, help="Sweep output dirs.")],
-    dry_run: DryOpt = False,
+    dry_run: DryOpt = False, adapter: AdapterOpt = None,
 ) -> None:
     """S7.3 to S7.5: top sites and DAS with every control, then the pre-specified site rule (proposal)."""
-    cfg = _load_cfg(config)
+    cfg = _with_adapter(_load_cfg(config), adapter)
     if dry_run:
         return _dry_run(cfg, "")
     t0 = time.time()
@@ -1514,37 +1727,86 @@ def localize_cmd(
 
 
 @app.command("write-sites")
-def write_sites_cmd(run: Annotated[Path, typer.Option("--run", exists=True, file_okay=False,
-                                                      help="Localize output dir.")]) -> None:
+def write_sites_cmd(
+    run: Annotated[Path, typer.Option("--run", exists=True, file_okay=False, help="Localize output dir.")],
+    adapter: AdapterOpt = None,
+) -> None:
     """S7.5: copy the localize proposal into prereg/sites.yaml (refused once sites.yaml is frozen)."""
+    if adapter is not None:
+        typer.echo(f"adapter {adapter} ignored; write-sites copies the localize proposal unchanged")
     typer.echo(f"wrote {write_prereg_sites(run)}")
 
 
 @app.command("test")
 def test_cmd(config: ConfigOpt, out: OutOpt,
              freeze: Annotated[str, typer.Option(help="Freeze name that covers prereg/sites.yaml (G1).")] = "G1",
-             dry_run: DryOpt = False) -> None:
+             dry_run: DryOpt = False, adapter: AdapterOpt = None, arm: ArmOpt = "", seed: SeedOpt = None) -> None:
     """S7.7: the frozen site on the sealed test units, every control, both directions."""
-    from rc.analysis.sealed import find_freeze, open_test
-
-    cfg = _load_cfg(config)
+    _check_arm(arm, seed)
+    cfg = _with_adapter(_load_cfg(config), adapter)
     if dry_run:
         return _dry_run(cfg, "test")
-    entry = find_freeze(freeze)
-    if entry is None or PREREG_SITES.as_posix() not in (entry.get("files") or {}):
-        raise typer.BadParameter(f"freeze {freeze!r} must exist and cover {PREREG_SITES}")
-    sites = yaml.safe_load((ROOT / PREREG_SITES).read_text(encoding="utf-8"))
-    iv = frozen_intervention(sites)
+    units, iv = _frozen_test_inputs(cfg, freeze, "E2 test run (runbook S7.7)")
     t0 = time.time()
-    manifest = _start(out, {**cfg, "stage": "test", "freeze": freeze, "site": iv.id})
-    paths = [p for p in open_test(freeze, purpose="E2 test run (runbook S7.7)") if p.name == cfg["triads_file"]]
-    if len(paths) != 1:
-        raise typer.BadParameter(f"expected one {cfg['triads_file']} in the sealed split, found {len(paths)}")
-    units = [t for t in read_triads(paths[0]) if t.operator in HELDOUT_OPERATORS]
+    manifest = _start(out, {**cfg, "stage": "test", "freeze": freeze, "site": iv.id, "arm": arm or None,
+                            "seed": seed})
     loaded = load_model(cfg)
     summary = run_test(loaded, cfg, units, iv, out, log=typer.echo)
+    if arm:
+        assert seed is not None
+        write_within_labels(out / "labels.parquet", out / "post_training.jsonl", arm, seed)
     _finish(manifest, cfg, t0)
     typer.echo(f"{summary['n_units']} units, {summary['n_families']} families; wrote {write_sums(out)}")
+
+
+def _cmap_site(kind: str, layer: int, position: str) -> Intervention:
+    if kind not in ("resid", "attn", "mlp"):
+        raise typer.BadParameter("kind must be resid, attn or mlp")
+    if not position.startswith("pos_"):
+        raise typer.BadParameter("position must be a named position such as pos_read")
+    return Intervention(kind, layer, position)
+
+
+@app.command("cmap")
+def cmap_cmd(
+    config: ConfigOpt, out: OutOpt,
+    adapter: Annotated[Path, typer.Option("--adapter", exists=True, file_okay=False,
+                                           help="E4 LoRA adapter. Base activations are patched into this model and the reverse.")],
+    dry_run: DryOpt = False,
+    arm: ArmOpt = "",
+    seed: SeedOpt = None,
+    freeze: Annotated[str, typer.Option(help="Freeze covering prereg/sites.yaml. Uses that site and the sealed triads.")] = "",
+    triads: Annotated[Path | None, typer.Option("--triads", exists=True, dir_okay=False,
+                                                 help="Triad file for a CPU smoke run. Mutually exclusive with --freeze.")] = None,
+    layer: Annotated[int | None, typer.Option(help="Site layer for a smoke run.")] = None,
+    position: Annotated[str, typer.Option(help="Site position for a smoke run, for example pos_read.")] = "",
+    kind: Annotated[str, typer.Option(help="Site kind for a smoke run: resid, attn or mlp.")] = "",
+) -> None:
+    """Cross-model patch at one site: base into the trained model, and the trained model into base."""
+    _check_arm(arm, seed)
+    cfg = _with_adapter(_load_cfg(config), adapter)
+    if dry_run:
+        typer.echo(f"adapter: {adapter} (one E4 checkpoint; two directions; "
+                   "multiply gpu_hours by the number of checkpoints)")
+        _print_estimate(estimate_cmap(cfg), None)
+        return
+    if bool(freeze) == (triads is not None):
+        raise typer.BadParameter("pass exactly one of --freeze or --triads")
+    if freeze:
+        units, iv = _frozen_test_inputs(cfg, freeze, "E2 cross-model patch (CMAP)")
+    else:
+        if triads is None or layer is None or not position or not kind:
+            raise typer.BadParameter("without --freeze, pass --triads, --layer, --position and --kind")
+        units, iv = read_triads(triads), _cmap_site(kind, layer, position)
+    t0 = time.time()
+    manifest = _start(out, {**cfg, "stage": "cmap", "freeze": freeze or None, "site": iv.id,
+                            "arm": arm or None, "seed": seed})
+    base = load_model({k: v for k, v in cfg.items() if k != "adapter"})
+    trained = load_model(cfg)
+    summary = run_cmap(base, trained, units, iv, out, arm=arm, seed=seed, adapter=str(adapter),
+                       max_new_tokens=int(cfg["max_new_tokens"]), max_rows=int(cfg["max_rows"]), log=typer.echo)
+    _finish(manifest, cfg, t0)
+    typer.echo(f"site {summary['site']}; wrote {out / 'labels.jsonl'} and {write_sums(out)}")
 
 
 @app.command("estimate")
@@ -1553,9 +1815,13 @@ def estimate_cmd(
     out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Write estimate.json here.")] = None,
     from_units: Annotated[bool, typer.Option(help="Measure prompt and suffix lengths on cfg.dev_units.")] = False,
     measure: Annotated[bool, typer.Option(help="Load the model and time passes on this machine.")] = False,
+    adapter: AdapterOpt = None,
 ) -> None:
     """Dry-run cost estimate for every stage (passes, token-rows, GPU hours, rupees)."""
-    cfg = _load_cfg(config)
+    cfg = _with_adapter(_load_cfg(config), adapter)
+    if cfg.get("adapter"):
+        typer.echo(f"adapter: {cfg['adapter']} (one E4 checkpoint; site and triads are unchanged; "
+                   "multiply gpu_hours by the number of checkpoints)")
     stats, n_units, n_train = None, None, None
     n_layers = _model_layers(cfg)
     if from_units or measure:
