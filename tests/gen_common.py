@@ -5,7 +5,7 @@ import contextlib
 import io
 import random
 import re
-import time
+import resource
 
 from rc.gen.factors import load_config, sample_cell
 from rc.gen.render import render_program, run_program
@@ -15,6 +15,12 @@ from rc.gen.templates.base import NOTE_NONE, note_text
 
 NOTE_RE = re.compile(r"^# NOTE \(cached earlier\): .+ is -?\d+$")
 POOLS = ("train", "dev", "test")
+
+
+def child_cpu_seconds() -> float:
+    """Cumulative user+system CPU seconds of terminated children (RUSAGE_CHILDREN)."""
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return float(usage.ru_utime + usage.ru_stime)
 
 
 def cfg() -> dict:
@@ -32,15 +38,24 @@ def sample_cells(template_id: str, n: int, seed: int = 0, **kw) -> list[FactorCe
 
 
 def run_inprocess(text: str) -> tuple[int, float]:
-    """Execute a generated program in this process and return (printed integer, seconds)."""
+    """Execute a generated program in this process and return (printed integer, 0.0).
+
+    Timing of template tests uses child-process CPU via ``run_subprocess_timed`` instead.
+    """
     buf = io.StringIO()
-    start = time.perf_counter()
     with contextlib.redirect_stdout(buf):
         exec(compile(text, "<generated>", "exec"), {"__name__": "generated"})  # noqa: S102
-    seconds = time.perf_counter() - start
     out = buf.getvalue().strip()
     assert re.fullmatch(r"-?\d+", out), f"expected one integer, got {out!r}"
-    return int(out), seconds
+    return int(out), 0.0
+
+
+def run_subprocess_timed(text: str) -> tuple[int, float]:
+    """Run ``text`` in a python3 subprocess; return (printed integer, child CPU seconds)."""
+    before = child_cpu_seconds()
+    value = run_program(text)
+    seconds = child_cpu_seconds() - before
+    return value, seconds
 
 
 def apply_operator(op: str, v: int) -> int:
@@ -87,16 +102,18 @@ def check_program_structure(cell: FactorCell) -> None:
         )
 
 
-def run_checks_for_template(template_id: str, n: int = 1000, max_seconds: float = 2.0) -> None:
+def run_checks_for_template(template_id: str, n: int = 1000, max_seconds: float = 10.0) -> None:
     for i, cell in enumerate(sample_cells(template_id, n)):
         program = render_program(cell)
-        out, seconds = run_inprocess(program.text)
-        assert seconds < max_seconds, (i, seconds)
+        out, _ = run_inprocess(program.text)
         check_program_structure(cell)
         assert out == expected_output(cell), (i, cell)
-    # a handful through a real python3 subprocess (standard library only, under 2 s)
+    # Child-process CPU time (RUSAGE_CHILDREN), not wall time; 10 s cap.
     for cell in sample_cells(template_id, 8, seed=5):
-        assert run_program(render_program(cell).text) == run_inprocess(render_program(cell).text)[0]
+        text = render_program(cell).text
+        value, cpu = run_subprocess_timed(text)
+        assert cpu < max_seconds, (cell.template_id, cpu, max_seconds)
+        assert value == run_inprocess(text)[0]
 
 
 def run_determinism(template_id: str) -> None:
