@@ -37,14 +37,15 @@ data_arms: [BIND, SHUF, NEUTRAL]
 module_arms: [FULL, QK, OV, MLP]
 seeds: [0, 1, 2, 3, 4]
 
-# 15 full-module runs + 9 BIND-restricted runs = 24.
+# 15 FULL x {BIND,SHUF,NEUTRAL} x seeds 0-4 + 18 {QK,OV,MLP} x {BIND,NEUTRAL} x seeds 0-2 = 33.
+# Method-1 gain per arm = BIND minus NEUTRAL within arm and seed (rc.analysis.arms).
 grid:
   full:
     data_arms: [BIND, SHUF, NEUTRAL]
     module_arms: [FULL]
     seeds: [0, 1, 2, 3, 4]
   restricted:
-    data_arms: [BIND]
+    data_arms: [BIND, NEUTRAL]
     module_arms: [QK, OV, MLP]
     seeds: [0, 1, 2]
 
@@ -101,5 +102,5 @@ dry_run:
 
 # Printed by --dry-run.
 reference:
-  s9_12_runs: 24
-  s9_12_note: "this campaign grid: 15 FULL x {BIND,SHUF,NEUTRAL} x seeds 0-4 plus 9 {QK,OV,MLP} x BIND x seeds 0-2"
+  s9_12_runs: 33
+  s9_12_note: "this campaign grid: 15 FULL x {BIND,SHUF,NEUTRAL} x seeds 0-4 plus 18 {QK,OV,MLP} x {BIND,NEUTRAL} x seeds 0-2; method-1 gain = BIND minus NEUTRAL within arm and seed"

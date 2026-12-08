@@ -114,25 +114,30 @@ def test_cli_dry_run_and_write(train_store, tmp_path):
     validate_items(items)
 
 
-def test_e4_qwen_grid_is_twenty_four_runs():
+def test_e4_qwen_grid_is_thirty_three_runs():
     cfg = resolve_config(yaml.safe_load(E4_QWEN.read_text(encoding="utf-8")))
     runs = expand_grid(cfg)
-    assert len(runs) == 24
+    assert len(runs) == 33
     full = [r for r in runs if r.get("block") == "full" or r["module_arm"] == "FULL"]
     restricted = [r for r in runs if r["module_arm"] in ("QK", "OV", "MLP")]
     assert len(full) == 15
-    assert len(restricted) == 9
-    assert {r["data_arm"] for r in restricted} == {"BIND"}
+    assert len(restricted) == 18
+    assert {r["data_arm"] for r in restricted} == {"BIND", "NEUTRAL"}
     assert {r["seed"] for r in restricted} == {0, 1, 2}
     assert {r["seed"] for r in full} == {0, 1, 2, 3, 4}
+    # Method-1 needs BIND and NEUTRAL paired within each restricted arm and seed.
+    for module in ("QK", "OV", "MLP"):
+        for seed in (0, 1, 2):
+            arms = {r["data_arm"] for r in restricted if r["module_arm"] == module and r["seed"] == seed}
+            assert arms == {"BIND", "NEUTRAL"}
     # Launched list equals the grid (not the 3x4x5 = 60 cartesian product).
     assert len(runs) != len(cfg["data_arms"]) * len(cfg["module_arms"]) * len(cfg["seeds"])
 
 
-def test_e4_train_dry_run_prints_twenty_four():
+def test_e4_train_dry_run_prints_thirty_three():
     runner = CliRunner()
     res = runner.invoke(app, ["e4", "train", "--config", str(E4_QWEN), "--dry-run"])
     assert res.exit_code == 0, res.output
-    assert "24 runs" in res.output
+    assert "33 runs" in res.output
     assert "GPU hours" in res.output or "hours" in res.output.lower()
     assert "Rs" in res.output
