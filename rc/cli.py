@@ -543,5 +543,62 @@ def analyse_arms(
         raise typer.Exit(code=1) from None
 
 
+@analyse.command("lowrank")
+def analyse_lowrank(
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", exists=True, dir_okay=False, help="E4 campaign YAML (checkpoint_dense)."),
+    ] = None,
+    checkpoints: Annotated[
+        Path | None,
+        typer.Option("--checkpoints", exists=True, dir_okay=False, help="E4 checkpoints.json for one run."),
+    ] = None,
+    recoveries: Annotated[
+        Path | None,
+        typer.Option("--recoveries", exists=True, dir_okay=False,
+                      help="JSON list of cue-free recovery rates, one per checkpoint."),
+    ] = None,
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Directory for lowrank.json.")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print Direction-12 extra checkpoint/eval cost.")] = False,
+) -> None:
+    """SVD of LoRA deltas across dense checkpoints (Direction 12 stand-in for SPD)."""
+    from rc.analysis import lowrank as lowrank_analysis
+
+    if dry_run:
+        est = lowrank_analysis.dry_run_cost(config_path=config)
+        typer.echo(lowrank_analysis.format_dry_run(est))
+        return
+    if checkpoints is None or out is None:
+        raise typer.BadParameter("--checkpoints and --out are required unless --dry-run")
+    rows = lowrank_analysis.load_checkpoints_json(checkpoints)
+    rec = None
+    if recoveries is not None:
+        raw = json.loads(Path(recoveries).read_text(encoding="utf-8"))
+        if not isinstance(raw, list):
+            raise typer.BadParameter("--recoveries must be a JSON list of floats")
+        rec = [float(x) for x in raw]
+    manifest = write_manifest(out, {"command": "analyse lowrank", "checkpoints": str(checkpoints)})
+    report = lowrank_analysis.analyse_run(rows, recoveries=rec)
+    path = lowrank_analysis.write_report(report, out)
+    finish_manifest(manifest)
+    align = report.get("step_alignment") or {}
+    typer.echo(f"checkpoints={report['n_checkpoints']} aligned={align.get('aligned')} wrote {path}")
+    typer.echo(report["spd_stand_in"])
+
+
+@analyse.command("funcmap")
+def analyse_funcmap(
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print Direction-10 activation/interchange cost.")] = True,
+) -> None:
+    """Functional correspondence vs CKA across E4 arms (Direction 10). Default is dry-run."""
+    from rc.analysis import funcmap as funcmap_analysis
+
+    if dry_run:
+        est = funcmap_analysis.dry_run_cost()
+        typer.echo(funcmap_analysis.format_dry_run(est))
+        return
+    raise typer.BadParameter("full funcmap analysis needs arm/seed activation stacks; use the library API")
+
+
 if __name__ == "__main__":
     app()

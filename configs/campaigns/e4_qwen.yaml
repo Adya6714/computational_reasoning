@@ -70,7 +70,16 @@ train:
   max_steps: null
   dtype: bfloat16
 
+# Default schedule for every run (design / runbook).
 checkpoint_fractions: [0.0, 0.10, 0.25, 0.50, 1.0]
+# Direction 12: denser saves for ONE FULL-BIND seed only; other runs keep checkpoint_fractions.
+# SVD of each LoRA delta (rc.analysis.lowrank) is a cheaper stand-in for SPD on these checkpoints.
+checkpoint_dense:
+  data_arm: BIND
+  module_arm: FULL
+  seed: 0
+  every: 0.02
+  eval_n: 200          # fixed cue-free dev slice for the recovery curve
 
 gate:
   min_parse_rate: 0.98

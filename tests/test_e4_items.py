@@ -9,7 +9,7 @@ import yaml
 from typer.testing import CliRunner
 
 from rc.cli import app
-from rc.exp.e4_train import expand_grid, resolve_config, validate_items
+from rc.exp.e4_train import dense_fractions, expand_grid, fractions_for_run, resolve_config, validate_items
 from rc.gen.e4_items import TRAIN_OPERATORS, convert_row, convert_rows, generate_e4_items
 from rc.gen.factors import load_config
 from rc.gen.items import generate_items
@@ -118,6 +118,11 @@ def test_e4_qwen_grid_is_thirty_three_runs():
     cfg = resolve_config(yaml.safe_load(E4_QWEN.read_text(encoding="utf-8")))
     runs = expand_grid(cfg)
     assert len(runs) == 33
+    dense = cfg["checkpoint_dense"]
+    assert dense["data_arm"] == "BIND" and dense["module_arm"] == "FULL" and int(dense["seed"]) == 0
+    assert float(dense["every"]) == 0.02
+    assert fractions_for_run(cfg, "BIND", "FULL", 0) == dense_fractions(0.02)
+    assert fractions_for_run(cfg, "BIND", "FULL", 1) == list(cfg["checkpoint_fractions"])
     full = [r for r in runs if r.get("block") == "full" or r["module_arm"] == "FULL"]
     restricted = [r for r in runs if r["module_arm"] in ("QK", "OV", "MLP")]
     assert len(full) == 15

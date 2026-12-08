@@ -458,6 +458,34 @@ def checkpoint_steps(total: int, fractions) -> dict[int, list[float]]:
     return dict(sorted(out.items()))
 
 
+def dense_fractions(every: float = 0.02) -> list[float]:
+    """Fractions ``0, every, 2*every, ..., 1`` inclusive (Direction 12 every-2% schedule)."""
+    step = float(every)
+    if not 0.0 < step <= 1.0:
+        raise ValueError(f"checkpoint every={every} must be in (0, 1]")
+    n = int(round(1.0 / step))
+    if abs(n * step - 1.0) > 1e-9:
+        raise ValueError(f"checkpoint every={every} must divide 1.0 evenly")
+    return [round(i * step, 10) for i in range(n + 1)]
+
+
+def fractions_for_run(cfg: dict[str, Any], data_arm: str, module_arm: str, seed: int) -> list[float]:
+    """Default ``checkpoint_fractions``, or the dense schedule when this run matches ``checkpoint_dense``."""
+    base = [float(f) for f in cfg["checkpoint_fractions"]]
+    dense = cfg.get("checkpoint_dense")
+    if not isinstance(dense, dict) or not dense:
+        return base
+    if dense.get("seed") is None:
+        return base
+    if (
+        str(dense.get("data_arm", "")).upper() == str(data_arm).upper()
+        and str(dense.get("module_arm", "")).upper() == str(module_arm).upper()
+        and int(dense["seed"]) == int(seed)
+    ):
+        return dense_fractions(float(dense.get("every", 0.02)))
+    return base
+
+
 def total_steps(n_items: int, batch_size: int, epochs: int, max_steps: int | None = None) -> int:
     """Optimizer steps: ``max_steps`` if set, else ceil(n / batch) * epochs."""
     return int(max_steps) if max_steps else math.ceil(n_items / batch_size) * int(epochs)
@@ -770,7 +798,8 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
         name = f"{data_arm}-{module_arm}-s{seed}"
         echo(f"run {name}: rank {plans[module_arm].rank}, {plans[module_arm].trainable:,} trainable params")
         loaded = _load_base(cfg)
-        model, rec = train_run(loaded, rows, plans[module_arm], cfg["train"], cfg["checkpoint_fractions"],
+        fractions = fractions_for_run(cfg, data_arm, module_arm, seed)
+        model, rec = train_run(loaded, rows, plans[module_arm], cfg["train"], fractions,
                                out / "runs" / name, seed, float(cfg["lora"]["dropout"]), echo)
         ev = evaluate_clean(model, loaded.tok, eval_items, int(gc["max_new_tokens"]), loaded.cfg.device)
         gate = gate_check(ev, base_eval, float(gc["min_parse_rate"]), float(gc["max_clean_acc_delta_points"]))
