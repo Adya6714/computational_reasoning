@@ -1,0 +1,57 @@
+# Representation analyses (helix, J-lens, MLP neurons)
+
+Status: proposed. Implemented in `rc/repr/`. Not yet frozen into `prereg/ledger.jsonl`.
+
+These analyses ask how the queried variable's value is written in the residual stream and MLP
+neuron basis on StaleState-Py items, and whether those coordinates are causally used for
+PERSIST versus SWITCH_JUSTIFIED behaviour. Labels and grades come only from program execution
+(`rc.analysis.triad_rule`, E0 outcomes). They are never taken from an LLM.
+
+## Ideas
+
+| ID | Claim source | Module |
+| --- | --- | --- |
+| I1 | Kantamneni & Tegmark, arXiv 2502.00873 | `rc/repr/helix.py` |
+| I2 | Gurnee et al., arXiv 2607.15495 | `rc/repr/jlens.py` |
+| I3 | Arora et al., arXiv 2601.22594; Anthropic neuron-basis 2026 | `rc/repr/neurons.py` |
+
+Logging prerequisite (E0 one-pass cache): residual stream at every layer at `pos_update`, every
+`pos_note_k`, `pos_read`, and `pos_pre_answer`; MLP post-activation neurons at `pos_read` and
+`pos_pre_answer`; fp16; 8 MB/item budget (`rc.run.cache.MAX_ITEM_BYTES`). Metrics are unchanged.
+
+## Hypotheses
+
+| ID | Claim |
+| --- | --- |
+| H-I1a | At mid layers on `pos_read`, the helix fit (T = 2, 5, 10, 100 + linear) explains more residual variance than the shuffled-value control. |
+| H-I1b | Helix-subspace patches on E2 triads produce a higher instruction-transfer win share than orthogonal-complement patches of the same rank. |
+| H-I1c | The geometric instruction prediction (recipient helix rotated by the donor's update amount) matches the triad_rule `instruction` label more often than a value-copy baseline. |
+| H-I2a | On items whose true and stale first digits differ, the J-lens true-minus-stale margin at mid layers is higher on SWITCH_JUSTIFIED trials than on PERSIST trials. |
+| H-I2b | The logit-lens baseline (J = I) shows a smaller PERSIST-versus-SWITCH separation than the fitted J-lens at the best mid layer. |
+| H-I3a | Ablating the top-k stale-writing MLP neurons at `pos_read` / `pos_pre_answer` reduces the PERSIST rate more than ablating k random neurons. |
+| H-I3b | The top-k stale-writing neurons' down-projection vectors have a higher J-lens share on the stale-value first token than random directions. |
+| H-I3c | On an E4 LoRA checkpoint, the share of down-projection delta norm on those top-k neurons exceeds the share on k random neurons. |
+
+PI's prediction: _(empty; PENDING-PI)_
+
+## Numeric criteria (proposed; PENDING-PI)
+
+All intervals are family-bootstrap 95% expanded-percentile intervals
+(`rc.analysis.stats.family_bootstrap`, `weighting=family` unless noted). Default
+`alpha = 0.05`, `n_boot = 4000`, `min_families = 5`. Fewer than 5 families yields no interval and
+cannot support a hypothesis.
+
+1. **H-I1a** passes when, averaging over a pre-registered mid-layer band, mean `r2_helix - r2_shuffled` has family-bootstrap `lo > 0` (item-level R² differences clustered by family when multiple items share a family; otherwise site-level mean with a sign check against the PCA baseline reported alongside).
+2. **H-I1b** passes when the family-bootstrap CI for (instruction win share under `helix_only`) − (instruction win share under `ortho_only`) has `lo > min_margin` (default `min_margin = 0.0`).
+3. **H-I1c** passes when the agreement rate of the geometric instruction prediction with `instruction` labels exceeds the value-copy baseline by a CI with `lo > 0`.
+4. **H-I2a** passes when the family-bootstrap CI for (SWITCH_JUSTIFIED mean J-lens margin) − (PERSIST mean J-lens margin) at the pre-registered layer has `lo > 0`. The first-digit filter and its keep-rate are logged (`rc.repr.jlens.filter_first_digit_items`).
+5. **H-I2b** passes when the H-I2a contrast for the fitted J-lens exceeds the same contrast for the logit lens by a CI with `lo > 0`.
+6. **H-I3a** passes when the family-bootstrap CI for (PERSIST-rate change under top-k ablation) − (change under random-k ablation) has `hi < 0` (top-k reduces PERSIST more). Default `k = 50`.
+7. **H-I3b** passes when mean J-share excess over random directions has `lo > 0`.
+8. **H-I3c** passes when LoRA delta-norm excess of top-k over random has `lo > 0` (seed-averaged when multiple E4 seeds exist).
+
+`min_margin`, mid-layer band, and `k` remain proposed until PI freeze.
+
+## PI prediction
+
+Hypothesis:
