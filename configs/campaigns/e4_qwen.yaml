@@ -1,0 +1,107 @@
+# E4 train-for-recovery, Qwen3-4B (design E4, runbook S9.9–S9.14).
+# Price it before any GPU launch. Nothing here loads a model:
+#
+#   uv run rc analyse arms --config configs/campaigns/e4_qwen.yaml --dry-run
+#
+# Training items come only from the train split, via rc gen items. Never dev or test:
+#
+#   uv run rc gen items --config configs/gen/tier1.yaml --split train \
+#       --families 60 --per-family 25 --out store/train
+#
+# That writes store/train/items.jsonl.zst. E4 training reads the E4 item schema
+# (id, context, question, answer, options, entity, entities) at the path below,
+# built from that train file only. Each item has exactly 3 candidate keys.
+# Cue-free test families stay sealed until G2 is signed. S9.13 dev gate items are
+# a separate file; they are not set here, and they are not the training set.
+#
+# `grid` is the campaign. `rc e4 train` still crosses data_arms × module_arms × seeds
+# and would launch the SHUF-restricted runs the design does not ask for. Do not
+# launch `rc e4 train` on this file until the trainer reads `grid`.
+
+experiment: e4
+model: qwen3-4b
+device: cuda
+local_files_only: false
+
+item_split: train
+items: ../../store/train/e4_items.jsonl
+items_n: 6000
+items_gen: "uv run rc gen items --config configs/gen/tier1.yaml --split train --families 60 --per-family 25 --out store/train"
+
+# SHUF draws the cue key uniformly from the item's 3 keys (rc.exp.e4_train._shuffled_entities),
+# independent of the true key, so about one third of cues are correct. Not a within-group derangement.
+shuf:
+  scheme: uniform
+  n_keys: 3
+
+data_arms: [BIND, SHUF, NEUTRAL]
+module_arms: [FULL, QK, OV, MLP]
+seeds: [0, 1, 2, 3, 4]
+
+# Lane m1: 5 paired seeds on full and restricted arms. Design E4 / S9.12 uses 3 restricted
+# seeds (0–2); the dry run prints that counterfactual. SHUF is full-module only.
+grid:
+  full:
+    data_arms: [BIND, SHUF, NEUTRAL]
+    module_arms: [FULL]
+    seeds: [0, 1, 2, 3, 4]
+  restricted:
+    data_arms: [BIND, NEUTRAL]
+    module_arms: [QK, OV, MLP]
+    seeds: [0, 1, 2, 3, 4]
+
+# PI decisions for this campaign: AdamW, 3% linear warmup, cosine decay, grad clip 1.0,
+# weight decay 0.01, alpha = 2 × rank. alpha_rule ratio keeps alpha = 2 × the restricted rank.
+lora:
+  rank: 16
+  alpha: 32
+  dropout: 0.0
+  alpha_rule: ratio
+  match_tolerance: 0.05
+
+train:
+  optimizer: AdamW
+  lr: 1.0e-4
+  epochs: 3
+  batch_size: 16
+  weight_decay: 0.01
+  warmup_fraction: 0.03
+  lr_schedule: cosine
+  grad_clip: 1.0
+  max_steps: null
+  dtype: bfloat16
+
+checkpoint_fractions: [0.0, 0.10, 0.25, 0.50, 1.0]
+
+gate:
+  min_parse_rate: 0.98
+  max_clean_acc_delta_points: 2.0
+  max_new_tokens: 8          # configs/models/qwen3-4b.yaml
+
+determinism:
+  steps: 50
+  data_arm: BIND
+  module_arm: FULL
+
+cost:
+  gpu: A100-40GB
+  rupees_per_gpu_hour: 84.0     # JarvisLabs on-demand, before GST (6 Dec 2026)
+  gst: 0.18
+  budget_rupees: 892            # design stage table: 9 A100 hours × Rs 84 × 1.18
+  n_params: 4.02e9
+  peak_tflops: 312              # A100 bf16
+  mfu: 0.35                     # E0 assumption; replace after the first timed E4 step
+  tokens_per_item: 600
+  flops_per_token_factor: 6     # forward and backward through the frozen base
+  design_hours_per_run: 0.25    # design stage table
+  setup_hours: 0.5
+
+dry_run:
+  n_items: 6000
+  batch_size: 16
+  epochs: 3
+
+# Printed by --dry-run. S9.12 is 15 full-module runs plus 18 restricted runs (3 seeds).
+reference:
+  s9_12_runs: 33
+  s9_12_note: "design E4 / S9.12 is 15 full-module runs plus 18 restricted runs at 3 seeds; this grid uses 5 paired seeds on the restricted arms"

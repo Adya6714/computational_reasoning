@@ -355,5 +355,28 @@ def gate_check(
         raise typer.Exit(code=1 if overall == "fail" else 3)
 
 
+@analyse.command("arms")
+def analyse_arms(
+    config: Annotated[Path | None, typer.Option("--config", exists=True, dir_okay=False, help="E4 campaign YAML.")]
+    = None,
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Directory for the report or the estimate.")]
+    = None,
+    e4_out: Annotated[Path | None, typer.Option("--e4-out", exists=True, help="rc e4 train directory or summary.json.")]
+    = None,
+    e5_out: Annotated[Path | None, typer.Option("--e5-out", exists=True, help="rc e5 attrib summary.json or its directory.")]
+    = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print GPU hours and rupees. Load no model.")] = False,
+    metric: Annotated[str, typer.Option(help="Method 2 metric in the E5 summary.")] = "tf_margin",
+) -> None:
+    """Restricted-arm share of FULL's recovery gain, and agreement with E5 method 2."""
+    from rc.analysis.arms import run_cli
+
+    try:
+        run_cli(config, out, e4_out, e5_out, dry_run, metric, echo=typer.echo)
+    except (ValueError, FileNotFoundError) as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+
 if __name__ == "__main__":
     app()
