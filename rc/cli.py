@@ -210,6 +210,92 @@ def gen_balance(
     typer.echo(f"min {min(values)}, max {max(values)}, spread {max(values) - min(values)}")
 
 
+@gen.command("e0-items")
+def gen_e0_items(
+    out: Annotated[
+        Path | None, typer.Option("--out", file_okay=False, help="Directory for items.jsonl.zst and rejections.jsonl.")
+    ] = None,
+    n: Annotated[int, typer.Option(help="How many dev items to accept.")] = 1200,
+    seed: Annotated[int, typer.Option(help="Seed for families and numbers.")] = 0,
+    split: Annotated[str, typer.Option(help="Name pool. dev is the E0 split; test is refused.")] = "dev",
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the balance and a Rs 0 cost. Execute nothing.")]
+    = False,
+    config: GenConfigOpt = DEFAULT_GEN_CONFIG,
+) -> None:
+    """Generate single E0 items (no triads, no donors) with oracle answers and rival edits."""
+    from rc.gen.e0_items import dry_run_report, generate_e0_items
+    from rc.gen.factors import load_config as load_gen_config
+    from rc.gen.render import git_commit
+    from rc.gen.splits import SPLITS
+
+    if split not in SPLITS:
+        raise typer.BadParameter(f"split must be one of {SPLITS}")
+    cfg = load_gen_config(config)
+    if dry_run:
+        for line in dry_run_report(cfg, n=n, seed=seed, split=split):
+            typer.echo(line)
+        return
+    if out is None:
+        raise typer.BadParameter("--out is required unless --dry-run")
+    if split == "test":
+        raise typer.BadParameter("e0-items does not write the sealed test split")
+    run_config = {**cfg, "command": "e0-items", "seed": seed, "split": split, "n": n, "device": "cpu"}
+    manifest = write_manifest(out, run_config)
+    typer.echo(f"manifest: {manifest}")
+    result = generate_e0_items(cfg, out_dir=out, n=n, seed=seed, split=split, commit=git_commit(), echo=typer.echo)
+    notes: dict[str, int] = {}
+    for row in result.records:
+        note = row["item"]["cell"]["note"]
+        notes[note] = notes.get(note, 0) + 1
+    typer.echo(
+        f"{len(result.records)} items, {len(result.plan.families)} families, "
+        f"rejections {len(result.rejections)} ({notes})"
+    )
+    for name, path in result.files.items():
+        typer.echo(f"  {name}: {path}")
+    typer.echo("cost: Rs 0 (CPU only, no GPU, no API)")
+    finish_manifest(manifest)
+
+
+DEFAULT_PROMPT = Path(__file__).resolve().parents[1] / "prereg" / "prompt.yaml"
+
+
+@gen.command("export-frontier")
+def gen_export_frontier(
+    items: Annotated[Path, typer.Option("--items", exists=True, help="E0 item file or directory (not a triad store).")],
+    out: Annotated[
+        Path | None, typer.Option("--out", file_okay=False, help="Directory for the prompt file and the answer key.")
+    ] = None,
+    n: Annotated[int, typer.Option(help="How many prompts to write.")] = 50,
+    seed: Annotated[int, typer.Option(help="Seed for the stratified sample.")] = 0,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Estimate tokens and print Rs 0. Write nothing and call no API.")
+    ] = False,
+    prompt: Annotated[
+        Path, typer.Option("--prompt", exists=True, dir_okay=False, help="Prompt YAML. Default prereg/prompt.yaml.")
+    ] = DEFAULT_PROMPT,
+) -> None:
+    """Write numbered frontier prompts and a separate answer key. No API call."""
+    from rc.gen.frontier import export_frontier
+
+    try:
+        result = export_frontier(items, n=n, seed=seed, out_dir=out, prompt_path=prompt, dry_run=dry_run)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if not dry_run:
+        if out is None:
+            raise typer.BadParameter("--out is required unless --dry-run")
+        manifest = write_manifest(
+            out, {"command": "export-frontier", "n": n, "seed": seed, "items": str(items), "device": "cpu"}
+        )
+        typer.echo(f"manifest: {manifest}")
+        for name, path in result.files.items():
+            typer.echo(f"  {name}: {path}")
+        finish_manifest(manifest)
+    for line in result.report:
+        typer.echo(line)
+
+
 RunsOpt = Annotated[list[Path], typer.Option("--runs", help="Run or analysis folders (repeat, or list after it).")]
 MoreRuns = Annotated[list[Path] | None, typer.Argument(help="More folders, so --runs a b c works.", show_default=False)]
 
