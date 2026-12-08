@@ -19,6 +19,26 @@ Logging prerequisite (E0 one-pass cache): residual stream at every layer at `pos
 `pos_note_k`, `pos_read`, and `pos_pre_answer`; MLP post-activation neurons at `pos_read` and
 `pos_pre_answer`; fp16; 8 MB/item budget (`rc.run.cache.MAX_ITEM_BYTES`). Metrics are unchanged.
 
+### J-lens fit (I2; first-order Gurnee approx)
+
+Per layer we store a `[K, d_model]` matrix of rows. For each target token `k` in a configurable
+set (default: digit strings `0`–`9` and first tokens of the integers `0`–`200`), one backward
+pass computes
+
+`s_k = sum_{t'} W_U[k] · h_final,t'`
+
+with **no final RMSNorm**, then reads `∂s_k / ∂h_{l,t}` at every layer. Causality gives
+`t' >= t` automatically. Each source position `t` is divided by `(T - t)`; rows are averaged
+over positions then prompts. Skipping the final norm is a first-order approximation of
+Gurnee et al. (arXiv 2607.15495) that keeps the map linear so one VJP covers all layers.
+Outer-product residual estimators are not used.
+
+### Attribution pairs
+
+`rc gen e0-items --pairs` writes `pairs.jsonl.zst` alongside the main E0 file: for every
+`stale_wrong` item, a twin with `note=none` (identical otherwise) linked by `pair_id`. E0
+round-1 balance is unchanged.
+
 ## Hypotheses
 
 | ID | Claim |

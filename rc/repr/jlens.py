@@ -1,11 +1,22 @@
 """I2: Jacobian lens (Gurnee et al., arXiv 2607.15495).
 
-J_l = mean over t, t' >= t and prompts of dh_final,t' / dh_l,t, on a configurable
-corpus of generic prompts (default 1,000), cached per layer. Readout:
-softmax(W_U norm(J_l h_l)). The "number race" scores, per layer, the first token of
-the true value versus the stale value; only items whose first digits differ are kept
-(filter logged). PERSIST versus SWITCH_JUSTIFIED trials are compared with
-family-bootstrap CIs. Logit lens (J = I) is the baseline.
+Per layer we store a [K, d_model] matrix of J-lens *rows*: for each target token k in a
+configurable set, the row is the mean over prompts and source positions t of
+
+    (1 / |{t' : t' >= t}|) * ∂s_k / ∂h_{l,t}
+
+where ``s_k = sum_{t'} W_U[k] · h_final,t'`` with **no final RMSNorm**. That is a
+first-order approximation of the Gurnee et al. readout (arXiv 2607.15495): skipping the
+norm keeps the map linear in h_final so one backward pass yields exact VJPs for every
+layer (causality gives t' >= t automatically).
+
+Fit by autograd vector-Jacobian products (not outer products of residuals). Default
+token set: digit strings ``0``–``9`` and the first tokens of the integers ``0``–``200``.
+
+The number race scores the first token of the true value versus the stale value; only
+items whose first digits differ are kept (filter logged). PERSIST versus
+SWITCH_JUSTIFIED trials are compared with family-bootstrap CIs. Logit lens (read W_U
+directly on h, J = I in spirit) is the baseline.
 
 Must not import torch at module top level; must never import rc.grading.
 """
@@ -23,6 +34,8 @@ import numpy as np
 from rc.analysis.stats import family_bootstrap
 
 DEFAULT_N_PROMPTS = 1000
+DEFAULT_DIGIT_MAX = 9
+DEFAULT_INT_MAX = 200
 PERSIST = "PERSIST"
 SWITCH_JUSTIFIED = "SWITCH_JUSTIFIED"
 JLENS = "jlens"
@@ -31,27 +44,40 @@ LOGIT_LENS = "logit_lens"
 
 @dataclass(frozen=True)
 class JLens:
-    """Cached mean Jacobian for one layer: maps h_l -> final residual, shape [d, d]."""
+    """Cached J-lens rows for one layer: [K, d_model], one row per target token."""
 
     layer: int
-    matrix: np.ndarray
+    matrix: np.ndarray  # [K, d_model]
+    token_ids: tuple[int, ...]
     n_prompts: int
-    n_pairs: int
+    n_positions: int
     sha256: str
 
     @property
     def d_model(self) -> int:
+        return int(self.matrix.shape[1])
+
+    @property
+    def n_tokens(self) -> int:
         return int(self.matrix.shape[0])
 
 
-def _matrix_sha(J: np.ndarray) -> str:
-    return hashlib.sha256(np.ascontiguousarray(J.astype(np.float64)).tobytes()).hexdigest()
+def _matrix_sha(J: np.ndarray, token_ids: Sequence[int]) -> str:
+    """Checksum of the float32 payload we persist (stable across save/load)."""
+    h = hashlib.sha256()
+    h.update(np.ascontiguousarray(J.astype(np.float32)).tobytes())
+    h.update(np.asarray(list(token_ids), dtype=np.int64).tobytes())
+    return h.hexdigest()
 
 
-def identity_lens(d_model: int, layer: int = -1) -> JLens:
-    """Logit-lens baseline: J = I."""
-    J = np.eye(d_model, dtype=np.float64)
-    return JLens(layer=layer, matrix=J, n_prompts=0, n_pairs=0, sha256=_matrix_sha(J))
+def identity_lens(d_model: int, token_ids: Sequence[int] | None = None, layer: int = -1) -> JLens:
+    """Placeholder lens with zero rows (logit-lens baseline does not use this matrix)."""
+    toks = tuple(int(t) for t in (token_ids or ()))
+    K = len(toks) if toks else d_model
+    J = np.zeros((K, d_model), dtype=np.float64)
+    if not toks:
+        toks = tuple(range(K))
+    return JLens(layer=layer, matrix=J, token_ids=toks, n_prompts=0, n_positions=0, sha256=_matrix_sha(J, toks))
 
 
 def cache_path(cache_dir: str | Path, layer: int, tag: str = "jlens") -> Path:
@@ -59,14 +85,28 @@ def cache_path(cache_dir: str | Path, layer: int, tag: str = "jlens") -> Path:
 
 
 def save_jlens(lens: JLens, cache_dir: str | Path, tag: str = "jlens") -> Path:
-    """Write one layer's J matrix (and a small json sidecar)."""
+    """Write one layer's J rows (and a small json sidecar)."""
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     path = cache_path(cache_dir, lens.layer, tag)
-    np.savez_compressed(path, matrix=lens.matrix.astype(np.float32), layer=np.int32(lens.layer),
-                        n_prompts=np.int32(lens.n_prompts), n_pairs=np.int32(lens.n_pairs))
-    meta = dict(layer=lens.layer, n_prompts=lens.n_prompts, n_pairs=lens.n_pairs,
-                sha256=lens.sha256, d_model=lens.d_model)
+    np.savez_compressed(
+        path,
+        matrix=lens.matrix.astype(np.float32),
+        token_ids=np.asarray(lens.token_ids, dtype=np.int64),
+        layer=np.int32(lens.layer),
+        n_prompts=np.int32(lens.n_prompts),
+        n_positions=np.int32(lens.n_positions),
+    )
+    meta = dict(
+        layer=lens.layer,
+        n_prompts=lens.n_prompts,
+        n_positions=lens.n_positions,
+        sha256=lens.sha256,
+        d_model=lens.d_model,
+        n_tokens=lens.n_tokens,
+        token_ids=list(lens.token_ids),
+        note="rows are VJPs of s_k = sum_t' W_U[k]·h_final,t' (no final norm; first-order Gurnee approx)",
+    )
     path.with_suffix(".json").write_text(json.dumps(meta, sort_keys=True) + "\n", encoding="utf-8")
     return path
 
@@ -75,36 +115,44 @@ def load_jlens(cache_dir: str | Path, layer: int, tag: str = "jlens") -> JLens:
     path = cache_path(cache_dir, layer, tag)
     with np.load(path) as z:
         J = z["matrix"].astype(np.float64)
+        token_ids = tuple(int(x) for x in z["token_ids"].tolist())
         n_prompts = int(z["n_prompts"])
-        n_pairs = int(z["n_pairs"])
-    return JLens(layer=int(layer), matrix=J, n_prompts=n_prompts, n_pairs=n_pairs, sha256=_matrix_sha(J))
+        n_positions = int(z["n_positions"]) if "n_positions" in z.files else int(z.get("n_pairs", 0))
+    return JLens(
+        layer=int(layer),
+        matrix=J,
+        token_ids=token_ids,
+        n_prompts=n_prompts,
+        n_positions=n_positions,
+        sha256=_matrix_sha(J, token_ids),
+    )
 
 
 def rms_norm(x: np.ndarray, eps: float = 1e-6) -> np.ndarray:
-    """RMSNorm over the last axis (matches common final-layer norms used before W_U)."""
+    """RMSNorm over the last axis (logit-lens baseline only; fitted J-lens skips this)."""
     x = np.asarray(x, dtype=np.float64)
     scale = np.sqrt(np.mean(x ** 2, axis=-1, keepdims=True) + eps)
     return x / scale
 
 
 def apply_jlens(lens: JLens, h: np.ndarray) -> np.ndarray:
-    """Transport residual h [... , d] through J: (... , d)."""
+    """Score target tokens: (... , K) = h @ J.T for residual h [... , d]."""
     H = np.asarray(h, dtype=np.float64)
     return H @ lens.matrix.T
 
 
 def readout_logits(W_U: np.ndarray, h_final: np.ndarray, *, do_norm: bool = True) -> np.ndarray:
-    """Logits = W_U @ norm(h). W_U is [V, d]; h_final is [..., d]."""
+    """Logits = W_U @ norm(h). W_U is [V, d]; h_final is [..., d]. Used by the logit lens."""
     H = rms_norm(h_final) if do_norm else np.asarray(h_final, dtype=np.float64)
     return H @ np.asarray(W_U, dtype=np.float64).T
 
 
-def readout_probs(W_U: np.ndarray, lens: JLens, h: np.ndarray, *, do_norm: bool = True) -> np.ndarray:
-    """softmax(W_U norm(J h))."""
-    logits = readout_logits(W_U, apply_jlens(lens, h), do_norm=do_norm)
-    logits = logits - np.max(logits, axis=-1, keepdims=True)
-    exp = np.exp(logits)
-    return exp / exp.sum(axis=-1, keepdims=True)
+def jlens_token_scores(lens: JLens, h: np.ndarray) -> dict[int, float]:
+    """Map token_id -> J-lens score for a single residual vector."""
+    scores = apply_jlens(lens, h)
+    if scores.ndim != 1:
+        raise ValueError(f"expected a single residual, got scores shape {scores.shape}")
+    return {int(tok): float(scores[i]) for i, tok in enumerate(lens.token_ids)}
 
 
 def first_token_ids(tokenizer, values: Sequence[int | str]) -> list[int]:
@@ -115,6 +163,24 @@ def first_token_ids(tokenizer, values: Sequence[int | str]) -> list[int]:
         if not ids:
             raise ValueError(f"value {v!r} tokenizes to empty")
         out.append(int(ids[0]))
+    return out
+
+
+def default_target_token_ids(
+    tokenizer,
+    *,
+    digit_max: int = DEFAULT_DIGIT_MAX,
+    int_max: int = DEFAULT_INT_MAX,
+) -> list[int]:
+    """Unique first-token ids of digit strings 0..digit_max and integers 0..int_max."""
+    values: list[str] = [str(d) for d in range(int(digit_max) + 1)]
+    values.extend(str(i) for i in range(int(int_max) + 1))
+    seen: set[int] = set()
+    out: list[int] = []
+    for tok in first_token_ids(tokenizer, values):
+        if tok not in seen:
+            seen.add(tok)
+            out.append(tok)
     return out
 
 
@@ -147,35 +213,46 @@ def filter_first_digit_items(
         n_dropped=dropped,
         keep_rate=float(len(kept) / len(records)) if records else float("nan"),
     )
-    print(f"jlens number-race filter: kept {log['n_kept']}/{log['n_in']} "
-          f"(dropped {log['n_dropped']} with identical first digits)")
+    print(
+        f"jlens number-race filter: kept {log['n_kept']}/{log['n_in']} "
+        f"(dropped {log['n_dropped']} with identical first digits)"
+    )
     return dict(kept=kept, log=log)
 
 
 def number_race_scores(
     W_U: np.ndarray,
-    lens: JLens,
+    lens: JLens | None,
     h: np.ndarray,
     true_token: int,
     stale_token: int,
     *,
     do_norm: bool = True,
+    method: str = JLENS,
 ) -> dict[str, float]:
-    """J-lens (or logit-lens) scores for the first tokens of true vs stale values."""
-    logits = readout_logits(W_U, apply_jlens(lens, h), do_norm=do_norm)
-    if logits.ndim != 1:
-        raise ValueError(f"expected a single residual vector, got logits shape {logits.shape}")
-    # Numerically stable softmax scores for the two tokens.
-    pair = np.array([logits[true_token], logits[stale_token]], dtype=np.float64)
+    """True-vs-stale scores from the fitted J-lens rows or the logit-lens baseline."""
+    if method == LOGIT_LENS or lens is None:
+        logits = readout_logits(W_U, h, do_norm=do_norm)
+        if logits.ndim != 1:
+            raise ValueError(f"expected a single residual vector, got logits shape {logits.shape}")
+        true_logit = float(logits[true_token])
+        stale_logit = float(logits[stale_token])
+    else:
+        by_tok = jlens_token_scores(lens, h)
+        W = np.asarray(W_U, dtype=np.float64)
+        hv = np.asarray(h, dtype=np.float64)
+        true_logit = float(by_tok[true_token]) if true_token in by_tok else float(W[true_token] @ hv)
+        stale_logit = float(by_tok[stale_token]) if stale_token in by_tok else float(W[stale_token] @ hv)
+    pair = np.array([true_logit, stale_logit], dtype=np.float64)
     pair = pair - pair.max()
     probs = np.exp(pair)
     probs = probs / probs.sum()
     return dict(
-        true_logit=float(logits[true_token]),
-        stale_logit=float(logits[stale_token]),
+        true_logit=true_logit,
+        stale_logit=stale_logit,
         true_prob=float(probs[0]),
         stale_prob=float(probs[1]),
-        margin=float(logits[true_token] - logits[stale_token]),
+        margin=float(true_logit - stale_logit),
         true_minus_stale_prob=float(probs[0] - probs[1]),
     )
 
@@ -195,26 +272,30 @@ def number_race_table(
 ) -> list[dict[str, Any]]:
     """Per-layer number-race scores for filtered items; optional logit-lens baseline."""
     out: list[dict[str, Any]] = []
-    d = int(np.asarray(W_U).shape[1])
-    logit = identity_lens(d) if include_logit_lens else None
     for r in rows:
         h = np.asarray(r[h_key], dtype=np.float64)
-        # h may be [L, d] or a dict layer -> vector
         for layer, lens in lenses.items():
             vec = h[layer] if h.ndim == 2 else h
-            scores = number_race_scores(W_U, lens, vec, int(r[true_token_key]), int(r[stale_token_key]),
-                                        do_norm=do_norm)
-            out.append({**scores, "layer": int(layer), "method": JLENS,
-                        "trial": r.get(trial_key), "family": r.get(family_key),
-                        "item_id": r.get("item_id")})
-        if logit is not None:
-            # Logit lens uses final-layer residual when h is [L, d]; else the provided vector.
+            scores = number_race_scores(
+                W_U, lens, vec, int(r[true_token_key]), int(r[stale_token_key]),
+                do_norm=do_norm, method=JLENS,
+            )
+            out.append({
+                **scores, "layer": int(layer), "method": JLENS,
+                "trial": r.get(trial_key), "family": r.get(family_key),
+                "item_id": r.get("item_id"),
+            })
+        if include_logit_lens:
             vec = h[-1] if h.ndim == 2 else h
-            scores = number_race_scores(W_U, logit, vec, int(r[true_token_key]), int(r[stale_token_key]),
-                                        do_norm=do_norm)
-            out.append({**scores, "layer": -1, "method": LOGIT_LENS,
-                        "trial": r.get(trial_key), "family": r.get(family_key),
-                        "item_id": r.get("item_id")})
+            scores = number_race_scores(
+                W_U, None, vec, int(r[true_token_key]), int(r[stale_token_key]),
+                do_norm=do_norm, method=LOGIT_LENS,
+            )
+            out.append({
+                **scores, "layer": -1, "method": LOGIT_LENS,
+                "trial": r.get(trial_key), "family": r.get(family_key),
+                "item_id": r.get("item_id"),
+            })
     return out
 
 
@@ -228,25 +309,26 @@ def compare_persist_vs_switch(
     seed: int = 0,
     alpha: float = 0.05,
 ) -> dict[str, Any]:
-    """Family-bootstrap CI for (PERSIST mean metric) - (SWITCH_JUSTIFIED mean metric) per layer/method."""
-    rows = [r for r in scores if r.get("method") == method and (layer is None or r.get("layer") == layer)
-            and r.get("trial") in (PERSIST, SWITCH_JUSTIFIED)]
+    """Family-bootstrap CI for (PERSIST mean metric) - (SWITCH_JUSTIFIED mean metric)."""
+    rows = [
+        r for r in scores
+        if r.get("method") == method and (layer is None or r.get("layer") == layer)
+        and r.get("trial") in (PERSIST, SWITCH_JUSTIFIED)
+    ]
     if not rows:
         return dict(estimate=float("nan"), lo=None, hi=None, interval_ok=False, n_persist=0, n_switch=0)
 
-    # Pair within family: use per-item metric with trial indicator via difference of family means.
-    # Build item-level contrast only when both trial types exist is not required; report each arm
-    # and the difference of pooled family-bootstrap estimates on a combined design:
-    # score = +metric for PERSIST, -metric for SWITCH, then the mean of PERSIST minus mean of SWITCH
-    # equals E[metric|P] - E[metric|S] when estimated separately then subtracted.
     persist = [r for r in rows if r["trial"] == PERSIST]
     switch = [r for r in rows if r["trial"] == SWITCH_JUSTIFIED]
-    p_boot = family_bootstrap([float(r[metric]) for r in persist], [r["family"] for r in persist],
-                              n_boot=n_boot, seed=seed, alpha=alpha) if persist else None
-    s_boot = family_bootstrap([float(r[metric]) for r in switch], [r["family"] for r in switch],
-                              n_boot=n_boot, seed=seed + 1, alpha=alpha) if switch else None
+    p_boot = (
+        family_bootstrap([float(r[metric]) for r in persist], [r["family"] for r in persist],
+                         n_boot=n_boot, seed=seed, alpha=alpha) if persist else None
+    )
+    s_boot = (
+        family_bootstrap([float(r[metric]) for r in switch], [r["family"] for r in switch],
+                         n_boot=n_boot, seed=seed + 1, alpha=alpha) if switch else None
+    )
 
-    # Paired family difference when families overlap.
     fams = sorted(set(r["family"] for r in persist) & set(r["family"] for r in switch))
     if fams:
         p_by: dict[Any, list[float]] = {f: [] for f in fams}
@@ -258,7 +340,6 @@ def compare_persist_vs_switch(
             if r["family"] in s_by:
                 s_by[r["family"]].append(float(r[metric]))
         diffs = np.array([float(np.mean(p_by[f]) - np.mean(s_by[f])) for f in fams], dtype=np.float64)
-        # Treat each family mean-difference as one unit with weight 1.
         diff_boot = family_bootstrap(diffs, fams, n_boot=n_boot, seed=seed + 2, alpha=alpha, weighting="family")
     else:
         diff_boot = dict(estimate=float("nan"), lo=None, hi=None, interval_ok=False, n_families=0, n_items=0)
@@ -276,69 +357,238 @@ def compare_persist_vs_switch(
     )
 
 
-def fit_jlens_finite_diff(
-    jacobians: Sequence[np.ndarray],
+def fit_jlens_from_rows(
+    rows: Sequence[np.ndarray],
+    token_ids: Sequence[int],
     layer: int,
 ) -> JLens:
-    """Average precomputed Jacobians [d, d] into one JLens (for tests / offline fits)."""
+    """Average precomputed [K, d] row matrices into one JLens (tests / offline fits)."""
+    mats = [np.asarray(j, dtype=np.float64) for j in rows]
+    if not mats:
+        raise ValueError("need at least one J-lens row matrix")
+    toks = tuple(int(t) for t in token_ids)
+    J = np.mean(np.stack(mats, axis=0), axis=0)
+    if J.ndim != 2 or J.shape[0] != len(toks):
+        raise ValueError(f"expected [K={len(toks)}, d], got {J.shape}")
+    return JLens(
+        layer=int(layer),
+        matrix=J,
+        token_ids=toks,
+        n_prompts=len(mats),
+        n_positions=len(mats),
+        sha256=_matrix_sha(J, toks),
+    )
+
+
+# Back-compat alias used by older tests; averages full [d,d] matrices is removed.
+def fit_jlens_finite_diff(jacobians: Sequence[np.ndarray], layer: int) -> JLens:
+    """Deprecated path: accept [K, d] (or square) matrices and wrap as JLens without token metadata."""
     mats = [np.asarray(j, dtype=np.float64) for j in jacobians]
     if not mats:
         raise ValueError("need at least one Jacobian")
     J = np.mean(np.stack(mats, axis=0), axis=0)
-    return JLens(layer=int(layer), matrix=J, n_prompts=len(mats), n_pairs=len(mats), sha256=_matrix_sha(J))
+    if J.ndim != 2:
+        raise ValueError(f"expected 2-d matrices, got {J.shape}")
+    toks = tuple(range(J.shape[0]))
+    return JLens(
+        layer=int(layer), matrix=J, token_ids=toks,
+        n_prompts=len(mats), n_positions=len(mats), sha256=_matrix_sha(J, toks),
+    )
 
 
 def estimate_jlens_on_prompts(
     loaded,
     prompts_ids: Sequence[Sequence[int]],
-    layer: int,
     *,
-    max_pairs_per_prompt: int = 8,
-    seed: int = 0,
-) -> JLens:
-    """Estimate J_l by finite differences on residual stream (CPU-capable, small models).
+    token_ids: Sequence[int] | None = None,
+    layers: Sequence[int] | None = None,
+) -> dict[int, JLens]:
+    """Fit per-layer J-lens rows by autograd VJPs on ``s_k = sum_t' W_U[k]·h_final,t'`` (no norm).
 
-    For each prompt, samples up to ``max_pairs_per_prompt`` (t, t'>=t) pairs and averages
-    dh_final,t' / dh_l,t via one-column finite differences. Expensive on large models; prefer
-    a precomputed cache for campaign runs.
+    For each target token k and each prompt, one backward pass yields ``∂s_k / ∂h_l,t`` at
+    every layer. Each position t is divided by ``(T - t)`` (count of later positions,
+    causality). Rows are averaged over positions then prompts. Returns ``{layer: JLens}``
+    with matrix shape ``[K, d_model]``.
     """
     import torch
 
     model = loaded.model
-    d = loaded.d_model
-    rng = np.random.default_rng(seed)
-    acc = np.zeros((d, d), dtype=np.float64)
-    n_pairs = 0
     device = loaded.device
+    d = loaded.d_model
+    layer_list = list(range(loaded.n_layers)) if layers is None else [int(L) for L in layers]
+    toks = list(token_ids) if token_ids is not None else default_target_token_ids(loaded.tok)
+    if not toks:
+        raise ValueError("token_ids must be non-empty")
+    K = len(toks)
 
-    for ids in prompts_ids:
-        T = len(ids)
-        if T < 1:
-            continue
-        # Candidate source positions and later targets.
-        pairs = [(t, tp) for t in range(T) for tp in range(t, T)]
-        if len(pairs) > max_pairs_per_prompt:
-            idx = rng.choice(len(pairs), size=max_pairs_per_prompt, replace=False)
-            pairs = [pairs[i] for i in idx]
-        input_ids = torch.tensor([list(ids)], device=device)
-        # Clean forward with hidden states.
-        with torch.no_grad():
-            out = model(input_ids=input_ids, output_hidden_states=True, use_cache=False)
-        # hidden_states[0] = embed; hidden_states[layer+1] = after block ``layer``.
-        h_l = out.hidden_states[layer + 1].detach()
-        h_final = out.hidden_states[-1].detach()
-        # Smoke / CPU path: accumulate normalised outer products of observed residuals
-        # at (t -> t'). Campaign runs should load a precomputed cache instead.
-        for t, tp in pairs:
-            u = h_final[0, tp].detach().float().cpu().numpy()
-            v = h_l[0, t].detach().float().cpu().numpy()
-            acc += np.outer(u, v) / (np.dot(v, v) + 1e-8)
-            n_pairs += 1
+    W_U = model.get_output_embeddings().weight.detach()
+    # Accumulate sum of normalised grads; count positions that contributed.
+    acc = {L: np.zeros((K, d), dtype=np.float64) for L in layer_list}
+    n_pos = {L: 0 for L in layer_list}
+    n_prompts_used = 0
 
-    if n_pairs == 0:
-        raise ValueError("no (t, t') pairs to estimate J")
-    J = acc / n_pairs
-    return JLens(layer=int(layer), matrix=J, n_prompts=len(prompts_ids), n_pairs=n_pairs, sha256=_matrix_sha(J))
+    was_training = model.training
+    model.eval()
+    embed = model.get_input_embeddings()
+    try:
+        for ids in prompts_ids:
+            T = len(ids)
+            if T < 1:
+                continue
+            input_ids = torch.tensor([list(ids)], device=device)
+            # Frozen weights: feed requires-grad embeds so the residual graph exists for VJPs.
+            with torch.enable_grad():
+                embeds = embed(input_ids).detach().requires_grad_(True)
+                out = model(inputs_embeds=embeds, output_hidden_states=True, use_cache=False)
+                # hidden_states[0] = embed; hidden_states[L+1] = after block L.
+                hiddens = list(out.hidden_states)
+                for L in layer_list:
+                    hiddens[L + 1].retain_grad()
+                h_final = hiddens[-1]  # [1, T, d]
+                for ki, tok in enumerate(toks):
+                    w = W_U[int(tok)].to(device=h_final.device, dtype=h_final.dtype)
+                    # s_k = sum_t' W_U[k] · h_final,t'  (no final norm; first-order Gurnee approx)
+                    s_k = (h_final * w.view(1, 1, -1)).sum()
+                    for L in layer_list:
+                        if hiddens[L + 1].grad is not None:
+                            hiddens[L + 1].grad = None
+                    s_k.backward(retain_graph=(ki < K - 1))
+                    for L in layer_list:
+                        g = hiddens[L + 1].grad
+                        if g is None:
+                            continue
+                        g_np = g[0].detach().float().cpu().numpy()  # [T, d]
+                        for t in range(T):
+                            denom = float(T - t)  # |{t' : t' >= t}|
+                            acc[L][ki] += g_np[t] / denom
+                            n_pos[L] += 1
+            n_prompts_used += 1
+            del out, hiddens, h_final, embeds
+            if device != "cpu" and hasattr(torch, "cuda") and torch.cuda.is_available():
+                torch.cuda.empty_cache()
+    finally:
+        model.train(was_training)
+
+    if n_prompts_used == 0:
+        raise ValueError("no prompts to estimate J")
+
+    out_lenses: dict[int, JLens] = {}
+    for L in layer_list:
+        # n_pos[L] counts (prompt, token_k, t); mean_T = total / (n_prompts * K).
+        mean_T = (n_pos[L] / (n_prompts_used * K)) if n_prompts_used and K else 0.0
+        if mean_T <= 0:
+            raise ValueError(f"no positions contributed at layer {L}")
+        # acc = sum_p sum_t g_t/(T-t); mean_{p,t} = acc / (n_prompts * mean_T).
+        J = acc[L] / (n_prompts_used * mean_T)
+        out_lenses[L] = JLens(
+            layer=int(L),
+            matrix=J,
+            token_ids=tuple(int(t) for t in toks),
+            n_prompts=n_prompts_used,
+            n_positions=int(n_pos[L] // max(K, 1)),
+            sha256=_matrix_sha(J, toks),
+        )
+    return out_lenses
+
+
+def estimate_jlens_layer(
+    loaded,
+    prompts_ids: Sequence[Sequence[int]],
+    layer: int,
+    *,
+    token_ids: Sequence[int] | None = None,
+) -> JLens:
+    """Fit a single layer (wrapper around ``estimate_jlens_on_prompts``)."""
+    lenses = estimate_jlens_on_prompts(loaded, prompts_ids, token_ids=token_ids, layers=[int(layer)])
+    return lenses[int(layer)]
+
+
+def closed_form_linear_jlens(
+    W1: np.ndarray,
+    W2: np.ndarray,
+    W_U: np.ndarray,
+    token_ids: Sequence[int],
+    *,
+    T: int = 4,
+) -> dict[str, np.ndarray]:
+    """Exact J-lens rows for a 2-layer position-wise linear net (no attention / no norm).
+
+    h1_t = W1 @ x_t,  h2_t = W2 @ h1_t,  s_k = sum_t' W_U[k] · h2_t'.
+    Then ∂s_k/∂h1_t = W2.T @ W_U[k] (independent of t), and after dividing by (T-t)
+    and averaging over t the row is ``mean_t 1/(T-t) * W2.T @ W_U[k]``.
+    ∂s_k/∂h2_t = W_U[k], averaged the same way.
+    """
+    W1 = np.asarray(W1, dtype=np.float64)
+    W2 = np.asarray(W2, dtype=np.float64)
+    W_U = np.asarray(W_U, dtype=np.float64)
+    toks = [int(t) for t in token_ids]
+    scale = float(np.mean([1.0 / (T - t) for t in range(T)]))
+    rows_l0 = np.stack([(W2.T @ W_U[k]) * scale for k in toks], axis=0)
+    rows_l1 = np.stack([W_U[k] * scale for k in toks], axis=0)
+    return {"layer0": rows_l0, "layer1": rows_l1, "scale": np.asarray(scale)}
+
+
+def estimate_jlens_on_linear_toy(
+    W1: np.ndarray,
+    W2: np.ndarray,
+    W_U: np.ndarray,
+    prompts: Sequence[np.ndarray],
+    token_ids: Sequence[int],
+) -> dict[int, JLens]:
+    """Autograd VJP fit on a 2-layer linear toy; used to check against ``closed_form_linear_jlens``."""
+    import torch
+
+    W1_t = torch.tensor(np.asarray(W1, dtype=np.float64))
+    W2_t = torch.tensor(np.asarray(W2, dtype=np.float64))
+    WU_t = torch.tensor(np.asarray(W_U, dtype=np.float64))
+    toks = [int(t) for t in token_ids]
+    K = len(toks)
+    d1, d0 = W1_t.shape
+    d2 = W2_t.shape[0]
+    assert W2_t.shape[1] == d1
+
+    acc = {0: np.zeros((K, d1), dtype=np.float64), 1: np.zeros((K, d2), dtype=np.float64)}
+    n_pos = {0: 0, 1: 0}
+    n_prompts = 0
+    for x_np in prompts:
+        x = torch.tensor(np.asarray(x_np, dtype=np.float64)).unsqueeze(0)  # [1,T,d0]
+        T = x.shape[1]
+        # Detach-and-require-grad so each layer residual is a VJP leaf (mirrors retain_grad on HF hiddens).
+        h1 = torch.nn.functional.linear(x, W1_t).detach().requires_grad_(True)
+        h2 = torch.nn.functional.linear(h1, W2_t)
+        h2_leaf = h2.detach().requires_grad_(True)
+        for ki, tok in enumerate(toks):
+            w = WU_t[tok]
+            # Score from h2_leaf; also build a path through h2 so ∂s/∂h1 is defined.
+            s_from_h2 = (h2_leaf * w.view(1, 1, -1)).sum()
+            s_from_h1 = (h2 * w.view(1, 1, -1)).sum()
+            if h1.grad is not None:
+                h1.grad = None
+            if h2_leaf.grad is not None:
+                h2_leaf.grad = None
+            s_from_h1.backward(retain_graph=True)
+            s_from_h2.backward(retain_graph=(ki < K - 1))
+            assert h1.grad is not None and h2_leaf.grad is not None
+            g1 = h1.grad[0].detach().numpy()
+            g2 = h2_leaf.grad[0].detach().numpy()
+            for t in range(T):
+                denom = float(T - t)
+                acc[0][ki] += g1[t] / denom
+                acc[1][ki] += g2[t] / denom
+                n_pos[0] += 1
+                n_pos[1] += 1
+        n_prompts += 1
+
+    out: dict[int, JLens] = {}
+    for L in (0, 1):
+        mean_T = n_pos[L] / (n_prompts * K)
+        J = acc[L] / (n_prompts * mean_T)
+        out[L] = JLens(
+            layer=L, matrix=J, token_ids=tuple(toks),
+            n_prompts=n_prompts, n_positions=int(n_pos[L] // K),
+            sha256=_matrix_sha(J, toks),
+        )
+    return out
 
 
 def generic_prompt_ids(tokenizer, n: int = DEFAULT_N_PROMPTS, seed: int = 0, max_len: int = 64) -> list[list[int]]:
@@ -367,31 +617,28 @@ def dry_run_cost(
     n_prompts: int = DEFAULT_N_PROMPTS,
     n_layers: int = 36,
     n_params: float = 4.02e9,
-    pairs_per_prompt: int = 8,
-    n_probe: int = 8,
+    n_tokens_K: int = 30,
     prompt_tokens: int = 64,
     n_race_items: int = 400,
-    seconds_per_pair_probe: float = 0.05,
+    seconds_per_token_backward: float = 0.08,
 ) -> dict[str, Any]:
-    """Rough hours / rupees sketch for fitting J on Qwen3-4B-scale models (no GPU spent)."""
-    # Hutchinson-style estimate: n_probe JVPs per (prompt, pair); each ~one forward of remaining depth.
-    n_jvps = n_prompts * pairs_per_prompt * n_probe
-    tokens = float(n_jvps * prompt_tokens)
-    flops = 2.0 * float(n_params) * tokens
+    """Rough hours / rupees for fitting J on Qwen3-4B (VJP: one backward per target token per prompt)."""
+    n_backwards = n_prompts * n_tokens_K
+    tokens = float(n_backwards * prompt_tokens)
+    flops = 2.0 * float(n_params) * tokens * 3.0  # fwd + bwd ≈ 3x fwd
     hours_compute = flops / (312e12 * 0.2) / 3600
-    hours_wall = n_jvps * seconds_per_pair_probe / 3600
-    hours = max(hours_compute, hours_wall) + 0.25  # setup
+    hours_wall = n_backwards * seconds_per_token_backward / 3600
+    hours = max(hours_compute, hours_wall) + 0.25
     rupees = hours * 84.0
     return dict(
         n_prompts=n_prompts,
         n_layers=n_layers,
-        pairs_per_prompt=pairs_per_prompt,
-        n_probe=n_probe,
+        n_tokens_K=n_tokens_K,
         n_race_items=n_race_items,
-        n_jvps=n_jvps,
+        n_backwards=n_backwards,
         approx_flops=flops,
         gpu_hours=hours,
         rupees_before_gst=rupees,
         rupees_with_gst=rupees * 1.18,
-        note="dry-run only; J-fit should be cached per layer",
+        note="dry-run only; VJP J-fit cached per layer as [K,d] rows; no final norm",
     )
