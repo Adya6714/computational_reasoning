@@ -52,6 +52,17 @@ per_item:
   score: true
   log_pass: true                 # positions: pos_update, every pos_note_k, pos_read, pos_pre_answer
 
+# One-pass activation log (S3.6). Metrics are unchanged; this only names what log_pass writes.
+logging:
+  residual:
+    layers: all                  # every decoder layer (plus embed as resid before layer 0)
+    positions: [pos_update, pos_note_k, pos_read, pos_pre_answer]
+  mlp_neuron_activations:        # post-activation (before down-proj), fp16
+    positions: [pos_read, pos_pre_answer]
+    dtype: float16
+  max_item_bytes: 8000000        # 8 MB/item budget (rc.run.cache.MAX_ITEM_BYTES)
+  print_measured_size: true
+
 analysis:
   other_cell_by: [family, distractors, alias_hops, value_form]
   min_cell_n: 10                 # cells with fewer items are listed but not used for max_cell_other_rate
