@@ -115,7 +115,7 @@ def test_round1_points_at_the_single_item_set():
     assert "e0-items" in text and "triad recipients" in text
 
 
-def test_sealed_split_is_refused(tmp_path: Path):
+def test_refuses_the_held_out_split(tmp_path: Path):
     with pytest.raises(ValueError, match="sealed"):
         generate_e0_items(load_config(), out_dir=tmp_path, n=1, seed=0, split="test", commit="test")
     assert list(tmp_path.iterdir()) == []
