@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Local dress rehearsal on Qwen/Qwen3-0.6B (same family/tokenizer/chat template as Qwen3-4B).
+# Local / Colab dress rehearsal on Qwen/Qwen3-0.6B (same family/tokenizer/chat template as Qwen3-4B).
 # Runs E0 -> E1 -> E2 -> E4 (4 arms) -> E5 in order into runs/rehearsal/<timestamp>/.
 # Stops at the first failure, then prints a checklist.
+#
+# Env:
+#   REHEARSE_DEVICE   force device (cuda|mps|cpu); else cuda > mps > cpu
+#   REHEARSE_ONLINE=1 drop --offline so Hugging Face weights download on first use (Colab)
+#   REHEARSE_OUT / REHEARSE_TS  output dir / timestamp overrides
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,9 +16,32 @@ TS="${REHEARSE_TS:-$(date -u +%Y%m%dT%H%M%SZ)}"
 OUT="${REHEARSE_OUT:-$ROOT/runs/rehearsal/$TS}"
 mkdir -p "$OUT"/{configs,data,e0,e1,e2/sweep,e2/loc,e4,e5,logs}
 
-DEVICE="$(
-  uv run python -c 'import torch; print("mps" if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available() else "cpu")'
-)"
+if [[ -n "${REHEARSE_DEVICE:-}" ]]; then
+  DEVICE="$REHEARSE_DEVICE"
+else
+  DEVICE="$(
+    uv run python -c 'import torch
+if torch.cuda.is_available():
+    print("cuda")
+elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+    print("mps")
+else:
+    print("cpu")'
+  )"
+fi
+
+# Colab T4 has no bfloat16; use float16 on CUDA. MPS/CPU stay float32.
+if [[ "$DEVICE" == "cuda" ]]; then
+  DTYPE="float16"
+else
+  DTYPE="float32"
+fi
+
+# Default: --offline (local HF cache). REHEARSE_ONLINE=1 allows first-use download (Colab).
+OFFLINE_ARGS=(--offline)
+if [[ "${REHEARSE_ONLINE:-}" == "1" ]]; then
+  OFFLINE_ARGS=()
+fi
 
 MODEL_YAML="$OUT/configs/qwen3-0.6b.yaml"
 PARSE_RATE="n/a"
@@ -34,6 +62,8 @@ print_checklist() {
   echo
   echo "======== REHEARSAL CHECKLIST ($OUT) ========"
   echo "device: $DEVICE"
+  echo "dtype: $DTYPE"
+  echo "online: ${REHEARSE_ONLINE:-0} (1 drops --offline)"
   echo "enable_thinking: false"
   echo "score_end_of_turn_token: <|im_end|>"
   echo "deterministic: false (rehearsal)"
@@ -80,38 +110,47 @@ fail_out() {
   exit 1
 }
 
-# Resolved model YAML (e4/e5 read device from the model file).
-uv run python - "$MODEL_YAML" "$DEVICE" <<'PY'
+# Resolved model YAML (e4/e5 read device/dtype from the model file).
+uv run python - "$MODEL_YAML" "$DEVICE" "$DTYPE" <<'PY'
 import sys
 from pathlib import Path
 import yaml
-out, device = Path(sys.argv[1]), sys.argv[2]
+out, device, dtype = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 cfg = yaml.safe_load(Path("configs/models/qwen3-0.6b.yaml").read_text(encoding="utf-8"))
 cfg["device"] = device
-cfg["dtype"] = "float32"
+cfg["dtype"] = dtype
 cfg.setdefault("rehearsal", {})
 cfg["rehearsal"]["deterministic"] = False
 cfg["rehearsal"]["dtype_on_mps_cpu"] = "float32"
+cfg["rehearsal"]["dtype_on_cuda"] = "float16"
 cfg["rehearsal"]["resolved_device"] = device
+cfg["rehearsal"]["resolved_dtype"] = dtype
 out.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
 PY
 
-uv run python - "$OUT/manifest.json" "$DEVICE" <<'PY'
+uv run python - "$OUT/manifest.json" "$DEVICE" "$DTYPE" "${REHEARSE_ONLINE:-0}" <<'PY'
 import json, platform, sys, time
 from pathlib import Path
-path, device = Path(sys.argv[1]), sys.argv[2]
+path, device, dtype, online = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
 path.write_text(json.dumps({
     "command": "rehearse_local",
     "model": "qwen3-0.6b",
     "device": device,
+    "dtype": dtype,
+    "online": online == "1",
     "enable_thinking": False,
     "deterministic": False,
-    "dtype": "float32",
     "score_end_of_turn_token": "<|im_end|>",
     "host": platform.node(),
     "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "note": "cuda uses float16 (Colab T4 has no bfloat16); mps/cpu use float32",
 }, indent=2) + "\n", encoding="utf-8")
 PY
+
+LOCAL_FILES_ONLY=true
+if [[ "${REHEARSE_ONLINE:-}" == "1" ]]; then
+  LOCAL_FILES_ONLY=false
+fi
 
 fill_placeholders() {
   local src="$1" dst="$2"
@@ -125,6 +164,7 @@ fill_placeholders() {
     -e "s|PLACEHOLDER_E4_BIND_OUT|$OUT/e4/FULL-BIND|g" \
     -e "s|PLACEHOLDER_E5_TRIADS|$OUT/data/e5_triads.jsonl|g" \
     -e "s|^device:.*|device: $DEVICE|" \
+    -e "s|^local_files_only:.*|local_files_only: $LOCAL_FILES_ONLY|" \
     "$src" > "$dst"
 }
 
@@ -160,7 +200,7 @@ head -n 2 tests/fixtures/e2_triads_train.jsonl > "$OUT/data/train_triads.jsonl"
 head -n 2 configs/campaigns/e5_smoke_triads.jsonl > "$OUT/data/e5_triads.jsonl"
 
 run_stage e0 \
-  uv run rc run score --config "$OUT/configs/e0_local.yaml" --device "$DEVICE" --offline \
+  uv run rc run score --config "$OUT/configs/e0_local.yaml" --device "$DEVICE" "${OFFLINE_ARGS[@]}" \
     --out "$OUT/e0" \
   || fail_out
 
