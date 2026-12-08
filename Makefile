@@ -4,7 +4,7 @@ test:
 	uv run pytest -q -n auto -m "not gpu and not heavy" --ignore=tests/heavy
 
 test-heavy:
-	uv run pytest -q tests/heavy
+	uv run pytest -q tests/heavy -m heavy
 
 test-gpu:
 	uv run pytest -q -m gpu

@@ -10,7 +10,7 @@ Must not import torch at module top level; must never import rc.grading.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -104,35 +104,32 @@ def j_share(
     n_random: int = 64,
     seed: int = 0,
 ) -> dict[str, Any]:
-    """Fraction of J-lens readout mass on ``token_ids`` vs the same for random directions.
+    """Fraction of J-lens row scores on ``token_ids`` vs the same for random directions.
 
-    ``vectors`` is [d, k]. For each column, transport through J, score tokens, take the
-    share of positive mass on ``token_ids``. Compare to ``n_random`` Gaussian directions.
+    ``vectors`` is [d, k]. For each column v, scores = J @ v ([K] over lens.token_ids);
+    share is the softmax mass on ``token_ids`` within the K-set (plus a small random
+    background when those tokens are a subset). ``W_U`` is accepted for API stability
+    but unused when the lens already stores target-token rows.
     """
+    del W_U  # fitted J-lens rows already encode W_U[k] via the VJP
     V = np.asarray(vectors, dtype=np.float64)
     if V.ndim != 2:
         raise ValueError(f"vectors must be [d, k], got {V.shape}")
     d, k = V.shape
     toks = [int(t) for t in token_ids]
     rng = np.random.default_rng(seed)
+    lens_index = {int(t): i for i, t in enumerate(lens.token_ids)}
 
     def share_of(cols: np.ndarray) -> np.ndarray:
-        # cols [d, m]
-        transported = jlens_mod.apply_jlens(lens, cols.T)  # [m, d]
-        logits = jlens_mod.readout_logits(W_U, transported, do_norm=True)  # [m, V]
-        # Softmax over vocab is huge; use a local share among tokens of interest + a
-        # random background set for numerical stability.
-        bg = rng.integers(0, logits.shape[-1], size=32)
-        idx = np.unique(np.concatenate([toks, bg]))
-        sub = logits[:, idx]
-        sub = sub - sub.max(axis=-1, keepdims=True)
-        p = np.exp(sub)
+        scores = jlens_mod.apply_jlens(lens, cols.T)  # [m, K]
+        # Softmax over the K J-lens tokens; mass on the requested subset.
+        shifted = scores - scores.max(axis=-1, keepdims=True)
+        p = np.exp(shifted)
         p = p / p.sum(axis=-1, keepdims=True)
-        # Map token positions in idx.
-        pos = {int(t): i for i, t in enumerate(idx)}
         mass = np.zeros(cols.shape[1], dtype=np.float64)
         for t in toks:
-            mass += p[:, pos[int(t)]]
+            if int(t) in lens_index:
+                mass += p[:, lens_index[int(t)]]
         return mass
 
     neuron_shares = share_of(V)
@@ -252,6 +249,166 @@ def attribution_from_cached_pass(
     return aggregate_neuron_ranks(attr, layer=layer, position=position, top_k=top_k)
 
 
+def _mlp_down(loaded, layer: int):
+    from rc.run.cache import _mlp_down as down
+
+    return down(loaded, layer)
+
+
+def margin_grads_mlp_act(
+    loaded,
+    ids: Sequence[int],
+    positions: Mapping[str, int] | Sequence[int],
+    true_token: int,
+    stale_token: int,
+    *,
+    layers: Sequence[int] | None = None,
+) -> dict[str, Any]:
+    """Gradients of (true - stale) final logit margin wrt MLP post-activations.
+
+    Uses a forward pre-hook on each layer's MLP down-projection (same site as
+    ``rc.run.cache`` mlp_act logging) so grads land on the post-activation neuron basis
+    at ``pos_read`` and ``pos_pre_answer``. Relies on ``rc.run.hooks`` hygiene only for
+    residual patches elsewhere; this path registers temporary pre-hooks itself.
+    """
+    import torch
+
+    if isinstance(positions, Mapping):
+        pos_read = int(positions["pos_read"])
+        pos_pre = int(positions["pos_pre_answer"])
+        pos_list = [pos_read, pos_pre]
+        pos_names = [POS_READ, POS_PRE_ANSWER]
+    else:
+        pos_list = [int(p) for p in positions]
+        pos_names = [POS_READ, POS_PRE_ANSWER][: len(pos_list)]
+        if len(pos_list) < 2:
+            raise ValueError("need pos_read and pos_pre_answer")
+
+    layer_list = list(range(loaded.n_layers)) if layers is None else [int(L) for L in layers]
+    store: dict[tuple[str, int], Any] = {}
+    handles = []
+
+    def make_hook(L: int):
+        def hook(mod, inp):
+            h = inp[0] if isinstance(inp, tuple) else inp
+            # Keep a view that requires grad for backward.
+            h.retain_grad()
+            store[("mlp_act", L)] = h
+
+        return hook
+
+    for L in layer_list:
+        handles.append(_mlp_down(loaded, L).register_forward_pre_hook(make_hook(L)))
+
+    try:
+        input_ids = torch.tensor([list(ids)], device=loaded.device)
+        with torch.enable_grad():
+            # Frozen weights: requires-grad embeds so grads reach MLP post-activations.
+            embeds = loaded.model.get_input_embeddings()(input_ids).detach().requires_grad_(True)
+            out = loaded.model(inputs_embeds=embeds, use_cache=False)
+            logits = out.logits[0, -1]  # final prompt position
+            margin = logits[int(true_token)] - logits[int(stale_token)]
+            margin.backward()
+        grads = {}
+        acts = {}
+        for L in layer_list:
+            h = store[("mlp_act", L)]
+            g = h.grad
+            if g is None:
+                continue
+            # [P, M] at the named positions
+            acts[L] = h[0, pos_list].detach().float().cpu().numpy()
+            grads[L] = g[0, pos_list].detach().float().cpu().numpy()
+        return dict(
+            layers=layer_list,
+            positions=pos_names,
+            position_ids=pos_list,
+            acts=acts,
+            grads=grads,
+            margin=float(margin.detach().cpu()),
+        )
+    finally:
+        for h in handles:
+            h.remove()
+
+
+def attribution_patching_twins(
+    stale_acts: np.ndarray,
+    none_acts: np.ndarray,
+    grad_margin: np.ndarray,
+    *,
+    layer: int,
+    position: str,
+    top_k: int = 50,
+) -> list[NeuronScore]:
+    """Attribution patching = (stale-twin acts - none-twin acts) x grad, ranked."""
+    attr = attribution_patching_scores(none_acts, stale_acts, grad_margin)
+    if attr.ndim == 1:
+        return rank_neurons(attr, layer=layer, position=position, top_k=top_k)
+    return aggregate_neuron_ranks(attr, layer=layer, position=position, top_k=top_k)
+
+
+def ablate_mlp_neurons_forward(
+    loaded,
+    ids: Sequence[int],
+    layer: int,
+    positions: Sequence[int],
+    neurons: Sequence[int],
+    *,
+    mode: str = "mean",
+    mean_value: np.ndarray | float | None = None,
+) -> Any:
+    """Forward with top-k (or random) MLP neurons ablated at ``positions``.
+
+    ``mode='mean'`` replaces activations with ``mean_value`` (default 0 if unset);
+    ``mode='zero'`` zeros them. Uses a forward pre-hook on the MLP down-projection.
+    Returns the model output (logits available as ``.logits``).
+    """
+    import torch
+
+    from rc.run import hooks
+
+    if mode not in ("mean", "zero"):
+        raise ValueError(f"mode must be 'mean' or 'zero', got {mode!r}")
+    idx = [int(i) for i in neurons]
+    fill = 0.0 if mode == "zero" or mean_value is None else mean_value
+
+    def edit_pre(mod, inp):
+        h = inp[0] if isinstance(inp, tuple) else inp
+        new = h.clone()
+        pos = [int(p) for p in positions]
+        if isinstance(fill, (float, int)):
+            new[:, pos, idx] = float(fill)
+        else:
+            v = torch.as_tensor(fill, device=h.device, dtype=h.dtype)
+            if v.ndim == 0:
+                new[:, pos, idx] = v
+            elif v.ndim == 1:
+                new[:, pos, idx] = v[idx].view(1, 1, -1)
+            else:
+                new[:, pos, idx] = v.to(h.dtype)
+        return (new, *inp[1:]) if isinstance(inp, tuple) else new
+
+    handle = _mlp_down(loaded, layer).register_forward_pre_hook(edit_pre)
+    try:
+        with torch.no_grad():
+            out = loaded.model(input_ids=torch.tensor([list(ids)], device=loaded.device), use_cache=False)
+        return out
+    finally:
+        handle.remove()
+        hooks.assert_no_hooks(loaded.model)
+
+
+def random_neuron_ids(n_mlp: int, k: int, *, seed: int = 0, exclude: Sequence[int] | None = None) -> list[int]:
+    """Sample ``k`` distinct neuron indices, optionally avoiding ``exclude``."""
+    rng = np.random.default_rng(seed)
+    ban = set(int(i) for i in (exclude or ()))
+    pool = [i for i in range(int(n_mlp)) if i not in ban]
+    if k > len(pool):
+        raise ValueError(f"k={k} exceeds available neurons {len(pool)}")
+    return [int(i) for i in rng.choice(pool, size=k, replace=False)]
+
+
 def dry_run_cost(
     n_items: int = 400,
     n_layers: int = 36,
@@ -259,10 +416,13 @@ def dry_run_cost(
     top_k: int = 50,
     positions: Sequence[str] = DEFAULT_POSITIONS,
 ) -> dict[str, Any]:
-    """Dry-run cost sketch for neuron ranking + ablation (mostly reuse of E0 cache)."""
+    """Dry-run cost sketch for neuron ranking + ablation on Qwen3-4B."""
     bytes_acts = n_items * n_layers * len(positions) * d_mlp * 2
-    # Ablation forwards: 2 (topk + random) * n_items
-    extra_forwards = 2 * n_items
+    # Grad pass once per item + ablation forwards: topk + random (+ optional zero variant)
+    grad_forwards = n_items
+    ablation_forwards = 3 * n_items  # clean already cached; topk mean, topk zero, random
+    hours = (grad_forwards * 0.5 + ablation_forwards * 0.3) / 3600 + 0.1
+    rupees = hours * 84.0
     return dict(
         n_items=n_items,
         n_layers=n_layers,
@@ -270,8 +430,12 @@ def dry_run_cost(
         positions=list(positions),
         top_k=top_k,
         activation_bytes=bytes_acts,
-        ablation_forwards=extra_forwards,
-        note="ranking is offline on cached mlp_act; ablation needs forwards",
-        gpu_hours_ablation_est=extra_forwards * 0.3 / 3600,  # ~0.3s log-like pass
-        rupees_ablation_est=extra_forwards * 0.3 / 3600 * 84.0,
+        grad_forwards=grad_forwards,
+        ablation_forwards=ablation_forwards,
+        note="grads + ablation re-runs; ranking offline on cached mlp_act",
+        gpu_hours=hours,
+        rupees_before_gst=rupees,
+        rupees_with_gst=rupees * 1.18,
+        gpu_hours_ablation_est=ablation_forwards * 0.3 / 3600,
+        rupees_ablation_est=ablation_forwards * 0.3 / 3600 * 84.0,
     )

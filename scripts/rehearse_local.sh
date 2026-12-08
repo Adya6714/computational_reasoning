@@ -240,9 +240,27 @@ run_stage e5 \
 # HOOK: rc repr stages (another lane adds them). Leave this block in place.
 # ---------------------------------------------------------------------------
 # REPR_HOOK_BEGIN
-# Example (not run by this lane):
-#   run_stage repr_helix uv run rc repr helix --config "$OUT/configs/repr.yaml" --out "$OUT/repr"
-#   run_stage repr_jlens uv run rc repr jlens --config "$OUT/configs/repr.yaml" --out "$OUT/repr"
+mkdir -p "$OUT/repr"
+cp configs/campaigns/repr_smoke.yaml "$OUT/configs/repr.yaml"
+# Dry-run costing only in rehearsal (no extra GPU); live fits use E0/E2 caches.
+run_stage repr_jlens_fit \
+  uv run rc repr jlens-fit --dry-run --config "$OUT/configs/repr.yaml" \
+  || fail_out
+run_stage repr_race \
+  uv run rc repr race --dry-run --config "$OUT/configs/repr.yaml" \
+  || fail_out
+run_stage repr_helix_fit \
+  uv run rc repr helix-fit --dry-run --config "$OUT/configs/repr.yaml" \
+  || fail_out
+run_stage repr_helix_patch \
+  uv run rc repr helix-patch --dry-run --config "$OUT/configs/repr.yaml" \
+  || fail_out
+run_stage repr_neurons_rank \
+  uv run rc repr neurons-rank --dry-run --config "$OUT/configs/repr.yaml" \
+  || fail_out
+run_stage repr_neurons_ablate \
+  uv run rc repr neurons-ablate --dry-run --config "$OUT/configs/repr.yaml" \
+  || fail_out
 # REPR_HOOK_END
 
 print_checklist

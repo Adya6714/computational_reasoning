@@ -81,8 +81,9 @@ def test_fit_grid_and_summary():
     summary = helix.summarise_fits(fits)
     assert summary["n_fits"] == 4
     assert summary["helix_beats_shuffled_share"] >= 0.5
-    cost = helix.dry_run_cost(n_items=100, n_layers=2, n_positions=2, d_model=16)
-    assert cost["gpu_hours"] == 0.0
+    cost = helix.dry_run_cost(n_items=100, n_layers=2, n_positions=2, d_model=16, n_triads=0)
+    assert cost["gpu_hours_fit"] == 0.0
+    assert cost["patch_forwards"] == 0
 
 
 def test_bad_shapes_raise():

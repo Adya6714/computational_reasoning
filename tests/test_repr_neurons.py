@@ -33,10 +33,16 @@ def test_j_share_and_ablation_contrast():
     d, V, M = 8, 40, 12
     rng = np.random.default_rng(0)
     W_U = rng.normal(size=(V, d))
-    lens = jlens.identity_lens(d, layer=0)
-    # Make neuron 0's column point at token 5.
+    # J-lens rows for a small token set; row for token 5 aligns with e_0 direction.
+    toks = (5, 6, 7)
+    J = rng.normal(size=(len(toks), d)) * 0.01
+    J[0] = np.eye(d)[0] * 3.0
+    lens = jlens.JLens(
+        layer=0, matrix=J, token_ids=toks, n_prompts=1, n_positions=1,
+        sha256=jlens._matrix_sha(J, toks),
+    )
     W_down = rng.normal(size=(d, M)) * 0.01
-    W_down[:, 0] = W_U[5]
+    W_down[:, 0] = np.eye(d)[0]  # neuron 0 aligns with J-row 0 (token 5)
     share = neurons.j_share(neurons.neuron_output_vectors(W_down, [0]), lens, W_U, [5], n_random=16, seed=0)
     assert share["j_share_excess"] > 0
 
@@ -47,6 +53,16 @@ def test_j_share_and_ablation_contrast():
     out = neurons.compare_top_k_vs_random_ablation(clean, topk, rand, fams, n_boot=200, seed=0)
     assert out["topk"]["delta"]["estimate"] < 0
     assert out["topk_minus_random"]["estimate"] < 0
+
+
+def test_attribution_twins_and_random_ids():
+    none = np.zeros(6)
+    stale = np.array([0.0, 2.0, 0.0, -4.0, 0.0, 1.0])
+    grad = np.ones(6)
+    ranked = neurons.attribution_patching_twins(stale, none, grad, layer=1, position="pos_read", top_k=2)
+    assert ranked[0].neuron == 3
+    ids = neurons.random_neuron_ids(20, 5, seed=0, exclude=[3])
+    assert len(ids) == 5 and 3 not in ids
 
 
 def test_lora_delta_neuron_share():
@@ -64,4 +80,5 @@ def test_ablate_and_dry_run():
     out = neurons.ablate_neurons(acts, [1, 2], value=0.0)
     assert out[0, 1] == 0 and acts[0, 1] == 1
     cost = neurons.dry_run_cost(n_items=10, n_layers=2, d_mlp=16, top_k=5)
-    assert cost["ablation_forwards"] == 20
+    assert cost["ablation_forwards"] == 30
+    assert cost["rupees_with_gst"] > 0

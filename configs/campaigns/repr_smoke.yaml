@@ -1,0 +1,24 @@
+# Representation analyses smoke campaign (CPU / Pythia-70M).
+experiment: repr
+model: pythia-70m-deduped
+device: cpu
+n_layers: 6
+seed: 0
+n_boot: 400
+
+jlens:
+  n_prompts: 8
+  n_tokens_K: 20
+  digit_max: 9
+  int_max: 200
+
+helix:
+  n_items: 64
+  n_triads: 8
+  periods: [2, 5, 10, 100]
+
+neurons:
+  n_items: 32
+  top_k: 8
+  positions: [pos_read, pos_pre_answer]
+  ablate_mode: mean  # mean over none twins; variant: zero

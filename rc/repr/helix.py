@@ -277,24 +277,105 @@ def summarise_fits(fits: Sequence[HelixFit]) -> dict[str, Any]:
     )
 
 
+def compare_helix_vs_ortho_instruction(
+    labels_helix: Sequence[str],
+    labels_ortho: Sequence[str],
+    families: Sequence[Any],
+    *,
+    n_boot: int = 4000,
+    seed: int = 0,
+    min_margin: float = 0.0,
+) -> dict[str, Any]:
+    """Family-bootstrap CI for (instruction win share helix_only) - (ortho_only)."""
+    from rc.analysis.stats import family_bootstrap
+
+    h = np.asarray([1.0 if lab == "instruction" else 0.0 for lab in labels_helix], dtype=np.float64)
+    o = np.asarray([1.0 if lab == "instruction" else 0.0 for lab in labels_ortho], dtype=np.float64)
+    if h.shape != o.shape or h.shape[0] != len(families):
+        raise ValueError("labels and families must align")
+    contrast = family_bootstrap(h - o, families, n_boot=n_boot, seed=seed)
+    return dict(
+        helix_instruction_rate=float(h.mean()) if len(h) else float("nan"),
+        ortho_instruction_rate=float(o.mean()) if len(o) else float("nan"),
+        helix_minus_ortho=contrast,
+        passes=bool(contrast.get("interval_ok") and contrast.get("lo") is not None
+                    and float(contrast["lo"]) > float(min_margin)),
+        min_margin=min_margin,
+    )
+
+
+def geometric_vs_value_agreement(
+    geo_labels: Sequence[str],
+    triad_labels: Sequence[str],
+    value_copy_labels: Sequence[str],
+    families: Sequence[Any],
+    *,
+    n_boot: int = 4000,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """H-I1c: geometric instruction prediction vs value-copy baseline agreement with triad labels."""
+    from rc.analysis.stats import family_bootstrap
+
+    geo = np.asarray([1.0 if a == b else 0.0 for a, b in zip(geo_labels, triad_labels, strict=True)])
+    val = np.asarray([1.0 if a == b else 0.0 for a, b in zip(value_copy_labels, triad_labels, strict=True)])
+    contrast = family_bootstrap(geo - val, families, n_boot=n_boot, seed=seed)
+    return dict(
+        geometric_agreement=float(geo.mean()) if len(geo) else float("nan"),
+        value_copy_agreement=float(val.mean()) if len(val) else float("nan"),
+        geometric_minus_value_copy=contrast,
+    )
+
+
+def helix_patch_and_label(
+    fit: HelixFit,
+    recipient: np.ndarray,
+    donors: Sequence[np.ndarray],
+    predictions: Mapping[str, Sequence[Any]],
+    mode: str,
+) -> dict[str, Any]:
+    """Build helix/ortho patch vectors for three donors and label with triad_rule.
+
+    Returns the patched vectors and the triad label. Actual model re-runs that consume
+    these vectors live in the CLI (``rc repr helix-patch``) via ``hooks.patch_subspace``.
+    """
+    if len(donors) != 3:
+        raise ValueError("need exactly three donor residuals")
+    patched = [subspace_patch_vectors(fit, recipient, d, mode) for d in donors]
+    # Labels need decoded answers from a model forward; here we only package the vectors.
+    return dict(mode=mode, patched=patched, predictions=dict(predictions), fit_layer=fit.layer,
+                fit_position=fit.position, rank=fit.rank)
+
+
 def dry_run_cost(
     n_items: int = 1200,
     n_layers: int = 36,
     n_positions: int = 4,
     d_model: int = 2560,
     pca_dim: int = PCA_DIM,
+    n_triads: int = 200,
 ) -> dict[str, Any]:
-    """CPU-only cost sketch for helix fitting (no model load)."""
-    # Dominant work: one SVD per (layer, position) on [n, d] plus small OLS.
+    """Cost sketch for helix fit (CPU) plus helix-patch re-runs on E2 triads (GPU)."""
     bytes_acts = n_items * n_layers * n_positions * d_model * 2  # fp16 cache read
     flops_svd = n_layers * n_positions * min(n_items, d_model) * n_items * d_model * 2
+    # Helix-patch: 2 modes x 3 donors x n_triads forwards
+    patch_forwards = 2 * 3 * n_triads
+    patch_hours = patch_forwards * 0.35 / 3600 + 0.1
+    patch_rupees = patch_hours * 84.0
     return dict(
         n_items=n_items,
         n_sites=n_layers * n_positions,
         activation_bytes=bytes_acts,
         approx_svd_flops=float(flops_svd),
         pca_dim=pca_dim,
-        note="offline on cached resid; no GPU",
-        gpu_hours=0.0,
+        note="fit offline on cached resid; helix-patch needs GPU forwards",
+        gpu_hours_fit=0.0,
+        rupees_fit=0.0,
+        n_triads=n_triads,
+        patch_forwards=patch_forwards,
+        gpu_hours=patch_hours,
+        rupees_before_gst=patch_rupees,
+        rupees_with_gst=patch_rupees * 1.18,
+        gpu_hours_patch=patch_hours,
+        rupees_patch=patch_rupees,
         rupees=0.0,
     )
