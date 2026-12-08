@@ -39,6 +39,7 @@ module-root = ""
 testpaths = ["tests"]
 markers = [
     "gpu: needs a CUDA GPU; excluded from make test and CI",
+    "heavy: slow local dress-rehearsal checks; excluded from make test (see make test-heavy / make rehearse)",
 ]
 
 [tool.ruff]

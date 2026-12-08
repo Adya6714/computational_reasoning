@@ -1,0 +1,9 @@
+# E1 probes on the rehearsal E0 log_pass cache. cache_dir rewritten by rehearse_local.sh.
+seed: 0
+n_folds: 3
+top_k: 3
+probes: [value]
+cache_dir: PLACEHOLDER_CACHE_DIR
+c: 1.0
+alpha: 0.0001
+max_iter: 200

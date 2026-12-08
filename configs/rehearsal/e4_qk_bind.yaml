@@ -1,0 +1,40 @@
+# One rehearsal E4 run: QK x BIND, 20 steps, 64 converted train items.
+experiment: e4
+model: PLACEHOLDER_MODEL_YAML
+device: cpu
+local_files_only: true
+seeds: [0]
+data_arms: [BIND]
+module_arms: [QK]
+grid:
+  one:
+    data_arms: [BIND]
+    module_arms: [QK]
+    seeds: [0]
+lora:
+  rank: 8
+  alpha: 16
+  dropout: 0.0
+  alpha_rule: ratio
+  match_tolerance: 0.05
+train:
+  optimizer: AdamW
+  lr: 1.0e-4
+  epochs: 1
+  batch_size: 4
+  weight_decay: 0.01
+  warmup_fraction: 0.03
+  lr_schedule: cosine
+  grad_clip: 1.0
+  max_steps: 20
+  dtype: float32
+checkpoint_fractions: [0.0, 1.0]
+gate:
+  min_parse_rate: 0.0
+  max_clean_acc_delta_points: 100.0
+  max_new_tokens: 8
+determinism:
+  steps: 5
+  data_arm: BIND
+  module_arm: QK
+items: PLACEHOLDER_E4_ITEMS

@@ -1,0 +1,30 @@
+# E5 attribution on the rehearsal FULL-BIND adapter with 2 triads.
+experiment: e5
+model: PLACEHOLDER_MODEL_YAML
+device: cpu
+local_files_only: true
+
+e4_out: PLACEHOLDER_E4_BIND_OUT
+module_arms: [FULL]
+data_arms: [BIND]
+fractions: null
+
+triads: PLACEHOLDER_E5_TRIADS
+gen_config: configs/gen/tier1.yaml
+site: {layer: 3, kind: resid, position: pos_read}
+target_pattern: value
+free_generation: true
+max_new_tokens: 8
+check_tuned: true
+max_triads: 2
+stitch:
+  modes: [single, drop]
+  groups: [all]
+  fractions: null
+
+cost:
+  sec_per_seq: 0.05
+  sec_per_decode_step: 0.0
+  gen_steps: 4
+  rupees_per_gpu_hour: 0.0
+  gst: 0.18
