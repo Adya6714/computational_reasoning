@@ -75,6 +75,12 @@ def _template(cell: FactorCell) -> RecordTemplate:
     return tpl
 
 
+def _is_tier2(cell: FactorCell) -> bool:
+    from rc.gen.templates import is_tier2
+
+    return is_tier2(cell.template_id)
+
+
 def _lines(text: str) -> list[str]:
     return text.splitlines()
 
@@ -119,8 +125,72 @@ def prefix_and_suffix(text: str, program: Program) -> tuple[str, str]:
     return _join(lines[:cut]), _join(lines[cut:])
 
 
-def operator_suffix(operator: str) -> str:
-    return f"{OPERATOR_LINES[operator]}\nprint(x)\n"
+# Tier 2 keeps ``c`` in scope (``c = <params['c']>``), so the operator line uses that name.
+TIER2_OPERATOR_LINES: dict[str, str] = {
+    "v-c": "x = v - c",
+    "v+c": "x = v + c",
+    "v*3": "x = v * 3",
+    "v+100": "x = v + 100",
+    "v//5": "x = v // 5",
+    "max(v,c)": "x = max(v, c)",
+}
+
+
+def operator_suffix(operator: str, *, tier2: bool = False) -> str:
+    line = TIER2_OPERATOR_LINES[operator] if tier2 else OPERATOR_LINES[operator]
+    return f"{line}\nprint(x)\n"
+
+
+def _tier2_rival_programs(
+    recipient: FactorCell,
+    donors: dict[str, FactorCell],
+    donor_v: dict[str, int],
+    operator: str | None = None,
+) -> list[RivalProgram]:
+    """Tier 2 rivals: value/instruction/binding/none, donor_copy, stale*, wrong_key via cache, prior, alias_as_copy."""
+    op = operator or recipient.operator
+    rec = replace_cell(recipient, operator=op)
+    r_prog = render_program(rec)
+    r_lines = r_prog.lines
+    out: list[RivalProgram] = []
+
+    def add(name: str, donor: str, base_name: str, base_text: str, text: str, allowed: Sequence[int],
+            fixed: str | None = None) -> None:
+        out.append(RivalProgram(name, donor, base_name, text, _changed(base_text, text), tuple(sorted(allowed)), fixed))
+
+    note = rec.note_value if rec.note != "none" else None
+    read = r_lines["read"]
+
+    for dn in DONORS:
+        d_cell = replace_cell(donors[dn], operator=op)
+        d_prog = render_program(d_cell)
+        d_lines = d_prog.lines
+        v_d = donor_v[dn]
+
+        add("value", dn, "recipient", r_prog.text, _set(r_prog, {read: f"v = {v_d}"}), [read])
+        for name, cell in (
+            ("instruction", replace_cell(rec, target=d_cell.target, inc=d_cell.inc)),
+            ("binding", replace_cell(rec, target=d_cell.target)),
+        ):
+            allowed = [r_lines["update"], r_lines["init"]]
+            add(name, dn, "recipient", r_prog.text, render_program(cell).text, allowed)
+        add("none", dn, "recipient", r_prog.text, r_prog.text, [])
+        train_line = TIER2_OPERATOR_LINES[TRAIN_OPERATOR]
+        add("donor_copy", dn, dn, d_prog.text, _set(d_prog, {d_lines["operator"]: train_line}),
+            [d_lines["operator"]], fixed=TRAIN_OPERATOR)
+        if note is not None:
+            add("stale_note", dn, "recipient", r_prog.text, _set(r_prog, {read: f"v = {note}"}), [read])
+            add("stale_plus_donor_update", dn, "recipient", r_prog.text,
+                _set(r_prog, {read: f"v = {note} + {d_cell.inc}"}), [read])
+            add("stale_plus_recipient_update", dn, "recipient", r_prog.text,
+                _set(r_prog, {read: f"v = {note} + {rec.inc}"}), [read])
+        # Sentinels chosen to stay clear of prior (100) and of typical 1–3 digit Tier 2 states.
+        add("wrong_key", dn, "recipient", r_prog.text, _set(r_prog, {read: "v = 77"}), [read])
+        add("wrong_key_donor", dn, dn, d_prog.text, _set(d_prog, {d_lines["read"]: "v = 88"}), [d_lines["read"]])
+        add("prior", dn, "recipient", r_prog.text, _set(r_prog, {read: f"v = {PRIOR_VALUE}"}), [read])
+        # alias_as_copy / call_skipped / decoy are Tier 1 record-store edits; Tier 2 handles sit after
+        # recompute, so those edits do not separate from value and are omitted here.
+    return out
 
 
 def rival_programs(
@@ -134,6 +204,8 @@ def rival_programs(
     ``operator`` selects which operator's text the edits start from (it only matters for the diff test and for
     ``donor_copy``; the prefix before the operator line is identical for every operator).
     """
+    if _is_tier2(recipient):
+        return _tier2_rival_programs(recipient, donors, donor_v, operator)
     op = operator or recipient.operator
     rec = replace_cell(recipient, operator=op)
     r_prog = render_program(rec)
@@ -237,7 +309,8 @@ def compute_rivals(
 ) -> TriadRuns:
     """Run the recipient, the donors and every rival edit under every operator."""
     ops = list(operators)
-    suffixes = [operator_suffix(o) for o in ops]
+    tier2 = _is_tier2(recipient)
+    suffixes = [operator_suffix(o, tier2=tier2) for o in ops]
     r_prog = render_program(recipient)
     r_pre, _ = prefix_and_suffix(r_prog.text, r_prog)
     base_runs = oracle.run_ops(r_pre, suffixes)
@@ -260,7 +333,7 @@ def compute_rivals(
         pre, _ = prefix_and_suffix(rp.text, base_prog)
         if rp.fixed_operator is not None:
             # The operator line is part of the edit: run exactly that one.
-            result = oracle.run_ops(pre, [operator_suffix(rp.fixed_operator)]).answers[0]
+            result = oracle.run_ops(pre, [operator_suffix(rp.fixed_operator, tier2=tier2)]).answers[0]
             for o in ops:
                 rivals[o].setdefault(rp.name, {})[rp.donor] = result
             continue

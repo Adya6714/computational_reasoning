@@ -81,9 +81,24 @@ def value_forms_balanced(forms: list[str] | tuple[str, ...]) -> bool:
 
 def tracked_names(cell: FactorCell) -> list[str]:
     """Globals the trace records: the store, every alias, the copy and its alias, and the snapshot."""
+    from rc.gen.templates import is_tier2
     from rc.gen.templates.engine import RecordTemplate
 
     tpl = get_template(cell.template_id)
+    if is_tier2(cell.template_id):
+        # Tier 2: table, cache and alias handles (see emit_tail in a1_paths).
+        from rc.gen.templates.a1_paths import A1_NAMES
+        from rc.gen.templates.a4_dp import A4_NAMES
+        from rc.gen.templates.a8_vm import A8_NAMES
+
+        if cell.family == "A1":
+            names = A1_NAMES[cell.names_pool]
+        elif cell.family == "A4":
+            names = A4_NAMES[cell.template_id][cell.names_pool]
+        else:
+            names = A8_NAMES[cell.names_pool]
+        handles = [f"{names.handle}{h}" for h in range(1, cell.alias_hops + 1)]
+        return [names.table, names.data, names.cache, *handles]
     assert isinstance(tpl, RecordTemplate)
     variant = tpl.variant_of(cell)
     names = tpl.names(variant)
@@ -201,24 +216,63 @@ class TriadBuilder:
         in ``self.screen_redraws`` so the report can show how often the screen fired. After ``SCREEN_TRIES`` the last
         draw is handed to the oracle anyway, which is the authority.
         ``value_form`` forces written or computed when set (E2 within-family balance).
+        Tier 2 resolves ``note_value`` by executing a NOTE-free probe (templates never invent it) and skips the
+        linear screen (algorithm state is not start+inc).
         """
         if value_form is not None and value_form not in VALUE_FORMS:
             raise ValueError(f"value_form must be one of {VALUE_FORMS}, got {value_form!r}")
+        from rc.gen.templates import is_tier2
+
         family = spec.template_id.split(".")[0]
         pool_ops = operators_for(split, self.cfg)
         value_ok = value_ok_for(split)
         tpl = get_template(spec.template_id)
+        tier2 = is_tier2(spec.template_id)
         for attempt in range(SCREEN_TRIES):
             recipient = sample_cell(
                 family, rng, self.cfg, split, spec=spec, recipient=True, operator=pool_ops[0], value_ok=value_ok,
                 value_form=value_form,
             )
+            if tier2:
+                # Do not mutate structural fields (consumer is part of family_id). Tier 2 families are FRESH.
+                # stale_correct collapses stale_note into none, so triads only use none or stale_wrong.
+                if recipient.consumer != "FRESH":
+                    continue
+                if recipient.note not in ("none", "stale_wrong"):
+                    recipient = recipient.model_copy(
+                        update={"note": "stale_wrong", "dose": max(1, recipient.dose), "note_value": None}
+                    )
+                recipient = self._resolve_tier2_note(tpl, recipient)
             donors = tpl.donor_cells(recipient, rng, value_ok)  # type: ignore[call-arg]
+            if tier2:
+                return recipient, donors
             other, delta = donor_probe(self.oracle, recipient, donors)
             if not screen_collides(screen_values(recipient, donors, other, delta)):
                 return recipient, donors
             self.screen_redraws += 1
         return recipient, donors
+
+    def _resolve_tier2_note(self, tpl: Any, cell: FactorCell) -> FactorCell:
+        """Fill note_value by running a NOTE-free probe of the cell (oracle is the authority)."""
+        import contextlib
+        import io
+
+        from rc.gen.templates.a1_paths import note_value_for
+
+        if cell.note == "none":
+            return cell
+        probe = cell.model_copy(update={"note": "none", "dose": 0, "note_value": None})
+        program = tpl.render(probe)
+        ns: dict[str, Any] = {"__name__": "__main__"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            exec(compile(program.text, "<program>", "exec"), ns)  # noqa: S102  — generated program text
+        cache_line = program.text.splitlines()[program.lines["cache"] - 1]
+        cache_name, state_expr = cache_line.split(" = ", 1)
+        stale = ns[cache_name]
+        fresh = eval(state_expr, ns)  # noqa: S307  — expression from our own template
+        value = note_value_for(cell.note, cell.consumer, int(stale), int(fresh))
+        return cell.model_copy(update={"note_value": value})
+
 
     # ---- one candidate ----
     def draw(
@@ -232,7 +286,12 @@ class TriadBuilder:
         pool_ops = operators_for(split, cfg)
         recipient, donors = self.sample_numbers(spec, split, rng, value_form=value_form)
         runs = compute_rivals(self.oracle, recipient, donors, OPERATORS)
-        fid = family_id_of(recipient)
+        # Prefer the family's declared id so Tier 2 depth/slot stay aligned with the split assignment.
+        fid = spec.family_id
+        if family_id_of(recipient) != fid:
+            raise RuntimeError(
+                f"cell family_id {family_id_of(recipient)} != spec family_id {fid} for {spec.template_id}"
+            )
 
         op_reasons = {}
         for op in OPERATORS:

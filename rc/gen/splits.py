@@ -112,7 +112,10 @@ def check_leakage(cells_by_split: Mapping[str, Iterable[FactorCell]]) -> list[st
                 problems.append(f"family {fid} hashes to {split_of_family(fid)} but appears in {split}")
             if cell.names_pool != split:
                 problems.append(f"cell in {split} uses the {cell.names_pool} name pool")
-            if any(key not in name_pool(split) for key in cell.keys):
+            # Tier 2 keys are algorithmic (e00, i00, r0), not drawn from the name pools.
+            from rc.gen.templates import is_tier2
+
+            if not is_tier2(cell.family) and any(key not in name_pool(split) for key in cell.keys):
                 problems.append(f"cell in {split} uses names outside the {split} pool")
             if split_of_values(cell.start, cell.inc) != split:
                 problems.append(f"values {(cell.start, cell.inc)} belong to {split_of_values(cell.start, cell.inc)}, found in {split}")
