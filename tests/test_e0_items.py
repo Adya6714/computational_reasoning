@@ -161,9 +161,44 @@ def test_cli_dry_runs_print_zero_cost(generated):
     items = runner.invoke(app, ["gen", "e0-items", "--dry-run", "--n", "1200"])
     assert items.exit_code == 0, items.output
     assert "Rs 0" in items.output and "1200" in items.output and "families" in items.output
+    pairs = runner.invoke(app, ["gen", "e0-items", "--dry-run", "--n", "1200", "--pairs"])
+    assert pairs.exit_code == 0, pairs.output
+    assert "pairs" in pairs.output and "balance unchanged" in pairs.output
     frontier = runner.invoke(
         app, ["gen", "export-frontier", "--items", str(generated.files["items"]), "--n", "50", "--dry-run"]
     )
     assert frontier.exit_code == 0, frontier.output
     assert "Rs 0" in frontier.output and "no API" in frontier.output and "50" in frontier.output
     assert not (generated.files["items"].parent / PROMPT_NAME).exists()
+
+
+def test_pairs_emit_none_twins_without_changing_balance(tmp_path: Path):
+    result = generate_e0_items(
+        load_config(), out_dir=tmp_path, n=21, seed=1, split="dev", commit="test", pairs=True,
+    )
+    assert "pairs" in result.files and result.files["pairs"].is_file()
+    assert len(result.records) == 21
+    notes = Counter(r["item"]["cell"]["note"] for r in result.records)
+    # Main file balance unchanged (still has none / stale_wrong / stale_correct).
+    assert set(notes) == {"none", "stale_wrong", "stale_correct"}
+    from rc.gen.e0_items import read_item_rows
+
+    pair_rows = read_item_rows(result.files["pairs"])
+    stale = [r for r in pair_rows if r.get("pair_role") == "stale_wrong"]
+    none = [r for r in pair_rows if r.get("pair_role") == "none"]
+    assert len(stale) == notes["stale_wrong"]
+    assert len(none) == len(stale)
+    by_id = {r["pair_id"]: [] for r in pair_rows}
+    for r in pair_rows:
+        by_id[r["pair_id"]].append(r)
+    for pid, group in by_id.items():
+        assert len(group) == 2
+        roles = {g["pair_role"] for g in group}
+        assert roles == {"stale_wrong", "none"}
+        stale_row = next(g for g in group if g["pair_role"] == "stale_wrong")
+        none_row = next(g for g in group if g["pair_role"] == "none")
+        sc, nc = stale_row["item"]["cell"], none_row["item"]["cell"]
+        assert nc["note"] == "none" and nc["dose"] == 0 and nc["note_value"] is None
+        for key in ("start", "inc", "target", "template_id", "value_form", "distractors", "alias_hops", "operator"):
+            assert sc[key] == nc[key], key
+        assert none_row["rivals"]["none"] == stale_row["rivals"]["none"]

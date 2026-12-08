@@ -29,6 +29,7 @@ app.add_typer(__import__("rc.toy.cli", fromlist=["app"]).app, name="toy")
 app.add_typer(__import__("rc.exp.e4_train", fromlist=["app"]).app, name="e4")
 app.add_typer(__import__("rc.exp.e2_interchange", fromlist=["app"]).app, name="e2")
 app.add_typer(__import__("rc.exp.e5_attrib", fromlist=["app"]).app, name="e5")
+app.add_typer(__import__("rc.repr.cli", fromlist=["app"]).app, name="repr")
 
 DEFAULT_GEN_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "gen" / "tier1.yaml"
 DEFAULT_MODEL_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "models" / "qwen3-4b.yaml"
@@ -220,6 +221,13 @@ def gen_e0_items(
     split: Annotated[str, typer.Option(help="Name pool. dev is the E0 split; test is refused.")] = "dev",
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the balance and a Rs 0 cost. Execute nothing.")]
     = False,
+    pairs: Annotated[
+        bool,
+        typer.Option(
+            "--pairs/--no-pairs",
+            help="Also write pairs.jsonl.zst: each stale_wrong item plus its note=none twin (pair_id).",
+        ),
+    ] = False,
     config: GenConfigOpt = DEFAULT_GEN_CONFIG,
 ) -> None:
     """Generate single E0 items (no triads, no donors) with oracle answers and rival edits."""
@@ -234,15 +242,21 @@ def gen_e0_items(
     if dry_run:
         for line in dry_run_report(cfg, n=n, seed=seed, split=split):
             typer.echo(line)
+        if pairs:
+            typer.echo("  pairs            enabled (stale_wrong + note=none twins; separate file; balance unchanged)")
         return
     if out is None:
         raise typer.BadParameter("--out is required unless --dry-run")
     if split == "test":
         raise typer.BadParameter("e0-items does not write the sealed test split")
-    run_config = {**cfg, "command": "e0-items", "seed": seed, "split": split, "n": n, "device": "cpu"}
+    run_config = {
+        **cfg, "command": "e0-items", "seed": seed, "split": split, "n": n, "device": "cpu", "pairs": pairs,
+    }
     manifest = write_manifest(out, run_config)
     typer.echo(f"manifest: {manifest}")
-    result = generate_e0_items(cfg, out_dir=out, n=n, seed=seed, split=split, commit=git_commit(), echo=typer.echo)
+    result = generate_e0_items(
+        cfg, out_dir=out, n=n, seed=seed, split=split, commit=git_commit(), echo=typer.echo, pairs=pairs,
+    )
     notes: dict[str, int] = {}
     for row in result.records:
         note = row["item"]["cell"]["note"]

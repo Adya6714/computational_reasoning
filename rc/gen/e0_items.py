@@ -467,6 +467,62 @@ def build_until(
     return None, logged
 
 
+def make_none_twin(
+    record: dict[str, Any],
+    oracle: Oracle,
+    *,
+    commit: str,
+    pair_id: str,
+) -> dict[str, Any]:
+    """Twin of a ``stale_wrong`` item with ``note=none`` (dose 0), linked by ``pair_id``.
+
+    All other cell factors and the oracle answer stay identical; rivals are recomputed for
+    the note-free program. Used only by ``--pairs``; E0 round-1 balance is unchanged.
+    """
+    item = record["item"]
+    cell = FactorCell.model_validate(item["cell"])
+    if cell.note != "stale_wrong":
+        raise ValueError(f"none twin requires stale_wrong, got note={cell.note!r}")
+    twin_cell = replace_cell(cell, note="none", dose=0, note_value=None)
+    twin_program = render_program(twin_cell)
+    op = twin_cell.operator
+    wrong = _swap_key(twin_program.query_expr, twin_cell.queried, _other_key(twin_cell))
+    suffixes = [operator_suffix(op), _rival_suffix(op, wrong), _rival_suffix(op, str(PRIOR_VALUE))]
+    v_true, answers = _run(oracle, twin_program, suffixes)
+    if v_true is None:
+        raise OracleError("none twin: oracle returned no v")
+    rivals = {"none": answers[0], "wrong_key": answers[1], "prior": answers[2]}
+    reason = drop_reason("none", rivals)
+    if reason:
+        raise ValueError(f"none twin unscorable: {reason}")
+    twin = _finish(twin_cell, twin_program, item["split"], commit, rivals)
+    twin["pair_id"] = pair_id
+    twin["pair_role"] = "none"
+    return twin
+
+
+def emit_attribution_pairs(
+    records: Sequence[dict[str, Any]],
+    oracle: Oracle,
+    *,
+    commit: str,
+) -> list[dict[str, Any]]:
+    """For every ``stale_wrong`` item, emit (stale, none) twins sharing a ``pair_id``."""
+    out: list[dict[str, Any]] = []
+    for record in records:
+        note = record["item"]["cell"]["note"]
+        if note != "stale_wrong":
+            continue
+        pair_id = f"attr-{record['item']['item_id']}"
+        stale = dict(record)
+        stale["pair_id"] = pair_id
+        stale["pair_role"] = "stale_wrong"
+        twin = make_none_twin(record, oracle, commit=commit, pair_id=pair_id)
+        out.append(stale)
+        out.append(twin)
+    return out
+
+
 def generate_e0_items(
     cfg: dict[str, Any],
     *,
@@ -477,8 +533,13 @@ def generate_e0_items(
     commit: str,
     echo: Callable[[str], None] | None = None,
     max_draws: int = MAX_DRAWS,
+    pairs: bool = False,
 ) -> E0GenResult:
     """Accept ``n`` items and write ``items.jsonl.zst`` plus ``rejections.jsonl``.
+
+    When ``pairs`` is true, also write ``pairs.jsonl.zst``: for every ``stale_wrong`` item,
+    its ``note=none`` twin (identical otherwise) linked by ``pair_id``. The main E0 file
+    and round-1 balance are unchanged.
 
     Test output is refused: that path appends to the pre-registration ledger.
     """
@@ -503,10 +564,18 @@ def generate_e0_items(
             records.append(record)
             if echo and index % 100 == 0:
                 echo(f"{index}/{n} items")
+        pair_rows: list[dict[str, Any]] = []
+        if pairs:
+            pair_rows = emit_attribution_pairs(records, oracle, commit=commit)
+            if echo:
+                echo(f"pairs: {len(pair_rows)} rows "
+                     f"({sum(1 for r in pair_rows if r.get('pair_role') == 'stale_wrong')} stale_wrong twins)")
     files: dict[str, Path] = {}
     files["items"] = write_split_file(split, out_dir, "items.jsonl.zst", zstd_jsonl(records))
     log = "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n" for row in rejections)
     files["rejections"] = write_split_file(split, out_dir, "rejections.jsonl", log.encode("utf-8"))
+    if pairs:
+        files["pairs"] = write_split_file(split, out_dir, "pairs.jsonl.zst", zstd_jsonl(pair_rows))
     return E0GenResult(records, rejections, files, plan)
 
 
