@@ -5,6 +5,7 @@ Placeholder commands exit with code 2 until their build step lands.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -307,6 +308,31 @@ def analyse_report(
 
 
 analyse.command("e0", help="Alias of `rc analyse report --gate G0` (runbook S6.8).")(analyse_report)
+
+
+@analyse.command("post-training")
+def analyse_post_training(
+    out: OutOpt,
+    labels: Annotated[list[Path], typer.Option("--labels", exists=True, dir_okay=False,
+                                                help="JSONL triad labels. Repeat for base, BIND, SHUF and NEUTRAL.")],
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Count records and print a zero GPU cost. Do not score.")]
+    = False,
+) -> None:
+    """Family-mean label shares after E4: trained minus base, BIND versus SHUF and NEUTRAL."""
+    from rc.analysis.post_training import dry_run_cost, load_records, write_report
+
+    if dry_run:
+        typer.echo(dry_run_cost(labels))
+        return
+    manifest = write_manifest(out, {"command": "analyse post-training", "labels": [str(p) for p in labels]})
+    path = write_report(load_records(labels), out)
+    finish_manifest(manifest)
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    call = summary["hypothesis"]
+    typer.echo(f"supported: {call['supported']}")
+    for name in ("H-PT1", "H-PT2", "H-PT3"):
+        typer.echo(f"{name}: {str(call[name]).lower()}")
+    typer.echo(f"wrote {path}")
 
 
 @gate.command("check")
