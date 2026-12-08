@@ -680,16 +680,73 @@ def cue_stats(rows: list[dict[str, Any]], tok) -> dict[str, Any]:
     }
 
 
+def expand_grid(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Runs to launch. When ``cfg['grid']`` is set, that list is used; otherwise the cartesian product."""
+    grid = cfg.get("grid")
+    if isinstance(grid, dict) and grid:
+        from rc.analysis.arms import grid_runs
+
+        return grid_runs(cfg)
+    runs = []
+    for seed in cfg["seeds"]:
+        for data_arm in cfg["data_arms"]:
+            for module_arm in cfg["module_arms"]:
+                runs.append({"data_arm": str(data_arm), "module_arm": str(module_arm), "seed": int(seed)})
+    return runs
+
+
+def dry_run_campaign(
+    cfg: dict[str, Any],
+    echo: Callable[[str], None] = print,
+    *,
+    base_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Print the grid run list plus hours/rupees. Loads no model and writes nothing."""
+    from rc.analysis.arms import estimate as arms_estimate
+    from rc.analysis.arms import format_estimate
+
+    cfg = resolve_config(cfg)
+    runs = expand_grid(cfg)
+    echo(f"E4 dry run: {len(runs)} runs (grid only; no model loaded)")
+    for r in runs:
+        block = r.get("block", "")
+        echo(f"  {r['data_arm']}-{r['module_arm']}-s{r['seed']}" + (f" [{block}]" if block else ""))
+    try:
+        est = arms_estimate(cfg, base_dir=base_dir or Path.cwd())
+        echo(format_estimate(est))
+    except Exception as exc:  # noqa: BLE001  items path may be absent in CI
+        echo(f"  cost estimate skipped ({type(exc).__name__}: {exc})")
+        # Hours/rupees from the cost block alone when the items file is missing.
+        cost = cfg.get("cost") or {}
+        design_per = float(cost.get("design_hours_per_run") or 0.25)
+        setup = float(cost.get("setup_hours") or 0.5)
+        hours = design_per * len(runs) + setup
+        rate = float(cost.get("rupees_per_gpu_hour") or 84.0)
+        gst = float(cost.get("gst") or 0.18)
+        est = {
+            "n_runs": len(runs),
+            "gpu_hours": hours,
+            "rupees_before_gst": hours * rate,
+            "rupees_with_gst": hours * rate * (1.0 + gst),
+        }
+        echo(f"  GPU hours        {hours:.2f} ({design_per:g} h/run x {len(runs)} + setup {setup:g})")
+        echo(f"  cost             Rs {est['rupees_before_gst']:,.0f} before GST, "
+             f"Rs {est['rupees_with_gst']:,.0f} with {gst:.0%} GST")
+    return {"runs": runs, "n_runs": len(runs), "estimate": est}
+
+
 def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
                  echo: Callable[[str], None] = print) -> dict[str, Any]:
-    """Train every (data arm, module arm, seed), gate-check each final adapter, write summary.json."""
+    """Train every grid run (or the cartesian product when no grid), gate-check each final adapter."""
     cfg = resolve_config(cfg)
     items = _items(cfg, "items", base_dir)
     eval_items = _items(cfg, "eval_items", base_dir) if cfg.get("eval_items") is not None else items
     gc = cfg["gate"]
+    schedule = expand_grid(cfg)
 
     base = _load_base(cfg)
-    plans = plan_for(base, cfg)
+    module_arms = sorted({r["module_arm"] for r in schedule})
+    plans = plan_for(base, cfg, arms=module_arms)
     echo("trainable parameters per module arm:")
     echo(format_plan(plans))
     base_eval = evaluate_clean(base.model, base.tok, eval_items, int(gc["max_new_tokens"]), base.cfg.device)
@@ -697,31 +754,36 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
 
     runs = []
     arm_stats: dict[str, Any] = {}
-    for seed in cfg["seeds"]:
-        for data_arm in cfg["data_arms"]:
-            rows = build_arm(items, data_arm, base.tok, seed=int(seed))
+    row_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for spec in schedule:
+        data_arm, module_arm, seed = spec["data_arm"], spec["module_arm"], int(spec["seed"])
+        key = (data_arm, seed)
+        if key not in row_cache:
+            rows = build_arm(items, data_arm, base.tok, seed=seed)
             stats = cue_stats(rows, base.tok)
             arm_stats[f"{data_arm}-s{seed}"] = stats
             if stats["cue_correct_rate"] is not None:
                 echo(f"data arm {data_arm}-s{seed}: realised correct-cue rate {stats['cue_correct_rate']:.3f} "
                      f"({stats['cue_correct_count']}/{stats['cue_total']})")
-            for module_arm in cfg["module_arms"]:
-                name = f"{data_arm}-{module_arm}-s{seed}"
-                echo(f"run {name}: rank {plans[module_arm].rank}, {plans[module_arm].trainable:,} trainable params")
-                loaded = _load_base(cfg)
-                model, rec = train_run(loaded, rows, plans[module_arm], cfg["train"], cfg["checkpoint_fractions"],
-                                       out / "runs" / name, int(seed), float(cfg["lora"]["dropout"]), echo)
-                ev = evaluate_clean(model, loaded.tok, eval_items, int(gc["max_new_tokens"]), loaded.cfg.device)
-                gate = gate_check(ev, base_eval, float(gc["min_parse_rate"]), float(gc["max_clean_acc_delta_points"]))
-                echo(f"  gate {'PASS' if gate['passed'] else 'FAIL'}: parse rate {gate['parse_rate']:.3f}, "
-                     f"clean accuracy {gate['clean_accuracy']:.3f} ({gate['delta_points']:+.1f} points vs base)")
-                rec.update(name=name, data_arm=data_arm, module_arm=module_arm, seed=int(seed), eval=ev, gate=gate)
-                runs.append(rec)
+            row_cache[key] = rows
+        rows = row_cache[key]
+        name = f"{data_arm}-{module_arm}-s{seed}"
+        echo(f"run {name}: rank {plans[module_arm].rank}, {plans[module_arm].trainable:,} trainable params")
+        loaded = _load_base(cfg)
+        model, rec = train_run(loaded, rows, plans[module_arm], cfg["train"], cfg["checkpoint_fractions"],
+                               out / "runs" / name, seed, float(cfg["lora"]["dropout"]), echo)
+        ev = evaluate_clean(model, loaded.tok, eval_items, int(gc["max_new_tokens"]), loaded.cfg.device)
+        gate = gate_check(ev, base_eval, float(gc["min_parse_rate"]), float(gc["max_clean_acc_delta_points"]))
+        echo(f"  gate {'PASS' if gate['passed'] else 'FAIL'}: parse rate {gate['parse_rate']:.3f}, "
+             f"clean accuracy {gate['clean_accuracy']:.3f} ({gate['delta_points']:+.1f} points vs base)")
+        rec.update(name=name, data_arm=data_arm, module_arm=module_arm, seed=seed, eval=ev, gate=gate)
+        runs.append(rec)
 
     summary = {
         "plans": {a: asdict(p) for a, p in plans.items()},
         "base_eval": base_eval,
         "data_arms": arm_stats,
+        "schedule": schedule,
         "runs": runs,
         "gates_passed": sum(r["gate"]["passed"] for r in runs),
         "gates_total": len(runs),
@@ -729,7 +791,6 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     echo(f"gates: {summary['gates_passed']}/{summary['gates_total']} passed")
     return summary
-
 
 def determinism_check(cfg: dict[str, Any], out: Path, steps: int | None = None, base_dir: Path | None = None,
                       echo: Callable[[str], None] = print) -> dict[str, Any]:
@@ -795,11 +856,17 @@ def params_cmd(config: ConfigOpt, out: OutOpt) -> None:
 @app.command("train")
 def train_cmd(
     config: ConfigOpt,
-    out: OutOpt,
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Output directory.")] = None,
     require_gates: Annotated[bool, typer.Option(help="Exit 1 if any arm fails its gate check.")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the grid run list and cost; load nothing.")] = False,
 ) -> None:
-    """Train all arms, save checkpoints with sha256 and gate-check each arm."""
+    """Train the campaign grid (not the cartesian product), save checkpoints, gate-check each arm."""
     cfg = _read_config(config)
+    if dry_run:
+        dry_run_campaign(cfg, echo=typer.echo, base_dir=config.parent)
+        return
+    if out is None:
+        raise typer.BadParameter("--out is required unless --dry-run")
     manifest = write_manifest(out, cfg)
     summary = run_campaign(cfg, out, base_dir=config.parent, echo=typer.echo)
     finish_manifest(manifest)

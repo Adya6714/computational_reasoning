@@ -199,9 +199,11 @@ def test_qwen_campaign_records_the_design_grid_and_prices_it():
     assert cfg["data_arms"] == ["BIND", "SHUF", "NEUTRAL"]
     assert cfg["module_arms"] == ["FULL", "QK", "OV", "MLP"]
     assert cfg["seeds"] == [0, 1, 2, 3, 4]
-    assert cfg["grid"]["restricted"]["data_arms"] == ["BIND", "NEUTRAL"]
-    assert cfg["grid"]["restricted"]["seeds"] == [0, 1, 2, 3, 4]
+    # Campaign grid (lane e4data): 15 FULL x {BIND,SHUF,NEUTRAL} x seeds 0-4 + 9 {QK,OV,MLP} x BIND x seeds 0-2.
+    assert cfg["grid"]["restricted"]["data_arms"] == ["BIND"]
+    assert cfg["grid"]["restricted"]["seeds"] == [0, 1, 2]
     assert "SHUF" not in cfg["grid"]["restricted"]["data_arms"]
+    assert cfg["reference"]["s9_12_runs"] == 24
     assert cfg["shuf"] == {"scheme": "uniform", "n_keys": 3}
     assert cfg["train"]["optimizer"] == "AdamW"
     assert cfg["train"]["warmup_fraction"] == 0.03
@@ -217,15 +219,15 @@ def test_qwen_campaign_records_the_design_grid_and_prices_it():
     steps = 1125
     tokens = steps * 16 * 600
     hours_one = tokens * 6 * 4.02e9 / (312e12 * 0.35) / 3600
-    assert est["n_runs"] == 45 and est["n_full_runs"] == 15 and est["n_restricted_runs"] == 30
+    assert est["n_runs"] == 24 and est["n_full_runs"] == 15 and est["n_restricted_runs"] == 9
     assert est["cartesian_runs"] == 60
     assert est["steps_per_run"] == steps
     assert est["hours_per_run"] == pytest.approx(hours_one)
-    total = hours_one * 45 + 0.5
+    total = hours_one * 24 + 0.5
     assert est["gpu_hours"] == pytest.approx(total)
     assert est["rupees_with_gst"] == pytest.approx(total * 84 * 1.18)
     assert est["within_80pct_of_budget"] is False
-    assert est["design_gpu_hours"] == pytest.approx(45 * 0.25 + 0.5)
+    assert est["design_gpu_hours"] == pytest.approx(24 * 0.25 + 0.5)
     text = arms.format_estimate(est)
     assert "Rs" in text and "GPU hours" in text and "S9.12" in text
     bad = dict(cfg)
@@ -249,7 +251,7 @@ def test_cli_dry_run_prints_hours_and_rupees(tmp_path):
     assert res.exit_code == 0, res.output
     assert "GPU hours" in res.output and "Rs" in res.output
     est = json.loads((tmp_path / "estimate.json").read_text())
-    assert est["n_runs"] == 45 and est["rupees_with_gst"] > 0 and est["gpu_hours"] > 0
+    assert est["n_runs"] == 24 and est["rupees_with_gst"] > 0 and est["gpu_hours"] > 0
     refused = runner.invoke(app, ["analyse", "arms", "--dry-run"])
     assert refused.exit_code == 1
 

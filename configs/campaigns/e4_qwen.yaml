@@ -14,9 +14,7 @@
 # Cue-free test families stay sealed until G2 is signed. S9.13 dev gate items are
 # a separate file; they are not set here, and they are not the training set.
 #
-# `grid` is the campaign. `rc e4 train` still crosses data_arms × module_arms × seeds
-# and would launch the SHUF-restricted runs the design does not ask for. Do not
-# launch `rc e4 train` on this file until the trainer reads `grid`.
+# `grid` is the campaign. `rc e4 train` launches exactly these runs (never the cartesian product).
 
 experiment: e4
 model: qwen3-4b
@@ -34,21 +32,21 @@ shuf:
   scheme: uniform
   n_keys: 3
 
+# Listed for documentation / cartesian contrast only. The trainer reads `grid`.
 data_arms: [BIND, SHUF, NEUTRAL]
 module_arms: [FULL, QK, OV, MLP]
 seeds: [0, 1, 2, 3, 4]
 
-# Lane m1: 5 paired seeds on full and restricted arms. Design E4 / S9.12 uses 3 restricted
-# seeds (0–2); the dry run prints that counterfactual. SHUF is full-module only.
+# 15 full-module runs + 9 BIND-restricted runs = 24.
 grid:
   full:
     data_arms: [BIND, SHUF, NEUTRAL]
     module_arms: [FULL]
     seeds: [0, 1, 2, 3, 4]
   restricted:
-    data_arms: [BIND, NEUTRAL]
+    data_arms: [BIND]
     module_arms: [QK, OV, MLP]
-    seeds: [0, 1, 2, 3, 4]
+    seeds: [0, 1, 2]
 
 # PI decisions for this campaign: AdamW, 3% linear warmup, cosine decay, grad clip 1.0,
 # weight decay 0.01, alpha = 2 × rank. alpha_rule ratio keeps alpha = 2 × the restricted rank.
@@ -101,7 +99,7 @@ dry_run:
   batch_size: 16
   epochs: 3
 
-# Printed by --dry-run. S9.12 is 15 full-module runs plus 18 restricted runs (3 seeds).
+# Printed by --dry-run.
 reference:
-  s9_12_runs: 33
-  s9_12_note: "design E4 / S9.12 is 15 full-module runs plus 18 restricted runs at 3 seeds; this grid uses 5 paired seeds on the restricted arms"
+  s9_12_runs: 24
+  s9_12_note: "this campaign grid: 15 FULL x {BIND,SHUF,NEUTRAL} x seeds 0-4 plus 9 {QK,OV,MLP} x BIND x seeds 0-2"
