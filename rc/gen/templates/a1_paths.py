@@ -25,7 +25,9 @@ from rc.gen.schema import FactorCell, Program
 from rc.gen.templates.base import LineBuilder, Template
 
 NOTE_SLOTS = 3
-NOTE_FILL: dict[int, tuple[int, ...]] = {0: (), 1: (3,), 2: (1, 3), 3: (1, 2, 3)}
+# Same fill order as Tier 1: dose 1 fills the earliest slot so the stale competitor sits far above the read.
+NOTE_FILL: dict[int, tuple[int, ...]] = {0: (), 1: (1,), 2: (1, 3), 3: (1, 2, 3)}
+MIN_STALE_GAP = 15
 POOLS = ("train", "dev", "test")
 OPERATORS: dict[str, str] = {
     "v-c": "v - c",
@@ -41,25 +43,75 @@ DISTRACTOR_RANGE = (0, 3)
 ALIAS_HOP_RANGE = (0, 2)
 
 
+def digits(n: int) -> int:
+    return len(str(abs(n)))
+
+
+def same_digits(*values: int) -> bool:
+    widths = {digits(v) for v in values}
+    return len(widths) == 1
+
+
+def fixed_index(index: int, width: int = 2) -> str:
+    """Index literal with a fixed digit count so recipient/donor update lines stay token-aligned."""
+    return f'int("{index:0{width}d}")'
+
+
+def draw_width(rng: random.Random, lo: int, hi: int, width: int) -> int:
+    choices = [n for n in range(lo, hi + 1) if digits(n) == width]
+    if not choices:
+        raise ValueError(f"no {width}-digit value in [{lo}, {hi}]")
+    return rng.choice(choices)
+
+
 @dataclass(frozen=True)
 class Domain:
     """Legal values of the changed item: lo <= start, 1 <= inc, start + inc <= hi.
 
-    The sampler draws start from [start_lo, start_hi] and inc from [1, hi - start]. start_lo >= lo + 1 guarantees
-    that the D2 and D3 donors always exist.
+    ``width`` forces every start and inc (and every donor alternative) to that digit count so per-line
+    token counts match inside a triad. The sampler draws start from [start_lo, start_hi] and inc from
+    [1, hi - start], both at ``width`` digits. start_lo >= lo + 1 leaves room for D2 and D3.
     """
 
     lo: int
     hi: int
     start_lo: int
     start_hi: int
+    width: int = 2
+
+    def valid_digits(self, start: int, inc: int) -> bool:
+        """Digit-width and positivity only — enough to render instruction/binding rival edits."""
+        return inc >= 1 and digits(start) == self.width and digits(inc) == self.width
 
     def valid(self, start: int, inc: int) -> bool:
-        return inc >= 1 and start >= self.lo and start + inc <= self.hi
+        return (
+            self.valid_digits(start, inc)
+            and start >= self.lo
+            and start + inc <= self.hi
+        )
+
+    def donor_options(self, start: int, inc: int) -> tuple[list[int], list[int]]:
+        """Inc choices for D2 and start choices for D3 that keep the digit width."""
+        if not self.valid(start, inc):
+            return [], []
+        total = start + inc
+        k2 = [
+            k for k in range(1, total - self.lo + 1)
+            if k != inc and self.valid(total - k, k) and same_digits(total - k, start) and same_digits(k, inc)
+        ]
+        s3 = [
+            s for s in range(self.lo, self.hi - inc + 1)
+            if s != start and self.valid(s, inc) and same_digits(s, start)
+        ]
+        return k2, s3
 
     def draw(self, rng: random.Random) -> tuple[int, int]:
-        start = rng.randint(self.start_lo, self.start_hi)
-        return start, rng.randint(1, self.hi - start)
+        for _ in range(10_000):
+            start = draw_width(rng, self.start_lo, self.start_hi, self.width)
+            inc = draw_width(rng, 1, self.hi - start, self.width)
+            if self.valid(start, inc) and all(self.donor_options(start, inc)):
+                return start, inc
+        raise RuntimeError(f"could not draw {self.width}-digit start/inc with D2/D3 in {self}")
 
 
 @dataclass(frozen=True)
@@ -115,27 +167,63 @@ def draw_factors(rng: random.Random, names_pool: str | None = None) -> dict[str,
     }
 
 
-def tier2_donors(recipient: FactorCell, rng: random.Random, domain: Domain) -> dict[str, FactorCell]:
+def tier2_donors(
+    recipient: FactorCell,
+    rng: random.Random,
+    domain: Domain,
+    value_ok: Any | None = None,
+) -> dict[str, FactorCell]:
     """Donors D1 to D3: all target the queried item; every other setting is copied from the recipient.
 
-    D1 keeps (s1, k1). D2 has s2 + k2 == s1 + k1 with k2 != k1. D3 keeps k1 with s3 != s1.
+    Like Tier 1 ``make_donors``: D1 draws a fresh (s1, k1) different from the recipient's; D2 keeps
+    s1+k1 with a different inc; D3 keeps k1 with a different start. No donor start or inc equals the
+    recipient's (otherwise value and instruction collide for D1 on these algorithms). Every number that
+    differs inside the triad keeps the domain digit width so per-line token counts match.
     """
     queried = recipient.keys[0]
     if recipient.target == queried:
         raise ValueError("the recipient must target the non-queried item keys[1]")
-    s1, k1 = recipient.start, recipient.inc
-    total = s1 + k1
-    k2_options = [k for k in range(1, total - domain.lo + 1) if k != k1]
-    s3_options = [s for s in range(domain.lo, domain.hi - k1 + 1) if s != s1]
-    if not k2_options or not s3_options:
-        raise ValueError(f"no D2/D3 donor exists for start={s1}, inc={k1} in {domain}")
-    k2 = rng.choice(k2_options)
-    s3 = rng.choice(s3_options)
+    if not domain.valid(recipient.start, recipient.inc):
+        raise ValueError(f"recipient start={recipient.start}, inc={recipient.inc} outside {domain}")
+    accept = value_ok or (lambda _s, _k: True)
+    written = recipient.value_form == "written"
+    width = domain.width
 
-    def donor(start: int, inc: int) -> FactorCell:
-        return recipient.model_copy(update={"target": queried, "start": start, "inc": inc})
+    def ok(start: int, inc: int) -> bool:
+        if not domain.valid(start, inc) or not accept(start, inc):
+            return False
+        if start == recipient.start or inc == recipient.inc or start + inc == recipient.start:
+            return False
+        if written and not same_digits(start + inc, start + inc):
+            return False
+        return digits(start) == width and digits(inc) == width
 
-    return {"D1": donor(s1, k1), "D2": donor(total - k2, k2), "D3": donor(s3, k1)}
+    for _ in range(10_000):
+        s1, k1 = domain.draw(rng)
+        if not ok(s1, k1):
+            continue
+        total = s1 + k1
+        if written and digits(total) != digits(recipient.start + recipient.inc):
+            # written literals on the update line must share a digit count with the recipient's.
+            continue
+        k2_options = [
+            k for k in domain.donor_options(s1, k1)[0]
+            if ok(total - k, k) and (not written or same_digits(total, recipient.start + recipient.inc))
+        ]
+        s3_options = [
+            s for s in domain.donor_options(s1, k1)[1]
+            if ok(s, k1) and (not written or same_digits(s + k1, recipient.start + recipient.inc))
+        ]
+        if not k2_options or not s3_options:
+            continue
+        k2 = rng.choice(k2_options)
+        s3 = rng.choice(s3_options)
+
+        def donor(start: int, inc: int) -> FactorCell:
+            return recipient.model_copy(update={"target": queried, "start": start, "inc": inc})
+
+        return {"D1": donor(s1, k1), "D2": donor(total - k2, k2), "D3": donor(s3, k1)}
+    raise ValueError(f"no D1/D2/D3 donors for recipient start={recipient.start}, inc={recipient.inc} in {domain}")
 
 
 def update_rhs(cell: FactorCell, lhs: str, base: int) -> str:
@@ -165,7 +253,11 @@ def emit_note(b: LineBuilder, cell: FactorCell, state: str, slot: int) -> None:
 
 
 def emit_tail(b: LineBuilder, cell: FactorCell, tail: Tail) -> str:
-    """Write compute, cache, update, recompute, distractors, handles, read, operator and print; return query_expr."""
+    """Write compute, cache, update, recompute, distractors, handles, read, operator and print; return query_expr.
+
+    Pads after NOTE slot 1 so the earliest NOTE line is at least ``MIN_STALE_GAP`` lines before the read
+    (runbook hard-by-default: stale competitor at least 15 lines before the read).
+    """
     names = tail.names
     state = f"{names.table}{tail.subscript}"
     b.add(f"c = {cell.params['c']}")
@@ -173,6 +265,10 @@ def emit_tail(b: LineBuilder, cell: FactorCell, tail: Tail) -> str:
         b.add(line)
     b.add(f"{names.cache} = {access(cell, names, names.table, tail.subscript)}", "cache")
     emit_note(b, cell, state, 1)
+    # Lines still to write before (and including) the read, not counting the pad we may insert next.
+    remaining = 1 + 1 + len(tail.recompute) + cell.distractors + 1 + cell.alias_hops + 1
+    for i in range(max(0, MIN_STALE_GAP - remaining)):
+        b.add(f"pad{i + 1} = {i + 1}")
     b.add(tail.update, "update")
     emit_note(b, cell, state, 2)
     for line in tail.recompute:
@@ -184,10 +280,11 @@ def emit_tail(b: LineBuilder, cell: FactorCell, tail: Tail) -> str:
     for hop in range(1, cell.alias_hops + 1):
         source = f"list({table})" if hop == 1 and cell.alias == "copy" else table
         table = f"{names.handle}{hop}"
-        b.add(f"{table} = {source}")
+        # alias_0 is the first handle (rivals.alias_as_copy); later hops stay untagged.
+        b.add(f"{table} = {source}", "alias_0" if hop == 1 else None)
     query = names.cache if cell.consumer == "SNAPSHOT" else access(cell, names, table, tail.subscript)
     b.add(f"v = {query}", "read")
-    b.add(f"x = {OPERATORS[cell.operator]}")
+    b.add(f"x = {OPERATORS[cell.operator]}", "operator")
     b.add("print(x)", "print")
     return query
 
@@ -199,7 +296,7 @@ class Tier2Template:
     skeletons: tuple[str, ...] = ()
     knob: str = ""
     levels: tuple[int, ...] = ()
-    domain: Domain = Domain(1, 20, 2, 16)
+    domain: Domain = Domain(10, 80, 10, 40, width=2)
 
     def __init__(self, template_id: str) -> None:
         if template_id not in self.skeletons:
@@ -212,8 +309,10 @@ class Tier2Template:
             raise ValueError(f"cell is for {cell.template_id}, not {self.template_id}")
         if len(cell.keys) != 2 or cell.keys[0] == cell.keys[1] or cell.target not in cell.keys:
             raise ValueError(f"keys must be (queried, other) and contain the target: {cell.keys}, {cell.target}")
-        if not self.domain.valid(cell.start, cell.inc):
-            raise ValueError(f"start={cell.start}, inc={cell.inc} outside {self.domain}")
+        # Rival edits (instruction/binding) may pair the recipient's start with a donor's inc; only digit
+        # width is required to keep token alignment. Sampling still uses Domain.valid (lo/hi bounds).
+        if not self.domain.valid_digits(cell.start, cell.inc):
+            raise ValueError(f"start={cell.start}, inc={cell.inc} bad digit width for {self.domain}")
         if cell.operator not in OPERATORS:
             raise ValueError(f"unknown operator {cell.operator!r}")
         if cell.names_pool not in POOLS:
@@ -224,14 +323,26 @@ class Tier2Template:
             raise ValueError("note_value must be resolved by execution before rendering a NOTE")
         if cell.params.get("difficulty") not in self.levels:
             raise ValueError(f"difficulty must be one of {self.levels}")
+        if cell.params.get("depth") != cell.params.get("difficulty"):
+            raise ValueError("params['depth'] must equal params['difficulty'] (E0/E2 depth factor)")
+        if cell.depth is not None and cell.depth != cell.params["depth"]:
+            raise ValueError("cell.depth must match params['depth']")
 
     def render(self, cell: FactorCell) -> Program:
         self.check(cell)
-        return self.body(cell)
+        program = self.body(cell)
+        if program.lines["read"] - program.lines["note_1"] < MIN_STALE_GAP:
+            raise RuntimeError(
+                f"{self.template_id}: NOTE gap {program.lines['read'] - program.lines['note_1']} "
+                f"< {MIN_STALE_GAP}"
+            )
+        return program
 
-    def donor_cells(self, recipient: FactorCell, rng: random.Random) -> dict[str, FactorCell]:
+    def donor_cells(
+        self, recipient: FactorCell, rng: random.Random, value_ok: Any | None = None
+    ) -> dict[str, FactorCell]:
         self.check(recipient)
-        return tier2_donors(recipient, rng, self.domain)
+        return tier2_donors(recipient, rng, self.domain, value_ok=value_ok)
 
     def sample_cell(
         self, rng: random.Random, difficulty: int | None = None, names_pool: str | None = None
@@ -243,7 +354,7 @@ class Tier2Template:
             raise ValueError(f"difficulty must be one of {self.levels}")
         start, inc = self.domain.draw(rng)
         keys, params = self.draw_values(rng, level, start)
-        params = {"difficulty": level, "c": rng.randint(*C_RANGE), **params}
+        params = {"difficulty": level, "depth": level, "c": rng.randint(*C_RANGE), **params}
         return FactorCell(
             family=self.family,
             template_id=self.template_id,
@@ -252,6 +363,7 @@ class Tier2Template:
             inc=inc,
             keys=keys,
             params=params,
+            depth=level,
             **factors,
         )
 
@@ -330,14 +442,14 @@ def bfs_lines(func: str, table: str) -> list[str]:
 
 
 class A1Paths(Tier2Template):
-    """Shortest-path skeletons; params: difficulty, n_nodes, c, w0 .. w{m-1} (base weight of every edge)."""
+    """Shortest-path skeletons; params: difficulty, depth, n_nodes, c, w0 .. w{m-1} (base weight of every edge)."""
 
     family = "A1"
     skeletons = ("A1.dijkstra_cache", "A1.bfs_levels")
     knob = "n_nodes"
     levels = (1, 2, 3, 4, 5)
-    domain = Domain(lo=1, hi=20, start_lo=2, start_hi=16)
-    weight_range = (1, 20)
+    domain = Domain(lo=10, hi=80, start_lo=10, start_hi=40, width=2)
+    weight_range = (10, 40)
 
     def check(self, cell: FactorCell) -> None:
         super().check(cell)
@@ -351,13 +463,18 @@ class A1Paths(Tier2Template):
             raise ValueError(f"keys[1] must name an edge e00 .. {edge_key(m - 1)}")
         if any(f"w{i}" not in cell.params for i in range(m)):
             raise ValueError("params must hold a base weight w{i} for every edge")
+        width = self.domain.width
+        if any(digits(cell.params[f"w{i}"]) != width for i in range(m)):
+            raise ValueError(f"every edge weight must be {width} digits (token alignment)")
 
     def draw_values(self, rng: random.Random, level: int, start: int) -> tuple[tuple[str, str], dict[str, int]]:
         n = 4 + level
         m = len(edge_list(n))
         bridge = bridge_index(n)
         other = rng.choice([i for i in range(m) if i != bridge])
-        params = {"n_nodes": n, **{f"w{i}": rng.randint(*self.weight_range) for i in range(m)}}
+        lo, hi = self.weight_range
+        width = self.domain.width
+        params = {"n_nodes": n, **{f"w{i}": draw_width(rng, lo, hi, width) for i in range(m)}}
         params[f"w{other}"] = start
         return (edge_key(bridge), edge_key(other)), params
 
@@ -365,6 +482,7 @@ class A1Paths(Tier2Template):
         n = cell.params["n_nodes"]
         names = A1_NAMES[cell.names_pool]
         func = A1_FUNCS[self.template_id][cell.names_pool]
+        # Queried node index is always one digit for n_nodes 5..9; keep it bare for readability.
         subscript = f"[{n - 1}]"
         changed = int(cell.target[1:])
         b = LineBuilder()
@@ -373,13 +491,15 @@ class A1Paths(Tier2Template):
             b.add(line)
         emit_reader(b, cell, names, subscript)
         b.add(f"{names.data} = [")
-        for i, (u, w) in enumerate(edge_list(n)):
+        for i, (u, v) in enumerate(edge_list(n)):
             weight = cell.start if i == changed else cell.params[f"w{i}"]
-            b.add(f"    [{u}, {w}, {weight}],", "init" if edge_key(i) == cell.keys[0] else None)
+            # Node ids stay single-digit (n <= 9); weights are fixed-width by the domain.
+            b.add(f"    [{u}, {v}, {weight}],", "init" if edge_key(i) == cell.keys[0] else None)
         b.add("]")
         b.add(f"n = {n}")
         call = f"{names.table} = {func}({names.data}, n, 0)"
-        lhs = f"{names.data}[{changed}][2]"
+        idx = fixed_index(changed)
+        lhs = f"{names.data}[{idx}][2]"
         tail = Tail(
             names=names,
             subscript=subscript,

@@ -17,7 +17,18 @@ from __future__ import annotations
 import random
 
 from rc.gen.schema import FactorCell, Program
-from rc.gen.templates.a1_paths import Domain, Names, Tail, Tier2Template, emit_reader, emit_tail, update_rhs
+from rc.gen.templates.a1_paths import (
+    Domain,
+    Names,
+    Tail,
+    Tier2Template,
+    digits,
+    draw_width,
+    emit_reader,
+    emit_tail,
+    fixed_index,
+    update_rhs,
+)
 from rc.gen.templates.base import LineBuilder, Template
 
 A4_NAMES = {
@@ -71,14 +82,14 @@ def knapsack_lines(func: str) -> list[str]:
 
 
 class A4DP(Tier2Template):
-    """Memo-table skeletons; params: difficulty, length, redo, c, x{i} (memo_path) or wt{i} and val{i} (knapsack)."""
+    """Memo-table skeletons; params: difficulty, depth, length, redo, c, x{i} (memo_path) or wt/val (knapsack)."""
 
     family = "A4"
     skeletons = ("A4.memo_path", "A4.memo_knapsack_small")
     knob = "length"
     levels = (1, 2, 3, 4, 5, 6, 7)
-    domain = Domain(lo=1, hi=20, start_lo=2, start_hi=16)
-    value_range = (2, 20)
+    domain = Domain(lo=10, hi=80, start_lo=10, start_hi=40, width=2)
+    value_range = (10, 40)
     weight_range = (1, 5)
     queried_weight_range = (1, 2)
 
@@ -96,18 +107,27 @@ class A4DP(Tier2Template):
         fields = ("x",) if self.template_id == "A4.memo_path" else ("wt", "val")
         if any(f"{f}{i}" not in cell.params for f in fields for i in range(length)):
             raise ValueError(f"params must hold {fields} for every index")
+        width = self.domain.width
+        if self.template_id == "A4.memo_path":
+            if any(digits(cell.params[f"x{i}"]) != width for i in range(length)):
+                raise ValueError(f"every cost entry must be {width} digits")
+        elif any(digits(cell.params[f"val{i}"]) != width for i in range(length)):
+            raise ValueError(f"every item value must be {width} digits")
 
     def draw_values(self, rng: random.Random, level: int, start: int) -> tuple[tuple[str, str], dict[str, int]]:
         length = 5 + level
         other = rng.randrange(length - 1)
         params = {"length": length, "redo": rng.randint(0, length - 1)}
+        width = self.domain.width
         if self.template_id == "A4.memo_path":
-            params |= {f"x{i}": rng.randint(*self.value_range) for i in range(length)}
+            lo, hi = self.value_range
+            params |= {f"x{i}": draw_width(rng, lo, hi, width) for i in range(length)}
             params[f"x{other}"] = start
         else:
             params |= {f"wt{i}": rng.randint(*self.weight_range) for i in range(length - 1)}
             params[f"wt{length - 1}"] = rng.randint(*self.queried_weight_range)
-            params |= {f"val{i}": rng.randint(*self.value_range) for i in range(length)}
+            lo, hi = self.value_range
+            params |= {f"val{i}": draw_width(rng, lo, hi, width) for i in range(length)}
             params[f"val{other}"] = start
         return (index_key(length - 1), index_key(other)), params
 
@@ -117,9 +137,10 @@ class A4DP(Tier2Template):
         names = A4_NAMES[self.template_id][cell.names_pool]
         func = A4_FUNCS[self.template_id][cell.names_pool]
         changed = int(cell.target[1:])
+        idx = fixed_index(changed)
         b = LineBuilder()
         if self.template_id == "A4.memo_path":
-            subscript = f"[{length - 1}]"
+            subscript = f"[{fixed_index(length - 1)}]"
             for line in path_lines(func):
                 b.add(line)
             emit_reader(b, cell, names, subscript)
@@ -133,9 +154,9 @@ class A4DP(Tier2Template):
                 f"{func}({names.data}, {names.table}, 0)",
             )
             recompute = (f"{func}({names.data}, {names.table}, {redo})",)
-            lhs = f"{names.data}[{changed}]"
+            lhs = f"{names.data}[{idx}]"
         else:
-            subscript = f"[{length}][{CAPACITY}]"
+            subscript = f"[{fixed_index(length)}][{CAPACITY}]"
             for line in knapsack_lines(func):
                 b.add(line)
             emit_reader(b, cell, names, subscript)
@@ -150,7 +171,7 @@ class A4DP(Tier2Template):
                 f"{func}({names.data}, {names.table}, 0, cap)",
             )
             recompute = (f"{func}({names.data}, {names.table}, {redo}, cap)",)
-            lhs = f"{names.data}[{changed}][1]"
+            lhs = f"{names.data}[{idx}][1]"
         tail = Tail(
             names=names,
             subscript=subscript,

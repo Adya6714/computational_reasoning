@@ -22,7 +22,7 @@ TIER1_FAMILIES = ("R1", "R2", "R3")
 # (edge weights, table cells, registers) and set their own domain in configs/gen/tier2.yaml.
 TIER2_RANGES = {
     "start": (1, 89),
-    "inc": (1, 39),
+    "inc": (1, 70),
     "dose": DOSE_RANGE,
     "distractors": (0, 8),
     "alias_hops": (0, 3),
@@ -57,6 +57,9 @@ class FactorCell(BaseModel):
     keys: tuple[str, ...]
     # Family-specific integer settings (graph size, edge weights, ...). Empty for Tier 1.
     params: dict[str, int] = Field(default_factory=dict)
+    # Tier 2 monotone difficulty knob (graph size / DP length / VM steps). None for Tier 1.
+    # Mirrored in params["depth"] so E0/E2 can filter and balance by it as a cell field.
+    depth: int | None = None
 
     @model_validator(mode="after")
     def _check(self) -> FactorCell:
@@ -160,13 +163,20 @@ def family_key(cell: FactorCell) -> list[object]:
     Within a family only start, inc, note, dose, value_form and operator vary (PI decision D1).
     The name slot is the index of the group of three names the keys come from (``rc.gen.names``). Keys that are not a
     pool group (hand-written cells in tests) fall back to the sorted key set.
+    Tier 2 families also fix ``depth`` (the difficulty knob) and use ``params['name_slot']`` when keys are
+    algorithmic (e00, i00, r0) rather than name-pool records.
     """
     from rc.gen.names import slot_of
 
     slot = slot_of(cell.names_pool, cell.keys)
+    structural: list[object] = [getattr(cell, f) for f in STRUCTURAL_FIELDS]
+    if cell.depth is not None:
+        structural.append(cell.depth)
+    if slot is None and "name_slot" in cell.params:
+        slot = cell.params["name_slot"]
     return [
         cell.template_id,
-        [getattr(cell, f) for f in STRUCTURAL_FIELDS],
+        structural,
         slot if slot is not None else sorted(cell.keys),
     ]
 
@@ -188,6 +198,7 @@ class FamilySpec(BaseModel):
     """The skeleton half of a cell. A family is every cell that shares it (see ``family_key``).
 
     dose and value_form are not here: they vary within the family (PI decision D1).
+    ``depth`` is the Tier 2 difficulty knob (None for Tier 1).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -199,8 +210,12 @@ class FamilySpec(BaseModel):
     via_call: bool
     alias_hops: int
     slot: int
+    depth: int | None = None
 
     @property
     def family_id(self) -> str:
         values = self.model_dump()
-        return family_hash([self.template_id, [values[f] for f in STRUCTURAL_FIELDS], self.slot])
+        structural: list[object] = [values[f] for f in STRUCTURAL_FIELDS]
+        if self.depth is not None:
+            structural.append(self.depth)
+        return family_hash([self.template_id, structural, self.slot])

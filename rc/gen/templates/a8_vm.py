@@ -20,7 +20,18 @@ from __future__ import annotations
 import random
 
 from rc.gen.schema import FactorCell, Program
-from rc.gen.templates.a1_paths import Domain, Names, Tail, Tier2Template, emit_reader, emit_tail, update_rhs
+from rc.gen.templates.a1_paths import (
+    Domain,
+    Names,
+    Tail,
+    Tier2Template,
+    digits,
+    draw_width,
+    emit_reader,
+    emit_tail,
+    same_digits,
+    update_rhs,
+)
 from rc.gen.templates.base import LineBuilder, Template
 
 A8_NAMES = {
@@ -61,14 +72,15 @@ def interpreter_lines(func: str) -> list[str]:
 class A8VM(Tier2Template):
     """Register-machine skeletons.
 
-    params: difficulty, c, rq, ro, r2, r3 (register roles), s_q, s_o (initial values of the queried and other
-    register), and per skeleton: loops, s_x, a, b, e (loop_regs) or blocks, g, h, a, x0 .. x{blocks-1} (jump_regs).
+    params: difficulty, depth, c, rq, ro, r2, r3 (register roles), s_q, s_o (initial values of the queried
+    and other register), and per skeleton: loops, s_x, a, b, e (loop_regs) or blocks, g, h, a, x0.. (jump_regs).
     """
 
     family = "A8"
     skeletons = ("A8.loop_regs", "A8.jump_regs")
     levels = (1, 2, 3, 4, 5)
-    domain = Domain(lo=1, hi=12, start_lo=2, start_hi=8)
+    # One-digit starts and incs: donor SET lines swap s_q for start, so both stay width 1.
+    domain = Domain(lo=1, hi=9, start_lo=2, start_hi=8, width=1)
     init_range = (2, 9)
     add_range = (1, 9)
     step_range = (1, 6)
@@ -94,21 +106,35 @@ class A8VM(Tier2Template):
             needed += ["g", "h", *(f"x{i}" for i in range(p["blocks"]))]
         if any(k not in p for k in needed):
             raise ValueError(f"params must hold {needed}")
+        if not same_digits(p["s_q"], cell.start):
+            raise ValueError("s_q and start must share a digit count (SET line token alignment)")
 
     def draw_values(self, rng: random.Random, level: int, start: int) -> tuple[tuple[str, str], dict[str, int]]:
         rq, ro, r2, r3 = rng.sample(range(REGISTERS), REGISTERS)
-        params = {"rq": rq, "ro": ro, "r2": r2, "r3": r3, "s_q": rng.randint(*self.init_range), "s_o": start}
+        width = self.domain.width
+        lo, hi = self.init_range
+        params = {
+            "rq": rq,
+            "ro": ro,
+            "r2": r2,
+            "r3": r3,
+            "s_q": draw_width(rng, lo, hi, width),
+            "s_o": start,
+        }
         if self.template_id == "A8.loop_regs":
             params |= {
                 "loops": level + 1,
-                "s_x": rng.randint(*self.init_range),
-                "a": rng.randint(*self.add_range),
-                "b": rng.randint(*self.add_range),
-                "e": rng.randint(*self.add_range),
+                "s_x": draw_width(rng, lo, hi, width),
+                "a": draw_width(rng, *self.add_range, width),
+                "b": draw_width(rng, *self.add_range, width),
+                "e": draw_width(rng, *self.add_range, width),
             }
         else:
             params |= {"blocks": level, "g": rng.randint(0, 1), "h": rng.randint(0, 1)}
-            params |= {"a": rng.randint(*self.step_range), **{f"x{i}": rng.randint(*self.add_range) for i in range(level)}}
+            params |= {
+                "a": draw_width(rng, *self.step_range, width),
+                **{f"x{i}": draw_width(rng, *self.add_range, width) for i in range(level)},
+            }
         return (reg_key(rq), reg_key(ro)), params
 
     def instructions(self, cell: FactorCell) -> tuple[list[str], int]:
