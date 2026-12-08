@@ -1,60 +1,103 @@
 # Runbook status
 
-Status of the runbook's setup steps S0.1 to S0.10 and of Step 2 (S1.1 to S1.7).
+Companion to [runbook_v1.1.md](runbook_v1.1.md) (PI-owned; do not edit that file here).
+Where this table and the runbook disagree, prefer [design_v1.1_addendum.md](design_v1.1_addendum.md)
+and the code on `rc-v1.1`.
+
+Status words for steps: **built** / **superseded** / **not built**.
+(Scientific campaigns remain **not run** on Qwen3-4B until a GPU session is recorded.)
+
+## Setup S0.1–S0.10
+
+| Step | Status | Note |
+| --- | --- | --- |
+| S0.1–S0.10 | superseded | Original artifact-only checklist; repo now has uv layout, CI, manifests, seeds. Treat engineering Step 1 as **built**. |
+
+## Step 1 — environment and CLI
+
+| Item | Status |
+| --- | --- |
+| uv project, `rc` CLI, manifests, seeds, lint/test | built |
+
+## Step 2 — Tier 1 generator (S1.1–S1.7)
 
 | Step | Status |
-|---|---|
-| S0.1 | blocked |
-| S0.2 | blocked |
-| S0.3 | blocked |
-| S0.4 | blocked |
-| S0.5 | blocked |
-| S0.6 | blocked |
-| S0.7 | blocked |
-| S0.8 | blocked |
-| S0.9 | blocked |
-| S0.10 | blocked |
+| --- | --- |
+| S1.1 schema | built |
+| S1.2 factors / names | built |
+| S1.3 Template / LineBuilder | built |
+| S1.4 template rules (tests) | built |
+| S1.5 R1/R2/R3 templates | built |
+| S1.6 reference 120 / 225 / 225 / 207 | built |
+| S1.7 donors + `rc gen render\|demo-triad\|balance` | built |
 
-## Why each step is blocked
+## Steps 3–5 — oracle, rivals, triads, splits, alignment
 
-- S0.1 to S0.10: the step definitions live in the runbook artifact (https://claude.ai/artifact/PvDVEJkALC8N3ePSztiLEp), which could not be read from this environment, and they are not written anywhere in the repository. Each step's status will be set once the PI confirms what it covers. Step 1 work done so far (uv environment, package layout, CLI, manifest, seeds, CI) is described in the Step 1 pull request.
+| Item | Status |
+| --- | --- |
+| Oracle / rivals / distinctness / splits / token alignment | built |
+| `rc gen items` triad stores | built |
+| Sealed test open path (`rc.analysis.sealed`) | built |
 
-## Step 2: StaleState-Py Tier 1 program generator (S1.1 to S1.7)
+## Step 6 — E0 (S6.0–S6.11)
 
-The runbook text for S1.1 to S1.7 could not be read from this environment. The rows below follow the seven
-numbered items of the Step 2 task in order. Please correct the mapping if the runbook numbers them differently.
+| Step | Status |
+| --- | --- |
+| S6.0 freeze gate on GPU | built |
+| S6.1 timings / dry-run | built |
+| S6.2 round-1 runner + log_pass | built (CPU verified) |
+| S6.3 waterfall | built |
+| S6.4 later e0_roundN YAMLs | not built (runner reusable) |
+| S6.5 thinking-mode sample | superseded (thinking off; P1) |
+| S6.6 random-init | built |
+| S6.7 SHA256SUMS | built |
+| S6.8–S6.11 analyses / G0 packet | built (CPU) |
+| E0 single-item generator `rc gen e0-items` | built (addendum) |
+| Qwen3-4B E0 GPU session | not built as a recorded run (`gpu_e0_session.sh` ready) |
 
-| Step | Covers (Step 2 task item) | Status |
-|---|---|---|
-| S1.1 | `rc/gen/schema.py`: FactorCell, Program, Item (frozen, JSON round trip) | done |
-| S1.2 | `rc/gen/factors.py`, `configs/gen/names.yaml`: balanced 48-cell grid, disjoint equal-length name pools | done |
-| S1.3 | `rc/gen/templates/base.py`: Template protocol, LineBuilder, shared donor construction | done |
-| S1.4 | Template rules (no randomness, fixed skeletons, fixed NOTE slots, one consumer line) enforced by tests | done |
-| S1.5 | Tier 1 templates: R1 (3), R2 (2), R3 (2), two skeletons each, in `rc/gen/templates/` | done |
-| S1.6 | Reference case R1.alias_chain_fn reproduces 120, 225, 225, 207 with identical line maps | done |
-| S1.7 | `donor_cells` D1 to D3 for every template; `rc/gen/render.py` and the `rc gen render / demo-triad / balance` commands | done |
+## Step 7 — E2 interchange (S7.x)
 
-Not part of Step 2 and not built: the oracle, rivals, triad checks and splits (Steps 3 to 5), and Tier 2 templates.
-Open design questions for the PI are listed in the Step 2 pull request description.
+| Item | Status |
+| --- | --- |
+| units / sweep / localize / write-sites / test | built |
+| CMAP (`rc e2 cmap`) | built |
+| estimate dry-run | built |
+| Site freeze + sealed test campaign | not built (no GPU localize yet) |
+| E2B timing module | not built (stub) |
 
-## Step 6: E0 competence and calibration (S6.1 to S6.11)
+## Step 8 — toy track T
 
-Code: `rc/exp/e0_competence.py`, `rc run score` (alias `rc run campaign`), `rc analyse waterfall`, `rc analyse report`
-(alias `rc analyse e0`), `rc gate check`, `configs/campaigns/e0_round1.yaml`. Until Step 2 writes `store/dev`, runs use
-the 20 hand-made items in `tests/fixtures/e0_items.jsonl`. CPU smoke on Pythia-70M passes end to end (plumbing only:
-Pythia answers no item). No GPU run yet.
+| Item | Status |
+| --- | --- |
+| `rc toy` tokenizer / train / plant / attrib | built |
+| Planted-fix recovery on GPU | not built as a recorded run |
 
-| Step | Covers | Status |
-|---|---|---|
-| S6.0 | GPU runs refuse to start unless the freeze named by `requires_freeze` (G0) is in the ledger | implemented |
-| S6.1 | Per-item and per-stage timings in `timing.json`; `--dry-run --timing <run>` replaces the estimate | implemented |
-| S6.2 | Round 1 config and runner: generation, rival scoring, one-pass log, resume by item_id, SHA256SUMS | verified on CPU |
-| S6.3 | `rc analyse waterfall --run`: outcome table, exits 1 when format failures exceed 10% | verified on CPU |
-| S6.4 | Same runner for later rounds; `e0_round2.yaml` onwards depend on round 1 results | planned |
-| S6.5 | Thinking-mode sample: refused (P1 renders with thinking off; no think-block stripping) | blocked |
-| S6.6 | Random-init baseline: `--random-init` or `model_init: random` | verified on CPU |
-| S6.7 | Copy, verify, delete: `SHA256SUMS` is `sha256sum -c` compatible | implemented |
-| S6.8 | Outcome waterfall by family, value form, note, dose; state horizon; dose-response; written vs computed | verified on synthetic data |
-| S6.9 | `other_audit.jsonl`: up to 50 other-integer outputs from cells above 20% | implemented |
-| S6.10 | `difficulty_proposal.yaml` (proposal only; `prereg/difficulty.yaml` is written and frozen by the PI) | implemented |
-| S6.11 | G0 packet via `rc.analysis.report.build` with the E0 tables; `rc gate check G0` exits 0, 1 or 3 | verified on CPU |
+## Step 9 — E4 / E5 / Olmo (S9.x)
+
+| Item | Status |
+| --- | --- |
+| E4 items converter + 33-run grid | built |
+| `rc e4 train` / determinism / params | built |
+| E5 attrib + method-1 arms | built |
+| E5B compose | not built (stub) |
+| Olmo stage configs + developmental analysis | built (CPU / dry-run) |
+| E4/E5/Olmo GPU campaigns | not built (not run) |
+
+## Step / design extras (addendum)
+
+| Item | Status |
+| --- | --- |
+| Post-training labels (lane A) | built |
+| RvC bridge (lane B) | built |
+| Tier 2 templates (lane C) | built |
+| Repr I1–I3 | built |
+| Repr I4 address vs payload | not built |
+| E3 natural / E6 policy | not built (stubs) |
+| Local/Colab rehearsal + GPU stage 0 | built |
+
+## Gates (prereg)
+
+| Gate | Code | Status |
+| --- | --- | --- |
+| G0 | `rc gate check G0` | built; not run on Qwen3-4B |
+| G1+ | triad_rule + thresholds | built (proposed thresholds PENDING-PI); not run |
