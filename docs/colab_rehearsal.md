@@ -12,8 +12,9 @@ tokenizer and chat template as Qwen3-4B. Stops at the first failed stage and pri
 | `REHEARSE_OUT` | Output directory (default `runs/rehearsal/<timestamp>/`). |
 | `REHEARSE_TS` | Timestamp segment of the default output path. |
 
-On **cuda**, dtype is **float16** (Colab T4 has no bfloat16). On mps/cpu it is float32. Both
-device and dtype are written into `manifest.json` and the resolved model YAML.
+On **cuda**, dtype is **bfloat16** when `torch.cuda.is_bf16_supported()` (A100+), else
+**float16** (Colab T4). On mps/cpu it is float32. Both device and dtype are written into
+`manifest.json` and the resolved model YAML.
 
 ## Colab cells
 

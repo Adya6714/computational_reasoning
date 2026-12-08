@@ -30,9 +30,12 @@ else:
   )"
 fi
 
-# Colab T4 has no bfloat16; use float16 on CUDA. MPS/CPU stay float32.
+# CUDA: bfloat16 when supported (A100+); else float16 (e.g. Colab T4). MPS/CPU stay float32.
 if [[ "$DEVICE" == "cuda" ]]; then
-  DTYPE="float16"
+  DTYPE="$(
+    uv run python -c 'import torch
+print("bfloat16" if torch.cuda.is_available() and getattr(torch.cuda, "is_bf16_supported", lambda: False)() else "float16")'
+  )"
 else
   DTYPE="float32"
 fi
@@ -122,7 +125,7 @@ cfg["dtype"] = dtype
 cfg.setdefault("rehearsal", {})
 cfg["rehearsal"]["deterministic"] = False
 cfg["rehearsal"]["dtype_on_mps_cpu"] = "float32"
-cfg["rehearsal"]["dtype_on_cuda"] = "float16"
+cfg["rehearsal"]["dtype_on_cuda"] = "bfloat16_if_supported_else_float16"
 cfg["rehearsal"]["resolved_device"] = device
 cfg["rehearsal"]["resolved_dtype"] = dtype
 out.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -143,7 +146,7 @@ path.write_text(json.dumps({
     "score_end_of_turn_token": "<|im_end|>",
     "host": platform.node(),
     "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    "note": "cuda uses float16 (Colab T4 has no bfloat16); mps/cpu use float32",
+    "note": "cuda: bfloat16 if torch.cuda.is_bf16_supported() else float16; mps/cpu: float32",
 }, indent=2) + "\n", encoding="utf-8")
 PY
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # First GPU session for E0 on Qwen3-4B (runbook S5 / S6).
+# Stage 0: Qwen3-0.6B dress rehearsal (`make rehearse`). STOP before loading Qwen3-4B if any stage fails.
 # Refuses a dirty tree. Never runs jl destroy; only PRINTs the destroy and rsync commands.
 set -euo pipefail
 
@@ -17,6 +18,15 @@ nvidia-smi
 
 echo "== uv sync =="
 uv sync
+
+echo "== stage 0: make rehearse (Qwen3-0.6B); stop before Qwen3-4B if any stage fails =="
+export REHEARSE_DEVICE="${REHEARSE_DEVICE:-cuda}"
+export REHEARSE_ONLINE="${REHEARSE_ONLINE:-1}"
+if ! make rehearse; then
+  echo "STOPPED: stage 0 rehearsal failed; not loading Qwen3-4B" >&2
+  exit 1
+fi
+echo "== stage 0 OK; continuing to Qwen3-4B E0 =="
 
 echo "== resolve Qwen3-4B commit hash =="
 QWEN_HASH="$(
