@@ -11,8 +11,10 @@ import pytest
 from test_templates_a1 import (
     check_config,
     check_deterministic,
+    check_digit_counts,
     check_donor_rule,
     check_knob_lines,
+    check_note_gap,
     check_program_shape,
     check_random_cells,
     check_reference,
@@ -23,8 +25,8 @@ from test_templates_a1 import (
 from rc.gen.templates.a4_dp import TEMPLATES
 
 A4_EXPECTED = {
-    "A4.memo_path": {"recipient": 41, "D1": 40, "D2": 40, "D3": 42},
-    "A4.memo_knapsack_small": {"recipient": 59, "D1": 60, "D2": 60, "D3": 59},
+    "A4.memo_path": {"recipient": 121, "D1": 151, "D2": 151, "D3": 157},
+    "A4.memo_knapsack_small": {"recipient": 159, "D1": 190, "D2": 190, "D3": 204},
 }
 A4_IDS = sorted(TEMPLATES)
 
@@ -37,6 +39,16 @@ def test_reference_case(tid):
 @pytest.mark.parametrize("tid", A4_IDS)
 def test_random_cells_run_and_triads_align(tid):
     check_random_cells(TEMPLATES[tid])
+
+
+@pytest.mark.parametrize("tid", A4_IDS)
+def test_note_gap_over_250_triads(tid):
+    check_note_gap(TEMPLATES[tid])
+
+
+@pytest.mark.parametrize("tid", A4_IDS)
+def test_digit_counts_over_250_triads(tid):
+    check_digit_counts(TEMPLATES[tid])
 
 
 @pytest.mark.parametrize("tid", A4_IDS)

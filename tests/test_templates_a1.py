@@ -17,10 +17,12 @@ from typing import Any, Callable
 import pytest
 import yaml
 
+from rc.gen.render import line_diff
 from rc.gen.templates.a1_paths import (
     ALIAS_HOP_RANGE,
     C_RANGE,
     DISTRACTOR_RANGE,
+    MIN_STALE_GAP,
     NOTE_RATES,
     NOTE_SLOTS,
     OPERATORS,
@@ -48,6 +50,7 @@ REFERENCE_FACTORS: dict[str, Any] = {
 }
 NOTE_RE = re.compile(r"^# NOTE \(cached earlier\): \S+ is -?\d+$")
 OUTPUT_RE = re.compile(r"^\d{1,3}\n$")
+NUMBER = re.compile(r"\d+")
 
 RUNNER = r"""
 import contextlib, io, json, sys, time
@@ -219,6 +222,31 @@ def check_random_cells(template: Any) -> None:
     assert sum(competing) / len(competing) >= 0.30
 
 
+def check_note_gap(template: Any) -> None:
+    """Earliest NOTE (slot 1) is at least MIN_STALE_GAP lines before the read, over N_TRIADS triads."""
+    for triad in build_triads(template, N_TRIADS, seed=13):
+        for role in ROLES:
+            program = template.render(triad[role])
+            gap = program.lines["read"] - program.lines["note_1"]
+            assert gap >= MIN_STALE_GAP, (template.template_id, role, gap, program.lines)
+
+
+def check_digit_counts(template: Any) -> None:
+    """Every number that differs inside a triad has the same digit count (token alignment), over N_TRIADS."""
+    checked = 0
+    for triad in build_triads(template, N_TRIADS, seed=17):
+        base = template.render(triad["recipient"])
+        for name in ("D1", "D2", "D3"):
+            other = template.render(triad[name])
+            for number, a, b in line_diff(base, other):
+                na, nb = NUMBER.findall(a), NUMBER.findall(b)
+                assert len(na) == len(nb), (template.template_id, name, number, a, b)
+                for x, y in zip(na, nb, strict=True):
+                    assert len(x) == len(y), (template.template_id, name, number, a, b, x, y)
+                checked += 1
+    assert checked > 100
+
+
 def check_program_shape(template: Any) -> None:
     for triad in build_triads(template, 40, seed=3):
         for role in ROLES:
@@ -243,7 +271,7 @@ def check_donor_rule(template: Any) -> None:
             assert donor.target == rec.keys[0]
             same = {k: v for k, v in donor.model_dump().items() if k not in ("target", "start", "inc")}
             assert same == {k: v for k, v in rec.model_dump().items() if k not in ("target", "start", "inc")}
-        assert (d1.start, d1.inc) == (rec.start, rec.inc)
+            assert donor.start != rec.start and donor.inc != rec.inc
         assert d2.start + d2.inc == d1.start + d1.inc and d2.inc != d1.inc
         assert d3.inc == d1.inc and d3.start != d1.start
 
@@ -285,15 +313,19 @@ def check_config(template: Any, knob_values: Callable[[int], int]) -> None:
     assert entry["difficulty"] == list(template.levels)
     assert entry["knob_values"] == [knob_values(d) for d in template.levels]
     dom = template.domain
-    assert cfg["domains"][template.family] == {"lo": dom.lo, "hi": dom.hi, "start": [dom.start_lo, dom.start_hi]}
+    assert cfg["domains"][template.family] == {
+        "lo": dom.lo, "hi": dom.hi, "start": [dom.start_lo, dom.start_hi], "width": dom.width,
+    }
+    assert cfg["min_stale_gap_lines"] == 15
     for level in template.levels:
         cell = template.sample_cell(random.Random(level), difficulty=level)
         assert cell.params[template.knob] == knob_values(level)
+        assert cell.depth == level == cell.params["depth"]
 
 
 A1_EXPECTED = {
-    "A1.dijkstra_cache": {"recipient": 35, "D1": 37, "D2": 37, "D3": 40},
-    "A1.bfs_levels": {"recipient": 35, "D1": 37, "D2": 37, "D3": 40},
+    "A1.dijkstra_cache": {"recipient": 95, "D1": 118, "D2": 118, "D3": 136},
+    "A1.bfs_levels": {"recipient": 95, "D1": 118, "D2": 118, "D3": 136},
 }
 A1_IDS = sorted(TEMPLATES)
 
@@ -306,6 +338,16 @@ def test_reference_case(tid):
 @pytest.mark.parametrize("tid", A1_IDS)
 def test_random_cells_run_and_triads_align(tid):
     check_random_cells(TEMPLATES[tid])
+
+
+@pytest.mark.parametrize("tid", A1_IDS)
+def test_note_gap_over_250_triads(tid):
+    check_note_gap(TEMPLATES[tid])
+
+
+@pytest.mark.parametrize("tid", A1_IDS)
+def test_digit_counts_over_250_triads(tid):
+    check_digit_counts(TEMPLATES[tid])
 
 
 @pytest.mark.parametrize("tid", A1_IDS)
@@ -334,14 +376,17 @@ def test_config_matches_template(tid):
 
 
 def test_shared_factor_config():
-    factors = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))["factors"]
+    cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+    factors = cfg["factors"]
     assert factors["note"] == NOTE_RATES
     assert factors["dose_when_note"] == [1, NOTE_SLOTS]
     assert factors["distractors"] == list(DISTRACTOR_RANGE)
     assert factors["alias_hops"] == list(ALIAS_HOP_RANGE)
     assert factors["c"] == list(C_RANGE)
-    assert factors["operators"] == list(OPERATORS)
-    assert factors["names_pools"] == list(POOLS)
+    assert cfg["operators"]["all"] == list(OPERATORS)
+    assert cfg["names_pools"] == list(POOLS)
+    assert cfg["families"] == ["A1", "A4", "A8"]
+    assert factors["depth_factor"] == "difficulty"
 
 
 def test_bridge_is_only_way_into_queried_node():

@@ -11,9 +11,11 @@ import pytest
 from test_templates_a1 import (
     check_config,
     check_deterministic,
+    check_digit_counts,
     check_donor_rule,
     check_knob_lines,
     check_knob_steps,
+    check_note_gap,
     check_program_shape,
     check_random_cells,
     check_reference,
@@ -25,7 +27,7 @@ from rc.gen.templates.a8_vm import TEMPLATES
 
 A8_EXPECTED = {
     "A8.loop_regs": {"recipient": 22, "D1": 27, "D2": 27, "D3": 28},
-    "A8.jump_regs": {"recipient": 18, "D1": 21, "D2": 21, "D3": 23},
+    "A8.jump_regs": {"recipient": 18, "D1": 22, "D2": 22, "D3": 23},
 }
 A8_IDS = sorted(TEMPLATES)
 
@@ -38,6 +40,16 @@ def test_reference_case(tid):
 @pytest.mark.parametrize("tid", A8_IDS)
 def test_random_cells_run_and_triads_align(tid):
     check_random_cells(TEMPLATES[tid])
+
+
+@pytest.mark.parametrize("tid", A8_IDS)
+def test_note_gap_over_250_triads(tid):
+    check_note_gap(TEMPLATES[tid])
+
+
+@pytest.mark.parametrize("tid", A8_IDS)
+def test_digit_counts_over_250_triads(tid):
+    check_digit_counts(TEMPLATES[tid])
 
 
 @pytest.mark.parametrize("tid", A8_IDS)
