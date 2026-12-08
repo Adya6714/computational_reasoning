@@ -9,13 +9,19 @@ from rc.gen.templates.r1_records import AliasChainFn, NestedRecord, ObjectAttr
 from rc.gen.templates.r2_lists import ListShift, SliceVsView
 from rc.gen.templates.r3_loops import CondAccumulator, NestedLoop
 
+# Tier 1 only: shared Step 2 tests and ``load_config()`` (tier1.yaml) iterate this map.
 REGISTRY: dict[str, Template] = {
     t.template_id: t
     for t in (AliasChainFn(), ObjectAttr(), NestedRecord(), ListShift(), SliceVsView(), CondAccumulator(), NestedLoop())
 }
-REGISTRY.update(A1_TEMPLATES)
-REGISTRY.update(A4_TEMPLATES)
-REGISTRY.update(A8_TEMPLATES)
+
+TIER2_REGISTRY: dict[str, Template] = {}
+TIER2_REGISTRY.update(A1_TEMPLATES)
+TIER2_REGISTRY.update(A4_TEMPLATES)
+TIER2_REGISTRY.update(A8_TEMPLATES)
+
+# Lookup table for every template the generator can render.
+ALL_TEMPLATES: dict[str, Template] = {**REGISTRY, **TIER2_REGISTRY}
 
 # The template whose structure is "nested" in each family (chosen with probability nested_rate by the sampler).
 NESTED_TEMPLATE = {"R1": "R1.nested_record", "R3": "R3.nested_loop"}
@@ -24,13 +30,13 @@ TIER2_FAMILIES = ("A1", "A4", "A8")
 
 def get_template(template_id: str) -> Template:
     try:
-        return REGISTRY[template_id]
+        return ALL_TEMPLATES[template_id]
     except KeyError:
         raise KeyError(f"unknown template {template_id!r}") from None
 
 
 def template_ids(family: str) -> list[str]:
-    return [tid for tid in REGISTRY if tid.startswith(family + ".")]
+    return [tid for tid in ALL_TEMPLATES if tid.startswith(family + ".")]
 
 
 def is_tier2(family_or_template: str) -> bool:

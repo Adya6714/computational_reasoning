@@ -58,7 +58,7 @@ def test_all_templates_are_reachable_and_recipient_flag():
             seen[cell.template_id] += 1
             r = sample_cell(family, rng, c, "train", index=i, recipient=True)
             assert r.target != r.queried
-    assert set(seen) == {tid for tid in REGISTRY if tid.split(".", 1)[0] in ("R1", "R2", "R3")}
+    assert set(seen) == set(REGISTRY)
 
 
 def test_unknown_family_is_rejected():
@@ -102,8 +102,7 @@ def test_every_template_corners_meet_tier1_hardness():
     min_lines, max_lines = c["program_lines"]
     min_gap = c["min_stale_gap_lines"]
     rng = random.Random(7)
-    tier1 = [tid for tid in REGISTRY if tid.split(".", 1)[0] in ("R1", "R2", "R3")]
-    for tid in sorted(tier1):
+    for tid in sorted(REGISTRY):
         fam = tid.split(".")[0]
         base = sample_cell(fam, rng, c, "dev", index=0, template_id=tid)
         for dist in c["distractors"]:

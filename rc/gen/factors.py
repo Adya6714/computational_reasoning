@@ -64,25 +64,35 @@ def sample_family_spec(
     dose, value_form, note and operator are drawn per cell inside the family (PI decision D1).
     Tier 2 also fixes ``depth`` (the difficulty knob) on the family.
     """
+    # Tier 2 nests factor ranges under ``factors``; Tier 1 keeps them at the config root.
+    # Keep the Tier 1 Random draw order identical to upstream so seed-locked tests stay stable.
     factors = cfg.get("factors", cfg)
     d_lo, d_hi = factors["distractors"] if "distractors" in factors else cfg["distractors"]
     h_lo, h_hi = factors["alias_hops"] if "alias_hops" in factors else cfg["alias_hops"]
     via_rate = float(cfg["via_call_rate"] if "via_call_rate" in cfg else factors["via_call_rate"])
+    alias = rng.choice(ALIAS)
+    distractors = rng.randint(d_lo, d_hi)
+    if is_tier2(family):
+        # Tier 2 triads need FRESH reads (SNAPSHOT collapses value into none); fix it on the family.
+        consumer = "FRESH"
+    else:
+        consumer = rng.choice(CONSUMER)
+    via_call = rng.random() < via_rate
+    alias_hops = rng.randint(h_lo, h_hi)
+    slot = rng.randrange(n_slots(names_pool))
     tid = template_id or _pick_template(family, rng, cfg)
     depth = None
-    # Tier 2 triads need FRESH reads (SNAPSHOT collapses value into none); fix it on the family.
-    consumer: str = "FRESH" if is_tier2(family) else rng.choice(CONSUMER)
     if is_tier2(family):
         levels = cfg["templates"][tid]["difficulty"]
         depth = rng.choice(levels)
     return FamilySpec(
         template_id=tid,
-        alias=rng.choice(ALIAS),  # type: ignore[arg-type]
-        distractors=rng.randint(d_lo, d_hi),
+        alias=alias,  # type: ignore[arg-type]
+        distractors=distractors,
         consumer=consumer,  # type: ignore[arg-type]
-        via_call=rng.random() < via_rate,
-        alias_hops=rng.randint(h_lo, h_hi),
-        slot=rng.randrange(n_slots(names_pool)),
+        via_call=via_call,
+        alias_hops=alias_hops,
+        slot=slot,
         depth=depth,
     )
 

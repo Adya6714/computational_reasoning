@@ -59,7 +59,8 @@ class FactorCell(BaseModel):
     params: dict[str, int] = Field(default_factory=dict)
     # Tier 2 monotone difficulty knob (graph size / DP length / VM steps). None for Tier 1.
     # Mirrored in params["depth"] so E0/E2 can filter and balance by it as a cell field.
-    depth: int | None = None
+    # Omit null from dumps so Tier 1 fixtures stay byte-identical.
+    depth: int | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def _check(self) -> FactorCell:
