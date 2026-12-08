@@ -11,13 +11,14 @@ import itertools
 import random
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
 from rc.gen.names import NAMES_FILE, group, n_slots, name_pool  # noqa: F401  (re-exported)
 from rc.gen.schema import FactorCell, FamilySpec
 from rc.gen.templates import NESTED_TEMPLATE, get_template, is_tier2, template_ids
+from rc.gen.templates.a1_paths import Tier2Template
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "configs" / "gen"
 DEFAULT_CONFIG = CONFIG_DIR / "tier1.yaml"
@@ -200,7 +201,7 @@ def _sample_tier2_cell(
     ops_cfg = cfg["operators"]
     ops = ops_cfg["train" if names_pool == "train" else "heldout"]
     tid = (spec.template_id if spec else None) or template_id or _pick_template(family, rng, cfg)
-    tpl = get_template(tid)
+    tpl = cast(Tier2Template, get_template(tid))
     depth = spec.depth if spec is not None and spec.depth is not None else rng.choice(list(tpl.levels))
     accept = value_ok or (lambda _s, _k: True)
     for _ in range(1000):
@@ -236,7 +237,8 @@ def _sample_tier2_cell(
         out = cell.model_copy(update=updates)
         # Re-check donors exist under the split's value partition.
         try:
-            tpl.donor_cells(out if out.target != out.queried else out.model_copy(update={"target": out.keys[1]}), rng, accept)
+            recipient_cell = out if out.target != out.queried else out.model_copy(update={"target": out.keys[1]})
+            tpl.donor_cells(recipient_cell, rng, accept)
         except ValueError:
             continue
         return out

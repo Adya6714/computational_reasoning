@@ -25,7 +25,6 @@ from rc.gen.templates.a1_paths import (
     Names,
     Tail,
     Tier2Template,
-    digits,
     draw_width,
     emit_reader,
     emit_tail,

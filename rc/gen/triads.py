@@ -88,21 +88,23 @@ def tracked_names(cell: FactorCell) -> list[str]:
     if is_tier2(cell.template_id):
         # Tier 2: table, cache and alias handles (see emit_tail in a1_paths).
         from rc.gen.templates.a1_paths import A1_NAMES
+        from rc.gen.templates.a1_paths import Names as Tier2Names
         from rc.gen.templates.a4_dp import A4_NAMES
         from rc.gen.templates.a8_vm import A8_NAMES
 
+        t2: Tier2Names
         if cell.family == "A1":
-            names = A1_NAMES[cell.names_pool]
+            t2 = A1_NAMES[cell.names_pool]
         elif cell.family == "A4":
-            names = A4_NAMES[cell.template_id][cell.names_pool]
+            t2 = A4_NAMES[cell.template_id][cell.names_pool]
         else:
-            names = A8_NAMES[cell.names_pool]
-        handles = [f"{names.handle}{h}" for h in range(1, cell.alias_hops + 1)]
-        return [names.table, names.data, names.cache, *handles]
+            t2 = A8_NAMES[cell.names_pool]
+        handles = [f"{t2.handle}{h}" for h in range(1, cell.alias_hops + 1)]
+        return [t2.table, t2.data, t2.cache, *handles]
     assert isinstance(tpl, RecordTemplate)
     variant = tpl.variant_of(cell)
-    names = tpl.names(variant)
-    return [tpl.store(variant), *names.handles[: cell.alias_hops], names.snap, names.snap_alias, names.cur]
+    t1 = tpl.names(variant)
+    return [tpl.store(variant), *t1.handles[: cell.alias_hops], t1.snap, t1.snap_alias, t1.cur]
 
 
 @dataclass(frozen=True)
