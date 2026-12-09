@@ -8,6 +8,10 @@ chat template (Pythia) gets the raw text followed by a newline.
 P1b is P1 plus an assistant-turn prefill ``Answer: ``. Generation, teacher-forced rival scoring and
 ``pos_pre_answer`` all use the same prefilled sequence; ``pos_pre_answer`` is the last prefill token.
 
+Olmo-3 Think chat templates always open ``<think>`` on the generation prompt (even with
+``enable_thinking=False``). For P1b, ``render`` closes that block with ``</think>\\n`` before
+``Answer: `` so the model answers immediately; see ``docs/olmo_direct.md``.
+
 ``FAKE_ITEMS`` are hand-written five-line programs used until rc.gen produces real items. Each item maps
 rival names to integers; ``current`` is the value the program prints.
 
@@ -21,6 +25,8 @@ PROMPT_ID = "P1"
 PROMPT_ID_P1B = "P1b"
 KNOWN_PROMPTS = (PROMPT_ID, PROMPT_ID_P1B)
 PREFILL = "Answer: "
+# Olmo Think templates end the generation prompt with an unclosed <think>; close it for P1b.
+THINK_CLOSE = "</think>\n"
 P1_TEMPLATE = (
     "Here is a Python program.\n\n"
     "```python\n{program}\n```\n\n"
@@ -62,23 +68,48 @@ def user_text(program: str) -> str:
     return P1_TEMPLATE.format(program=program)
 
 
+def _ends_with_open_think(text: str) -> bool:
+    """True when ``text`` ends with an unclosed ``<think>`` opener (Olmo Think generation prompt)."""
+    stripped = text.rstrip()
+    return stripped.endswith("<think>")
+
+
+def p1b_prefill(text: str) -> str:
+    """Assistant prefill after the chat-template generation prompt for P1b.
+
+    Closes a trailing open ``<think>`` when the template forced one, then appends ``Answer: ``.
+    """
+    if _ends_with_open_think(text):
+        return THINK_CLOSE + PREFILL
+    return PREFILL
+
+
 def render(tok, program: str, prompt_id: str = PROMPT_ID) -> str:
     """Render P1 or P1b through the chat template (thinking off), or raw text if there is none.
 
-    P1b appends the assistant prefill ``Answer: `` after the generation prompt so free generation and
-    teacher-forced scoring share one sequence whose last token is ``pos_pre_answer``.
+    P1b appends the assistant prefill (closing an Olmo ``<think>`` block when present, then
+    ``Answer: ``) after the generation prompt so free generation and teacher-forced scoring share
+    one sequence whose last token is ``pos_pre_answer``.
     """
     if prompt_id not in KNOWN_PROMPTS:
         raise ValueError(f"unknown prompt_id {prompt_id!r}; known: {KNOWN_PROMPTS}")
     msg = user_text(program)
     if getattr(tok, "chat_template", None):
-        text = tok.apply_chat_template(
-            [{"role": "user", "content": msg}], tokenize=False, add_generation_prompt=True, enable_thinking=False
-        )
+        try:
+            text = tok.apply_chat_template(
+                [{"role": "user", "content": msg}],
+                tokenize=False,
+                add_generation_prompt=True,
+                enable_thinking=False,
+            )
+        except TypeError:
+            text = tok.apply_chat_template(
+                [{"role": "user", "content": msg}], tokenize=False, add_generation_prompt=True
+            )
     else:
         text = msg + "\n"
     if prompt_id == PROMPT_ID_P1B:
-        text = text + PREFILL
+        text = text + p1b_prefill(text)
     return text
 
 

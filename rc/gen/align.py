@@ -14,7 +14,9 @@ tokens after it the suffix. Positions recorded for the recipient:
 - ``pos_pre_answer``: the last prompt token (the one before the answer)
 
 Qwen3 tokenizes digits one token each, so two-digit numbers cost two tokens wherever they appear; the generator keeps
-every number that differs inside a triad at one digit count for exactly that reason.
+every number that differs inside a triad at one digit count for exactly that reason. Olmo-3 Think uses whole-integer
+BPE (``40`` is one token); same-width integers still match per-line counts, and ``rc.run.score.rival_ids`` scores the
+full ``str(value)`` without a per-digit split (see ``docs/olmo_direct.md``).
 """
 from __future__ import annotations
 
