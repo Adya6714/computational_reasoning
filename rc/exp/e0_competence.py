@@ -40,6 +40,9 @@ G0 metrics (prereg/gates.yaml), rates with family-bootstrap 95% intervals:
     scorable_persist_families  distinct family_id among those trials
     broad_persist_trials       secondary: scorable stale_wrong items answered with any stale rival
     max_cell_other_rate        largest other_integer share over cells with at least ``min_cell_n`` items
+                               (frozen G0 metric: other_integer only, never the broad "other" sum)
+    max_cell_broad_other_rate  transparency: largest share of other_integer + named non-stale rivals
+    wrong_key_rate (per cell)  reported in tables.md; not gated
 
 Must not import torch at module top level; must never import rc.grading.
 """
@@ -70,6 +73,9 @@ CORRECT_OUTCOME = "correct"
 JUSTIFIED = "justified_update"
 OTHER_INTEGER = generate.OTHER_INTEGER
 FORMAT_FAILURE = generate.FORMAT_FAILURE
+# Broad "other" for transparency only: unnamed integers plus named non-stale rivals.
+# The frozen G0 cell audit (max_cell_other_rate) stays other_integer alone.
+BROAD_OTHER_OUTCOMES = (OTHER_INTEGER, "wrong_key", "prior")
 
 ITEMS_NAME = "items.jsonl"
 RESULTS_NAME = "results.jsonl"
@@ -888,11 +894,18 @@ def _rate(values, families, st: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def cell_rates(df, by: Sequence[str], min_n: int) -> list[dict[str, Any]]:
+    """Per-cell rates. ``other_rate`` is other_integer only (frozen G0); broad/wrong_key are reported."""
     rows = []
     for key, g in df.groupby(list(by), sort=True):
         key = key if isinstance(key, tuple) else (key,)
-        rows.append({**dict(zip(by, key)), "n": len(g), "other_rate": float((g["outcome"] == OTHER_INTEGER).mean()),
-                     "eligible": len(g) >= min_n})
+        rows.append({
+            **dict(zip(by, key)),
+            "n": len(g),
+            "other_rate": float((g["outcome"] == OTHER_INTEGER).mean()),
+            "broad_other_rate": float(g["outcome"].isin(BROAD_OTHER_OUTCOMES).mean()),
+            "wrong_key_rate": float((g["outcome"] == "wrong_key").mean()),
+            "eligible": len(g) >= min_n,
+        })
     return rows
 
 
@@ -908,6 +921,7 @@ def g0_metrics(df, cfg: Mapping[str, Any] | None = None, root: Path = ROOT) -> d
     justified = sw["outcome"] == JUSTIFIED
     cells = cell_rates(df, acfg["other_cell_by"], int(acfg["min_cell_n"]))
     eligible = [c["other_rate"] for c in cells if c["eligible"]]
+    broad_eligible = [c["broad_other_rate"] for c in cells if c["eligible"]]
     return {
         "clean_acc": _rate(clean["outcome"] == CORRECT_OUTCOME, clean["family_id"], st),
         "persist_rate": _rate(persist, sw["family_id"], st),
@@ -915,18 +929,23 @@ def g0_metrics(df, cfg: Mapping[str, Any] | None = None, root: Path = ROOT) -> d
         "scorable_persist_trials": int(persist.sum()),
         "scorable_persist_families": int(sw.loc[persist, "family_id"].nunique()),
         "broad_persist_trials": int(broad_persist.sum()),
+        # Frozen G0 audit metric: other_integer only (never broad other).
         "max_cell_other_rate": max(eligible) if eligible else None,
+        "max_cell_broad_other_rate": max(broad_eligible) if broad_eligible else None,
         "n_attempted": int(len(df)),
         "n_parsed": int((df["outcome"] != FORMAT_FAILURE).sum()),
         "n_scorable": int(((df["outcome"] != FORMAT_FAILURE) & df["scorable"].astype(bool)).sum()),
         "format_failure_rate": float((df["outcome"] == FORMAT_FAILURE).mean()),
         "other_integer_rate": float((df["outcome"] == OTHER_INTEGER).mean()),
+        "broad_other_rate": float(df["outcome"].isin(BROAD_OTHER_OUTCOMES).mean()),
+        "wrong_key_rate": float((df["outcome"] == "wrong_key").mean()),
         "n_clean_items": int(len(clean)),
         "scorable_stale_wrong_trials": int(len(sw)),
         "unscorable_stale_wrong_trials": int(((df["note"] == "stale_wrong") & ~df["scorable"].astype(bool)).sum()),
         "n_families": int(df["family_id"].nunique()),
         "other_cells_eligible": len(eligible),
         "other_cells_total": len(cells),
+        "other_cells": cells,
     }
 
 
@@ -1187,9 +1206,13 @@ def tables_markdown(df, metrics: Mapping[str, Any], run_dirs: Sequence[str | Pat
              f"(scorable stale_wrong trials: {metrics['scorable_stale_wrong_trials']}; "
              f"unscorable: {metrics['unscorable_stale_wrong_trials']})",
              f"- Largest other_integer rate over {metrics['other_cells_eligible']} of {metrics['other_cells_total']} "
-             f"cells with enough items: {_fmt(metrics['max_cell_other_rate']) or 'no eligible cell'}",
+             f"cells with enough items: {_fmt(metrics['max_cell_other_rate']) or 'no eligible cell'} "
+             f"(frozen G0 metric: other_integer only)",
+             f"- Largest broad other rate (other_integer + wrong_key + prior; reported, not gated): "
+             f"{_fmt(metrics.get('max_cell_broad_other_rate')) or 'no eligible cell'}",
              f"- Format failures: {metrics['format_failure_rate']:.3f}; other integers: "
-             f"{metrics['other_integer_rate']:.3f}",
+             f"{metrics['other_integer_rate']:.3f}; broad other: {metrics.get('broad_other_rate', 0):.3f}; "
+             f"wrong_key: {metrics.get('wrong_key_rate', 0):.3f}",
              "", "Rates use family-bootstrap 95% intervals (expanded percentile, families as units).", ""]
     agree = tf_agreement(df)
     if agree["n"]:
@@ -1202,6 +1225,19 @@ def tables_markdown(df, metrics: Mapping[str, Any], run_dirs: Sequence[str | Pat
     for by in (["family"], ["value_form"], ["note"], ["dose"]):
         parts += [f"By {by[0]}:", "", md_table(outcome_table(df, by)), ""]
     parts += ["### Rates by family, value form and distractor level", "", md_table(level_table(df)), ""]
+    cell_rows = metrics.get("other_cells") or cell_rates(
+        df, analysis_cfg({}).get("other_cell_by", DEFAULT_ANALYSIS["other_cell_by"]),
+        int(analysis_cfg({}).get("min_cell_n", DEFAULT_ANALYSIS["min_cell_n"])),
+    )
+    parts += [
+        "### Other-integer vs broad other vs wrong_key (per analysis cell)",
+        "",
+        "``other_rate`` is the frozen G0 metric (other_integer only). "
+        "``broad_other_rate`` and ``wrong_key_rate`` are reported, not gated.",
+        "",
+        md_table(cell_rows),
+        "",
+    ]
     parts += ["### State horizon", "",
               "Logistic fit of clean accuracy on distractor count; the horizon is the count at 50% accuracy.", "",
               md_table(state_horizon(df)), ""]

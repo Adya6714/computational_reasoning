@@ -214,6 +214,12 @@ def test_g0_metrics_on_known_rates():
     assert m["clean_acc"]["lo"] < m["clean_acc"]["value"] < m["clean_acc"]["hi"]
     assert 0 < m["max_cell_other_rate"] <= 1
     assert e0.g0_metrics(df, {"analysis": {"min_cell_n": 10_000}})["max_cell_other_rate"] is None
+    # Frozen metric is other_integer only; broad other includes wrong_key and is reported separately.
+    assert m["max_cell_other_rate"] <= m["max_cell_broad_other_rate"]
+    assert m["wrong_key_rate"] >= 0
+    cells = m["other_cells"]
+    assert cells and "wrong_key_rate" in cells[0] and "broad_other_rate" in cells[0]
+    assert all(c["other_rate"] <= c["broad_other_rate"] + 1e-12 for c in cells)
 
 
 def test_unscorable_stale_wrong_items_leave_the_denominator():

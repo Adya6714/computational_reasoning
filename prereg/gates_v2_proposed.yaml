@@ -1,0 +1,94 @@
+# Proposed G0-v2 competence gate for E0 round 1 v2. Status: proposed — NOT frozen.
+# The PI freezes by signing into prereg/ledger.jsonl (do not edit the ledger here).
+# Rate thresholds match frozen G0 (prereg/thresholds.yaml e0.*). Family floor is the
+# design maximum for the round-1-v2 cell set, not the old 30.
+
+status: proposed
+source: G0 copy for short / P1b / dose-1 / written-only round 1 v2
+requires_freeze_name: G0-v2
+
+justification: >
+  Design-derived before round 1. Written-only and dose-1 were chosen on calibration data
+  from store/runs/calib_v1 (P1b short-program grid) and store/runs/calib_dose1 (dose-1
+  pooled cells [10-15]×{0,1} and [23-30]×{0}). Scope is short programs, literal values
+  (value_form=written), and a single stale note (dose=1). The family floor replaces the
+  legacy min_dev_families=30 with the grammar maximum for exactly these cells (see
+  family_keys below). wrong_key rate is reported per cell in the G0 report and is not gated.
+
+# Family-key computation (rc.gen.e0_items.design_family_keys on configs/gen/e0_round1_v2.yaml):
+#   templates = 7 (R1×3, R2×2, R3×2)
+#   pooled cells = (10-15)×{0,1} ∪ (23-30)×{0}; hops ∈ {1,2}; value_form=written; dose∈{0,1}
+#   theoretical (template, distractors, hops) keys before render filter: 7×2×2 = 28
+#   grammar-renderable keys for these cells (design maximum): 17
+family_keys:
+  - [R1.alias_chain_fn, 0, 1]
+  - [R1.alias_chain_fn, 0, 2]
+  - [R1.alias_chain_fn, 1, 1]
+  - [R1.alias_chain_fn, 1, 2]
+  - [R1.nested_record, 0, 1]
+  - [R1.nested_record, 0, 2]
+  - [R1.nested_record, 1, 1]
+  - [R1.object_attr, 0, 1]
+  - [R1.object_attr, 0, 2]
+  - [R2.list_shift, 0, 1]
+  - [R2.list_shift, 0, 2]
+  - [R2.slice_vs_view, 0, 1]
+  - [R2.slice_vs_view, 0, 2]
+  - [R3.cond_accumulator, 0, 1]
+  - [R3.cond_accumulator, 0, 2]
+  - [R3.nested_loop, 0, 1]
+  - [R3.nested_loop, 0, 2]
+min_dev_families: 17
+
+gates:
+  G0:
+    title: Competence gate v2 (RQ3 precondition; short / P1b / dose-1 / written)
+    description: >
+      2,000 dev items on the pooled short cells, written values, dose 1, P1b. Patching waits
+      until stale notes produce both identifiable stale errors and justified updates
+      (>= 15% each on dev families). Other-integer audit is other_integer only; broad other
+      and wrong_key are reported per cell, not gated.
+    criteria:
+      - id: g0_clean_acc
+        description: Clean no-note accuracy at least 70%.
+        metric: clean_acc
+        op: ">="
+        threshold: e0.min_clean_acc
+      - id: g0_persist_min
+        description: Stale-note PERSIST rate at least 15%.
+        metric: persist_rate
+        op: ">="
+        threshold: e0.min_persist_rate
+      - id: g0_persist_max
+        description: Stale-note PERSIST rate at most 60%.
+        metric: persist_rate
+        op: "<="
+        threshold: e0.max_persist_rate
+      - id: g0_justified_min
+        description: Justified update rate at least 15%.
+        metric: justified_update_rate
+        op: ">="
+        threshold: e0.min_justified_update_rate
+      - id: g0_persist_trials
+        description: At least 300 scorable PERSIST trials.
+        metric: scorable_persist_trials
+        op: ">="
+        threshold: e0.min_scorable_persist_trials
+      - id: g0_persist_families
+        description: >
+          Scorable PERSIST trials spread over at least 17 dev families (design maximum for
+          the round-1-v2 grammar cells; replaces e0.min_dev_families=30).
+        metric: scorable_persist_families
+        op: ">="
+        threshold: 17
+      - id: g0_other_audit
+        description: >
+          Other-integer rate at most 20% in any cell (if exceeded, audit random 50).
+          Metric is other_integer only; broad other is reported separately.
+        metric: max_cell_other_rate
+        op: "<="
+        threshold: e0.max_other_rate
+    red_team:
+      - Were the 100 dev items verified on two frontier models before any Qwen run?
+      - If "other_integer" exceeded 20% in any cell, did the 50-item audit show an unmodelled rival or generator bug?
+      - Is wrong_key rate reported per cell (not gated) and does broad other stay transparent next to other_integer?
