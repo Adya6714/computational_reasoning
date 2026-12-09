@@ -1,9 +1,10 @@
 """E0 calibration grid over short programs × distractors × note (P1b).
 
-``rc e0 calibrate`` builds N items per cell from ``configs/gen/tier1_short.yaml``, scores them with
-Qwen3-4B under prompt P1b, and reports clean accuracy, PERSIST, other-integer and format-failure rates
-with Wilson intervals. Cells that land in the G0 band (clean >= 0.70 and 0.15 <= PERSIST <= 0.60) are
-marked. The command does not require a G0 freeze; it refuses estimates above ``max_gpu_hours`` (default 2).
+``rc e0 calibrate`` scores short-program cells under prompt P1b and reports clean accuracy,
+PERSIST, other-integer and format-failure rates with Wilson intervals. The default config runs a
+suite: Qwen3-4B × tier1_short, Qwen3-4B × tier2_short, and each Olmo Think checkpoint on the
+middle tier1_short cell. CLI ``--templates`` / ``--model`` select a single slice. No G0 freeze is
+required; the command refuses estimates above ``max_gpu_hours`` (default 1.5 for the suite).
 
 Must not import torch at module top level; must never import rc.grading.
 """
@@ -14,7 +15,7 @@ import math
 import random
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -32,13 +33,19 @@ from rc.gen.oracle import Oracle
 from rc.gen.render import render_program
 from rc.gen.rivals import PRIOR_VALUE, _swap_key, operator_suffix, prefix_and_suffix
 from rc.gen.schema import FactorCell, Item, family_id_of, item_id_of
-from rc.gen.templates import template_ids
+from rc.gen.templates import get_template, is_tier2, template_ids
+from rc.gen.templates.a1_paths import Tier2Template
 from rc.gen.templates.base import replace_cell
 from rc.run import prompts
 
 NOTES = ("none", "stale_wrong", "stale_correct")
 DEFAULT_N_PER_CELL = 20
-DEFAULT_MAX_GPU_HOURS = 2.0
+DEFAULT_MAX_GPU_HOURS = 1.5
+KNOWN_TEMPLATES = ("tier1", "tier2")
+GEN_BY_TEMPLATES = {
+    "tier1": "configs/gen/tier1_short.yaml",
+    "tier2": "configs/gen/tier2_short.yaml",
+}
 
 
 class CalibrateError(RuntimeError):
@@ -71,8 +78,19 @@ def load_calibrate_cfg(path: str | Path) -> dict[str, Any]:
     return cfg
 
 
+def templates_of(cfg: Mapping[str, Any]) -> str:
+    """``tier1`` or ``tier2`` from the run config or gen_config path."""
+    raw = cfg.get("templates")
+    if raw in KNOWN_TEMPLATES:
+        return str(raw)
+    path = str(cfg.get("gen_config") or "")
+    if "tier2" in path:
+        return "tier2"
+    return "tier1"
+
+
 def gen_cfg_of(cfg: Mapping[str, Any]) -> dict[str, Any]:
-    path = Path(cfg.get("gen_config") or (ROOT / "configs" / "gen" / "tier1_short.yaml"))
+    path = Path(cfg.get("gen_config") or (ROOT / GEN_BY_TEMPLATES[templates_of(cfg)]))
     if not path.is_absolute():
         path = ROOT / path
     gcfg = load_config(path)
@@ -84,7 +102,9 @@ def gen_cfg_of(cfg: Mapping[str, Any]) -> dict[str, Any]:
 def grid_cells(cfg: Mapping[str, Any], gcfg: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Cartesian product of line buckets × distractors × notes."""
     buckets = [tuple(b) for b in (cfg.get("line_buckets") or line_buckets(dict(gcfg)))]
-    distractors = list(cfg.get("distractors") or gcfg["distractors"])
+    distractors = list(cfg.get("distractors") or gcfg.get("distractors") or gcfg.get("factors", {}).get("distractors"))
+    if not distractors:
+        raise CalibrateError("no distractors in calibrate or gen config")
     notes = list(cfg.get("notes") or NOTES)
     cells = []
     for lo, hi in buckets:
@@ -101,8 +121,12 @@ def grid_cells(cfg: Mapping[str, Any], gcfg: Mapping[str, Any]) -> list[dict[str
     return cells
 
 
-def _rival_suffix(operator: str, rhs: str) -> str:
-    return f"v = {rhs}\n{operator_suffix(operator)}"
+def _rival_suffix(operator: str, rhs: str, *, tier2: bool = False) -> str:
+    return f"v = {rhs}\n{operator_suffix(operator, tier2=tier2)}"
+
+
+def _op_suffix(operator: str, *, tier2: bool = False) -> str:
+    return operator_suffix(operator, tier2=tier2)
 
 
 def _finish_record(cell: FactorCell, program, rivals: dict[str, int]) -> e0.Record:
@@ -122,17 +146,30 @@ def _try_item(drawn: FactorCell, oracle: Oracle) -> e0.Record | None:
     """Render, label rivals, and accept when the E0 scorability rule passes."""
     from rc.gen.e0_items import _other_key, drop_reason
 
+    tier2 = is_tier2(drawn.family)
     try:
         draft = render_program(drawn)
     except RuntimeError:
         return None
     pre, _ = prefix_and_suffix(draft.text, draft)
-    wrong_expr = _swap_key(draft.query_expr, drawn.queried, _other_key(drawn))
     op = drawn.operator
+    # Tier 2 query expressions do not embed key ids as bare words (e.g. ``ref[int("05")]``), so the
+    # Tier 1 ``_swap_key`` path fails; use a sentinel RHS as in ``rc.gen.rivals._tier2_rival_programs``.
+    if tier2:
+        wrong_rhs = "77"
+    else:
+        try:
+            wrong_rhs = _swap_key(draft.query_expr, drawn.queried, _other_key(drawn))
+        except ValueError:
+            return None
     try:
         ran = oracle.run_ops(
             pre,
-            [operator_suffix(op), _rival_suffix(op, wrong_expr), _rival_suffix(op, str(PRIOR_VALUE))],
+            [
+                _op_suffix(op, tier2=tier2),
+                _rival_suffix(op, wrong_rhs, tier2=tier2),
+                _rival_suffix(op, str(PRIOR_VALUE), tier2=tier2),
+            ],
         )
     except Exception:  # noqa: BLE001
         return None
@@ -149,7 +186,11 @@ def _try_item(drawn: FactorCell, oracle: Oracle) -> e0.Record | None:
     if drawn.note == "stale_correct":
         try:
             stale_answers = oracle.run_ops(
-                pre, [_rival_suffix(op, str(v_true)), _rival_suffix(op, f"{v_true} + {drawn.inc}")]
+                pre,
+                [
+                    _rival_suffix(op, str(v_true), tier2=tier2),
+                    _rival_suffix(op, f"{v_true} + {drawn.inc}", tier2=tier2),
+                ],
             ).answers
         except Exception:  # noqa: BLE001
             return None
@@ -159,13 +200,16 @@ def _try_item(drawn: FactorCell, oracle: Oracle) -> e0.Record | None:
         cell = replace_cell(drawn, note_value=v_true)
         return _finish_record(cell, render_program(cell), rivals)
 
-    # stale_wrong: try a few note values until stale_note != oracle.
     for value in (drawn.note_value, v_true - 8, v_true + 11, drawn.start, 41, 73, 29):
         if value is None or value == v_true:
             continue
         try:
             answers = oracle.run_ops(
-                pre, [_rival_suffix(op, str(value)), _rival_suffix(op, f"{value} + {drawn.inc}")]
+                pre,
+                [
+                    _rival_suffix(op, str(value), tier2=tier2),
+                    _rival_suffix(op, f"{value} + {drawn.inc}", tier2=tier2),
+                ],
             ).answers
         except Exception:  # noqa: BLE001
             continue
@@ -175,6 +219,23 @@ def _try_item(drawn: FactorCell, oracle: Oracle) -> e0.Record | None:
         cell = replace_cell(drawn, note_value=int(value))
         return _finish_record(cell, render_program(cell), rivals)
     return None
+
+
+def _tier1_prefer(templates: Sequence[str]) -> list[str]:
+    prefer = [t for t in templates if t in (
+        "R1.alias_chain_fn", "R1.nested_record", "R2.slice_vs_view", "R2.list_shift",
+    )]
+    return prefer or list(templates)
+
+
+def _line_ok(text: str, cell: Mapping[str, Any], min_stale_gap: int, note: str, program) -> bool:
+    n = len(text.splitlines())
+    if not (int(cell["line_lo"]) <= n <= int(cell["line_hi"])):
+        return False
+    if note != "none" and program.lines.get("note_1") is not None and program.lines.get("read") is not None:
+        if program.lines["read"] - program.lines["note_1"] < min_stale_gap:
+            return False
+    return True
 
 
 def build_cell_records(
@@ -188,47 +249,135 @@ def build_cell_records(
     rng = random.Random(seed)
     families = list(gcfg["families"])
     templates = [tid for fam in families for tid in template_ids(fam)]
-    # Prefer templates that can fit the shortest bucket (skip heavy preludes when possible).
-    prefer = [t for t in templates if t in (
-        "R1.alias_chain_fn", "R1.nested_record", "R2.slice_vs_view", "R2.list_shift",
-    )] or templates
+    prefer = _tier1_prefer(templates) if not any(is_tier2(f) for f in families) else list(templates)
     out: list[e0.Record] = []
     attempts = 0
-    max_attempts = n * 100
-    params = short_params_for(int(cell["line_lo"]), int(cell["line_hi"]), gcfg)
+    max_attempts = n * 120
     note = str(cell["note"])
+    min_gap = int(cell.get("min_stale_gap") or scaled_min_stale_gap(int(cell["line_lo"]), gcfg))
+    tier2 = any(is_tier2(f) for f in families)
     with Oracle() as oracle:
         while len(out) < n and attempts < max_attempts:
             attempts += 1
-            fam = rng.choice(families)
-            pool = [t for t in prefer if t.startswith(fam + ".")] or [t for t in templates if t.startswith(fam + ".")]
+            if tier2 and int(cell["line_hi"]) <= 45:
+                fam_pool = [f for f in families if f in ("A1", "A4")] or families
+            elif tier2 and int(cell["line_lo"]) >= 53:
+                fam_pool = [f for f in families if f in ("A1", "A8")] or families
+            else:
+                fam_pool = families
+            fam = rng.choice(fam_pool)
+            pool = [t for t in prefer if t.startswith(fam + ".")] or [
+                t for t in templates if t.startswith(fam + ".")
+            ]
             tid = rng.choice(pool)
             try:
-                base = sample_cell(fam, rng, gcfg, "dev", index=attempts, template_id=tid)
-            except RuntimeError:
-                continue
-            dose = 0 if note == "none" else rng.randint(1, 3)
-            note_value = None if note == "none" else rng.randint(20, 90)
-            try:
-                drawn = replace_cell(
-                    base,
-                    distractors=int(cell["distractors"]),
-                    alias_hops=int(rng.choice(list(gcfg["alias_hops"]))),
-                    note=note,  # type: ignore[arg-type]
-                    dose=dose,
-                    note_value=note_value,
-                    via_call=rng.random() < float(gcfg.get("via_call_rate", 0.5)),
-                    params={**dict(base.params), **params},
-                )
+                if is_tier2(fam):
+                    rec = _draw_tier2(gcfg, cell, fam, tid, note, min_gap, rng, attempts, oracle)
+                else:
+                    rec = _draw_tier1(gcfg, cell, fam, tid, note, min_gap, rng, attempts, oracle)
             except (RuntimeError, ValueError):
                 continue
-            rec = _try_item(drawn, oracle)
             if rec is not None:
                 out.append(rec)
     if len(out) < n:
         echo(f"warning: cell {cell['line_bucket']} d={cell['distractors']} note={note}: "
              f"only {len(out)}/{n} items after {attempts} draws")
     return out
+
+
+def _draw_tier1(
+    gcfg: dict[str, Any],
+    cell: Mapping[str, Any],
+    fam: str,
+    tid: str,
+    note: str,
+    min_gap: int,
+    rng: random.Random,
+    attempts: int,
+    oracle: Oracle,
+) -> e0.Record | None:
+    params = short_params_for(int(cell["line_lo"]), int(cell["line_hi"]), gcfg)
+    base = sample_cell(fam, rng, gcfg, "dev", index=attempts, template_id=tid)
+    dose = 0 if note == "none" else rng.randint(1, 3)
+    note_value = None if note == "none" else rng.randint(20, 90)
+    drawn = replace_cell(
+        base,
+        distractors=int(cell["distractors"]),
+        alias_hops=int(rng.choice(list(gcfg["alias_hops"]))),
+        note=note,  # type: ignore[arg-type]
+        dose=dose,
+        note_value=note_value,
+        via_call=rng.random() < float(gcfg.get("via_call_rate", 0.5)),
+        params={**dict(base.params), **params},
+    )
+    try:
+        draft = render_program(drawn)
+    except RuntimeError:
+        return None
+    if not _line_ok(draft.text, cell, min_gap, note, draft):
+        return None
+    return _try_item(drawn, oracle)
+
+
+def _draw_tier2(
+    gcfg: dict[str, Any],
+    cell: Mapping[str, Any],
+    fam: str,
+    tid: str,
+    note: str,
+    min_gap: int,
+    rng: random.Random,
+    attempts: int,
+    oracle: Oracle,
+) -> e0.Record | None:
+    del attempts  # seed entropy comes from rng alone for Tier 2 draws
+    tpl = cast(Tier2Template, get_template(tid))
+    levels = sorted(tpl.levels)
+    # Prefer lower difficulty for shorter buckets (A4 fills 37–45; A1/A8 sit higher).
+    if int(cell["line_hi"]) <= 45:
+        level_pool = levels[: max(1, (len(levels) + 1) // 2)]
+        # A8 bodies are ~49+ lines; skip them in the shortest bucket.
+        if fam == "A8":
+            return None
+    elif int(cell["line_lo"]) >= 53:
+        level_pool = levels[len(levels) // 2 :] or levels
+    else:
+        level_pool = levels
+    depth = rng.choice(level_pool)
+    hops_raw = gcfg.get("alias_hops") or gcfg.get("factors", {}).get("alias_hops") or [0, 1, 2]
+    hops = int(rng.choice([int(x) for x in hops_raw]))
+    via_rate = float(gcfg.get("via_call_rate") or gcfg.get("factors", {}).get("via_call_rate", 0.5))
+    ops = list(gcfg.get("operators", {}).get("heldout") or gcfg.get("operators", {}).get("train") or ["v-c"])
+    dose = 0 if note == "none" else rng.randint(1, 3)
+    note_value = None if note == "none" else rng.randint(20, 90)
+    try:
+        fresh = tpl.sample_cell(rng, difficulty=depth, names_pool="dev")
+        drawn = replace_cell(
+            fresh,
+            distractors=int(cell["distractors"]),
+            alias_hops=hops,
+            note=note,  # type: ignore[arg-type]
+            dose=dose,
+            note_value=note_value,
+            consumer="FRESH",  # type: ignore[arg-type]
+            via_call=rng.random() < via_rate,
+            depth=depth,
+            operator=rng.choice(ops),  # type: ignore[arg-type]
+            params={
+                **dict(fresh.params),
+                "difficulty": depth,
+                "depth": depth,
+                "line_lo": int(cell["line_lo"]),
+                "line_hi": int(cell["line_hi"]),
+                "min_stale_gap": min_gap,
+            },
+        )
+        draft = render_program(drawn)
+    except (RuntimeError, ValueError):
+        return None
+    if not _line_ok(draft.text, cell, min_gap, note, draft):
+        return None
+    return _try_item(drawn, oracle)
 
 
 def summarize_cell(rows: Sequence[Mapping[str, Any]], cell: Mapping[str, Any]) -> dict[str, Any]:
@@ -239,8 +388,6 @@ def summarize_cell(rows: Sequence[Mapping[str, Any]], cell: Mapping[str, Any]) -
     other = sum(1 for r in rows if r.get("outcome") == e0.OTHER_INTEGER)
     if note == "none":
         clean_k = sum(1 for r in rows if r.get("outcome") == e0.CORRECT_OUTCOME)
-        persist_k = 0
-        persist_n = 0
         clean = _rate_row(clean_k, n)
         persist = _rate_row(0, 0)
     else:
@@ -251,7 +398,6 @@ def summarize_cell(rows: Sequence[Mapping[str, Any]], cell: Mapping[str, Any]) -
         persist_n = len(sw)
         persist_k = sum(1 for r in sw if r.get("outcome") == "stale_note")
         persist = _rate_row(persist_k, persist_n)
-        # For stale_correct / none cells, still report overall integer parse rates.
         if note == "stale_correct":
             clean_k = sum(1 for r in rows if r.get("outcome") == e0.CORRECT_OUTCOME)
             clean = _rate_row(clean_k, n)
@@ -289,15 +435,18 @@ def band_table(summaries: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda r: (r["line_bucket"], r["distractors"]))
 
 
+def _merge_budget(base: Mapping[str, Any], override: Mapping[str, Any] | None) -> dict[str, Any]:
+    return {**e0.DEFAULT_BUDGET, **dict(base.get("budget") or {}), **dict(override or {})}
+
+
 def estimate_hours(cfg: Mapping[str, Any], n_items: int, prompt_tokens: float = 220.0) -> e0.Estimate:
     run_cfg = {
         **cfg,
         "max_new_tokens": int(cfg.get("max_new_tokens", 8)),
         "per_item": {"log_pass": False, **dict(cfg.get("per_item") or {})},
         "budget": {
-            **e0.DEFAULT_BUDGET,
-            **dict(cfg.get("budget") or {}),
-            "setup_hours": float((cfg.get("budget") or {}).get("setup_hours", 0.25)),
+            **_merge_budget(cfg, None),
+            "setup_hours": float((cfg.get("budget") or {}).get("setup_hours", 0.15)),
             "default_prompt_tokens": prompt_tokens,
             "log_seconds_per_item": 0.0,
         },
@@ -306,25 +455,130 @@ def estimate_hours(cfg: Mapping[str, Any], n_items: int, prompt_tokens: float = 
     return e0.estimate(run_cfg, n_items, prompt_tokens, rivals)
 
 
-def dry_run(cfg: Mapping[str, Any], echo: Callable[[str], None] = print) -> e0.Estimate:
-    gcfg = gen_cfg_of(cfg)
-    cells = grid_cells(cfg, gcfg)
-    n_per = int(cfg.get("n_per_cell", DEFAULT_N_PER_CELL))
-    n_items = len(cells) * n_per
+def expand_runs(
+    cfg: Mapping[str, Any],
+    *,
+    templates: str | None = None,
+    model: str | None = None,
+) -> list[dict[str, Any]]:
+    """Resolve the suite into concrete run configs; optional CLI filters select one slice."""
+    if templates is not None and templates not in KNOWN_TEMPLATES:
+        raise CalibrateError(f"--templates must be one of {KNOWN_TEMPLATES}, got {templates!r}")
+    if model is not None and not model.strip():
+        raise CalibrateError("--model must be a non-empty model config name")
+
+    raw_runs = list(cfg.get("runs") or [])
+    if not raw_runs:
+        raw_runs = [{
+            "name": str(cfg.get("name", "e0_calibrate")),
+            "model": cfg.get("model", "qwen3-4b"),
+            "templates": templates_of(cfg),
+            "gen_config": cfg.get("gen_config", GEN_BY_TEMPLATES[templates_of(cfg)]),
+        }]
+
+    out: list[dict[str, Any]] = []
+    for i, raw in enumerate(raw_runs):
+        run = {**dict(cfg), **dict(raw)}
+        run.pop("runs", None)
+        run["templates"] = templates_of(run)
+        if "gen_config" not in raw:
+            run["gen_config"] = GEN_BY_TEMPLATES[run["templates"]]
+        run.setdefault("name", f"run_{i}")
+        run["budget"] = _merge_budget(cfg, raw.get("budget") if isinstance(raw, Mapping) else None)
+        if templates is not None and run["templates"] != templates:
+            continue
+        if model is not None and str(run.get("model")) != model:
+            continue
+        out.append(run)
+
+    if templates is not None or model is not None:
+        if out:
+            return out
+        # CLI asked for a slice that is not listed: synthesize one run from defaults + overrides.
+        synth = {**dict(cfg)}
+        synth.pop("runs", None)
+        synth["templates"] = templates or templates_of(cfg)
+        synth["gen_config"] = GEN_BY_TEMPLATES[synth["templates"]]
+        synth["model"] = model or str(cfg.get("model", "qwen3-4b"))
+        synth["name"] = f"{synth['model']}_{synth['templates']}"
+        synth["budget"] = _merge_budget(cfg, None)
+        if synth["model"].startswith("olmo"):
+            # Single middle tier1 cell when Olmo is selected alone without a suite match.
+            if templates in (None, "tier1"):
+                synth["templates"] = "tier1"
+                synth["gen_config"] = GEN_BY_TEMPLATES["tier1"]
+                synth.setdefault("line_buckets", [[16, 22]])
+                synth.setdefault("distractors", [1])
+                synth.setdefault("notes", ["none"])
+            synth["budget"] = {**synth["budget"], "n_params": 7.0e9}
+        return [synth]
+    return out
+
+
+def _run_n_items(run: Mapping[str, Any]) -> tuple[int, int]:
+    gcfg = gen_cfg_of(run)
+    cells = grid_cells(run, gcfg)
+    n_per = int(run.get("n_per_cell", DEFAULT_N_PER_CELL))
+    return len(cells), len(cells) * n_per
+
+
+def dry_run(
+    cfg: Mapping[str, Any],
+    echo: Callable[[str], None] = print,
+    *,
+    templates: str | None = None,
+    model: str | None = None,
+) -> e0.Estimate:
+    runs = expand_runs(cfg, templates=templates, model=model)
+    if not runs:
+        raise CalibrateError("no calibration runs matched the config / CLI filters")
     max_h = float(cfg.get("max_gpu_hours", DEFAULT_MAX_GPU_HOURS))
-    est = estimate_hours(cfg, n_items)
-    echo(f"E0 calibrate dry run: {cfg.get('name', 'e0_calibrate')} (nothing is loaded or written)")
+    total_hours = 0.0
+    total_rs = 0.0
+    total_rs_gst = 0.0
+    total_items = 0
+    echo(f"E0 calibrate dry run: {cfg.get('name', 'e0_calibrate')} ({len(runs)} run(s); nothing loaded)")
     echo(f"  prompt_id        {cfg.get('prompt_id', prompts.PROMPT_ID_P1B)}")
-    echo(f"  gen_config       {cfg.get('gen_config', 'configs/gen/tier1_short.yaml')}")
-    echo(f"  grid             {len(line_buckets(gcfg))} line buckets × {len(gcfg['distractors'])} distractors "
-         f"× {len(NOTES)} notes = {len(cells)} cells × {n_per} = {n_items} items")
-    echo(f"  model            {cfg.get('model', 'qwen3-4b')}, max_new_tokens {cfg.get('max_new_tokens', 8)}")
     echo(f"  requires_freeze  {cfg.get('requires_freeze')!r} (calibrate may run without a G0 freeze)")
-    echo(f"  A100 hours       {est.hours:.3f} (cap {max_h})")
-    echo(f"  cost             Rs {est.rupees:,.0f} before GST, Rs {est.rupees_gst:,.0f} with GST")
-    if est.hours > max_h:
-        raise CalibrateError(f"estimated {est.hours:.2f} GPU-hours exceeds cap {max_h}")
-    return est
+    echo(f"  max_gpu_hours    {max_h}")
+    echo("")
+    echo(f"{'run':22s} {'model':22s} {'tpl':5s} {'cells':>5s} {'items':>5s} {'A100-h':>8s}")
+    last_est: e0.Estimate | None = None
+    for run in runs:
+        n_cells, n_items = _run_n_items(run)
+        est = estimate_hours(run, n_items)
+        last_est = est
+        total_hours += est.hours
+        total_rs += est.rupees
+        total_rs_gst += est.rupees_gst
+        total_items += n_items
+        echo(f"{str(run.get('name', '')):22s} {str(run.get('model', '')):22s} "
+             f"{templates_of(run):5s} {n_cells:5d} {n_items:5d} {est.hours:8.3f}")
+    echo("")
+    echo(f"  TOTAL items      {total_items}")
+    echo(f"  TOTAL A100 hours {total_hours:.3f} (cap {max_h})")
+    echo(f"  TOTAL cost       Rs {total_rs:,.0f} before GST, Rs {total_rs_gst:,.0f} with GST")
+    if total_hours > max_h:
+        raise CalibrateError(f"estimated {total_hours:.2f} GPU-hours exceeds cap {max_h}")
+    assert last_est is not None
+    # Pack the suite total into hours_setup so Estimate.hours reports the combined cost.
+    return e0.Estimate(
+        n_items=total_items,
+        prompt_tokens=last_est.prompt_tokens,
+        rivals_per_item=last_est.rivals_per_item,
+        passes_generate=0,
+        passes_score=0,
+        passes_log=0,
+        tokens=sum(estimate_hours(r, _run_n_items(r)[1]).tokens for r in runs),
+        flops=0.0,
+        hours_compute=0.0,
+        hours_overhead=0.0,
+        hours_log=0.0,
+        hours_setup=total_hours,
+        hours_measured=None,
+        rupees=total_rs,
+        rupees_gst=total_rs_gst,
+    )
 
 
 def run(
@@ -332,63 +586,102 @@ def run(
     out: str | Path,
     local_files_only: bool = False,
     echo: Callable[[str], None] = print,
+    *,
+    templates: str | None = None,
+    model: str | None = None,
 ) -> dict[str, Any]:
-    """Build the grid, score every cell under P1b, write summaries. No freeze required."""
+    """Build every suite run, score under P1b, write a combined calibrate.json. No freeze required."""
     from rc.common.manifest import finish_manifest, write_manifest
 
     if cfg.get("requires_freeze"):
-        # Explicit opt-in only; default calibrate configs omit this key.
         e0.require_spend_approval(cfg)
-    gcfg = gen_cfg_of(cfg)
-    cells = grid_cells(cfg, gcfg)
-    n_per = int(cfg.get("n_per_cell", DEFAULT_N_PER_CELL))
-    max_h = float(cfg.get("max_gpu_hours", DEFAULT_MAX_GPU_HOURS))
-    est = estimate_hours(cfg, len(cells) * n_per)
-    if est.hours > max_h:
-        raise CalibrateError(f"estimated {est.hours:.2f} GPU-hours exceeds cap {max_h}")
+    runs = expand_runs(cfg, templates=templates, model=model)
+    if not runs:
+        raise CalibrateError("no calibration runs matched the config / CLI filters")
+    # Pre-flight cost over the whole suite (enforces max_gpu_hours).
+    dry_run(cfg, echo=echo, templates=templates, model=model)
 
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     prompt_id = str(cfg.get("prompt_id", prompts.PROMPT_ID_P1B))
-    run_cfg = {**cfg, "prompt_id": prompt_id, "n_items": len(cells) * n_per, "estimate_hours": est.hours}
+    run_cfg = {
+        **cfg,
+        "prompt_id": prompt_id,
+        "suite": [{"name": r.get("name"), "model": r.get("model"), "templates": templates_of(r)} for r in runs],
+    }
     manifest = write_manifest(out, run_cfg)
     echo(f"manifest: {manifest}")
 
     seed = int(cfg.get("seed", 0))
-    all_records: list[e0.Record] = []
-    cell_records: dict[int, list[e0.Record]] = {}
-    for i, cell in enumerate(cells):
-        recs = build_cell_records(gcfg, cell, n_per, seed=seed + 1009 * i, echo=echo)
-        cell_records[i] = recs
-        all_records.extend(recs)
-    e0.write_jsonl(out / e0.ITEMS_NAME, (r.to_json() for r in all_records))
+    all_summaries: list[dict[str, Any]] = []
+    all_bands: list[dict[str, Any]] = []
+    suite_payload: list[dict[str, Any]] = []
+    total_items = 0
 
-    loaded = e0.load_model(cfg, local_files_only=local_files_only)
-    max_new = int(cfg.get("max_new_tokens", 8))
-    # Score into a temp results stream, then split by cell.
-    results_path = out / e0.RESULTS_NAME
-    if results_path.exists():
-        results_path.unlink()
-    e0.run_items(
-        loaded, all_records, out, max_new, log_pass=False, echo=echo, prompt_id=prompt_id, progress_every=50,
-    )
-    by_id = {r["item_id"]: r for r in e0.read_jsonl(results_path)}
-    summaries = []
-    for i, cell in enumerate(cells):
-        rows = [by_id[r.item_id] for r in cell_records[i] if r.item_id in by_id]
-        summaries.append(summarize_cell(rows, cell))
-    bands = band_table(summaries)
+    for ri, run_cfg_i in enumerate(runs):
+        gcfg = gen_cfg_of(run_cfg_i)
+        cells = grid_cells(run_cfg_i, gcfg)
+        n_per = int(run_cfg_i.get("n_per_cell", DEFAULT_N_PER_CELL))
+        run_name = str(run_cfg_i.get("name", f"run_{ri}"))
+        echo(f"\n=== {run_name}: model={run_cfg_i.get('model')} templates={templates_of(run_cfg_i)} "
+             f"cells={len(cells)} × {n_per} ===")
+        all_records: list[e0.Record] = []
+        cell_records: dict[int, list[e0.Record]] = {}
+        for i, cell in enumerate(cells):
+            recs = build_cell_records(gcfg, cell, n_per, seed=seed + 1009 * (ri + 1) * (i + 1), echo=echo)
+            cell_records[i] = recs
+            all_records.extend(recs)
+        run_dir = out / run_name
+        run_dir.mkdir(parents=True, exist_ok=True)
+        e0.write_jsonl(run_dir / e0.ITEMS_NAME, (r.to_json() for r in all_records))
+
+        loaded = e0.load_model(run_cfg_i, local_files_only=local_files_only)
+        max_new = int(run_cfg_i.get("max_new_tokens", cfg.get("max_new_tokens", 8)))
+        results_path = run_dir / e0.RESULTS_NAME
+        if results_path.exists():
+            results_path.unlink()
+        # Score into the run subfolder.
+        e0.run_items(
+            loaded, all_records, run_dir, max_new, log_pass=False, echo=echo,
+            prompt_id=prompt_id, progress_every=50,
+        )
+        by_id = {r["item_id"]: r for r in e0.read_jsonl(results_path)}
+        summaries = []
+        for i, cell in enumerate(cells):
+            rows = [by_id[r.item_id] for r in cell_records[i] if r.item_id in by_id]
+            row = summarize_cell(rows, cell)
+            row["run"] = run_name
+            row["model"] = run_cfg_i.get("model")
+            row["templates"] = templates_of(run_cfg_i)
+            summaries.append(row)
+        bands = band_table(summaries)
+        for b in bands:
+            b["run"] = run_name
+            b["model"] = run_cfg_i.get("model")
+            b["templates"] = templates_of(run_cfg_i)
+        all_summaries.extend(summaries)
+        all_bands.extend(bands)
+        total_items += len(all_records)
+        suite_payload.append({
+            "name": run_name,
+            "model": run_cfg_i.get("model"),
+            "templates": templates_of(run_cfg_i),
+            "n_cells": len(cells),
+            "n_items": len(all_records),
+            "cells": summaries,
+            "band_table": bands,
+        })
+
     payload = {
         "prompt_id": prompt_id,
-        "n_per_cell": n_per,
-        "n_cells": len(cells),
-        "n_items": len(all_records),
-        "estimate_hours": est.hours,
-        "cells": summaries,
-        "band_table": bands,
+        "n_items": total_items,
+        "n_runs": len(runs),
+        "cells": all_summaries,
+        "band_table": all_bands,
+        "runs": suite_payload,
     }
     (out / "calibrate.json").write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    _print_tables(summaries, bands, echo)
+    _print_tables(all_summaries, all_bands, echo)
     finish_manifest(manifest, gpu_seconds=0.0)
     return payload
 
@@ -396,21 +689,23 @@ def run(
 def _print_tables(summaries: Sequence[Mapping[str, Any]], bands: Sequence[Mapping[str, Any]],
                   echo: Callable[[str], None]) -> None:
     echo("")
-    echo(f"{'bucket':8s} {'d':>2s} {'note':14s} {'n':>4s} {'clean':>18s} {'PERSIST':>18s} "
-         f"{'other':>18s} {'fmt':>18s}")
+    echo(f"{'run':18s} {'model':20s} {'tpl':5s} {'bucket':8s} {'d':>2s} {'note':14s} {'n':>4s} "
+         f"{'clean':>18s} {'PERSIST':>18s} {'other':>18s} {'fmt':>18s}")
     for s in summaries:
         def fmt(r: Mapping[str, Any]) -> str:
             if not r.get("n"):
                 return "—"
             return f"{r['rate']:.2f}[{r['lo']:.2f},{r['hi']:.2f}]"
 
-        echo(f"{s['line_bucket']:8s} {s['distractors']:2d} {s['note']:14s} {s['n']:4d} "
+        echo(f"{str(s.get('run', '')):18s} {str(s.get('model', '')):20s} {str(s.get('templates', '')):5s} "
+             f"{s['line_bucket']:8s} {s['distractors']:2d} {s['note']:14s} {s['n']:4d} "
              f"{fmt(s['clean']):>18s} {fmt(s['persist']):>18s} "
              f"{fmt(s['other_integer']):>18s} {fmt(s['format_failure']):>18s}")
     echo("")
     echo("Band table (clean >= 0.70 and 0.15 <= PERSIST <= 0.60):")
-    echo(f"{'bucket':8s} {'d':>2s} {'clean':>8s} {'PERSIST':>8s} {'in_band'}")
+    echo(f"{'run':18s} {'model':20s} {'tpl':5s} {'bucket':8s} {'d':>2s} {'clean':>8s} {'PERSIST':>8s} {'in_band'}")
     for b in bands:
         c = b["clean"]["rate"] if b.get("clean") and b["clean"].get("n") else float("nan")
         p = b["persist"]["rate"] if b.get("persist") and b["persist"].get("n") else float("nan")
-        echo(f"{b['line_bucket']:8s} {b['distractors']:2d} {c:8.2f} {p:8.2f} {b['in_band']}")
+        echo(f"{str(b.get('run', '')):18s} {str(b.get('model', '')):20s} {str(b.get('templates', '')):5s} "
+             f"{b['line_bucket']:8s} {b['distractors']:2d} {c:8.2f} {p:8.2f} {b['in_band']}")

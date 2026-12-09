@@ -1,23 +1,79 @@
-# E0 calibration grid on short programs (P1b). No G0 freeze required; refuses > 2 GPU-hours.
+# Default E0 calibration suite (P1b). No G0 freeze required; refuses > 1.5 GPU-hours total.
 #
 #   uv run rc e0 calibrate --config configs/campaigns/e0_calibrate.yaml --dry-run
-#   uv run rc e0 calibrate --config configs/campaigns/e0_calibrate.yaml --out store/runs/e0_calibrate
+#   uv run rc e0 calibrate --templates tier2 --model qwen3-4b --dry-run
+#   uv run rc e0 calibrate --model olmo3-7b-think-sft --templates tier1 --dry-run
+#
+# Default runs:
+#   1. Qwen3-4B × tier1_short full grid
+#   2. Qwen3-4B × tier2_short full grid
+#   3. Each Olmo Think checkpoint × the middle tier1_short cell (16–22 / d=1 / note=none)
 
 experiment: e0_calibrate
 name: e0_calibrate
-model: qwen3-4b
 device: cuda
 seed: 0
 deterministic: true
 prompt_id: P1b
 enable_thinking: false
 max_new_tokens: 8
-# Calibrate may run before G0-v2; omit requires_freeze.
+max_gpu_hours: 1.5
+# Shared defaults; each run may override model / gen_config / grid slices.
+model: qwen3-4b
 gen_config: configs/gen/tier1_short.yaml
 n_per_cell: 20
-max_gpu_hours: 2.0
 notes: [none, stale_wrong, stale_correct]
-# line_buckets and distractors default to the gen_config grid when omitted.
+
+runs:
+  - name: qwen_tier1_short
+    model: qwen3-4b
+    templates: tier1
+    gen_config: configs/gen/tier1_short.yaml
+    n_per_cell: 20
+    budget:
+      n_params: 4.02e9
+      setup_hours: 0.15
+  - name: qwen_tier2_short
+    model: qwen3-4b
+    templates: tier2
+    gen_config: configs/gen/tier2_short.yaml
+    n_per_cell: 20
+    budget:
+      n_params: 4.02e9
+      setup_hours: 0.05
+  - name: olmo_sft_mid
+    model: olmo3-7b-think-sft
+    templates: tier1
+    gen_config: configs/gen/tier1_short.yaml
+    line_buckets: [[16, 22]]
+    distractors: [1]
+    notes: [none]
+    n_per_cell: 20
+    budget:
+      n_params: 7.0e9
+      setup_hours: 0.08
+  - name: olmo_dpo_mid
+    model: olmo3-7b-think-dpo
+    templates: tier1
+    gen_config: configs/gen/tier1_short.yaml
+    line_buckets: [[16, 22]]
+    distractors: [1]
+    notes: [none]
+    n_per_cell: 20
+    budget:
+      n_params: 7.0e9
+      setup_hours: 0.05
+  - name: olmo_rlvr_mid
+    model: olmo3-7b-think
+    templates: tier1
+    gen_config: configs/gen/tier1_short.yaml
+    line_buckets: [[16, 22]]
+    distractors: [1]
+    notes: [none]
+    n_per_cell: 20
+    budget:
+      n_params: 7.0e9
+      setup_hours: 0.05
 
 per_item:
   generate: true
@@ -36,4 +92,4 @@ budget:
   default_prompt_tokens: 220
   answer_tokens: 4
   default_rivals: 4
-  setup_hours: 0.25
+  setup_hours: 0.15

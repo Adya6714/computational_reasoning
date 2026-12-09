@@ -611,22 +611,35 @@ def e0_calibrate(
     = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Print grid size and A100 hours; load no model.")] = False,
     offline: Annotated[bool, typer.Option("--offline", help="Load the model from the local cache only.")] = False,
+    templates: Annotated[
+        str | None,
+        typer.Option("--templates", help="tier1 or tier2 (selects the matching short gen config / suite slice)."),
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option(
+            "--model",
+            help="Model config name (qwen3-4b, olmo3-7b-think-sft|dpo|think, …).",
+        ),
+    ] = None,
 ) -> None:
-    """Short-program × distractor × note grid under P1b; Wilson rates; no G0 freeze required."""
+    """Short-program × distractor × note grid under P1b; Wilson rates; suite dry-run under 1.5 A100-h."""
     from rc.exp import e0_calibrate as cal
 
     cfg = cal.load_calibrate_cfg(config)
     try:
         if dry_run:
-            cal.dry_run(cfg, echo=typer.echo)
+            cal.dry_run(cfg, echo=typer.echo, templates=templates, model=model)
             return
         if out is None:
             raise typer.BadParameter("--out is required unless --dry-run")
-        summary = cal.run(cfg, out, local_files_only=offline, echo=typer.echo)
+        summary = cal.run(
+            cfg, out, local_files_only=offline, echo=typer.echo, templates=templates, model=model,
+        )
     except cal.CalibrateError as exc:
         typer.echo(f"refused: {exc}", err=True)
         raise typer.Exit(code=1) from None
-    typer.echo(f"wrote {summary['n_items']} items / {summary['n_cells']} cells to {out}/calibrate.json")
+    typer.echo(f"wrote {summary['n_items']} items / {summary['n_runs']} runs to {out}/calibrate.json")
 
 
 if __name__ == "__main__":
