@@ -15,7 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 START_RANGE = (10, 89)
 INC_RANGE = (10, 39)
 DOSE_RANGE = (0, 3)
-DISTRACTOR_RANGE = (3, 8)
+# Envelope for Tier 1 cells. Default hardness still comes from configs/gen/tier1.yaml (3..8);
+# configs/gen/tier1_short.yaml uses the lower end (0..3) for E0 calibration.
+DISTRACTOR_RANGE = (0, 8)
 HOP_RANGE = (1, 3)
 TIER1_FAMILIES = ("R1", "R2", "R3")
 # Tier 2 (algorithm families such as A1, A4, A8) keep values small enough for the algorithm state

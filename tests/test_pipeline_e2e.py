@@ -75,7 +75,7 @@ def test_pythia_pipeline_gen_e0_g0_e1_e2_e5(pythia, tmp_path, monkeypatch):
     triads = e2.read_triads(ROOT / "tests" / "fixtures" / "e2_triads_dev.jsonl")[:2]
     assert len(triads) == 2
     e2_cfg = {**e2.DEFAULTS, "positions": ["pos_read"], "kinds": ["resid"],
-              "max_new_tokens": 3, "max_rows": 8}
+              "max_new_tokens": 3, "max_rows": 8, "filter_recipients": False}
     e2_out = tmp_path / "e2"
     paths = e2.run_sweep(pythia, e2_cfg, triads, e2_out, shard=(0, 1), log=lambda s: None)
     assert paths and all(p.is_file() for p in paths)

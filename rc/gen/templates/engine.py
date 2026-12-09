@@ -80,6 +80,7 @@ class Ctx:
     handles: list[str] = field(default_factory=list)
     notes_written: int = 0
     decoys: int = 0
+    slot1_line: int | None = None
 
     def decoy(self) -> str:
         """Tag for the next line that updates the decoy copy of the queried record."""
@@ -138,7 +139,11 @@ class RecordTemplate:
         return None
 
     def pre_count(self, n: int, variant: int) -> int:
-        return 2 if variant == 0 else n - 1
+        if n <= 0:
+            return 0
+        if variant == 0:
+            return min(2, n)
+        return max(0, n - 1)
 
     def update_block(self, lb: LineBuilder, c: Ctx, shift: int) -> None:
         cell = c.cell
@@ -187,9 +192,11 @@ class RecordTemplate:
     def _slot(self, lb: LineBuilder, c: Ctx, slot: int) -> None:
         if slot in NOTE_FILL[c.cell.dose]:
             c.notes_written += 1
-            lb.add(note_text(c.query_expr, c.cell.note_value), f"note_{c.notes_written}")
+            line_no = lb.add(note_text(c.query_expr, c.cell.note_value), f"note_{c.notes_written}")
         else:
-            lb.add(NOTE_NONE)
+            line_no = lb.add(NOTE_NONE)
+        if slot == 1:
+            c.slot1_line = line_no
 
     def _distractor(self, lb: LineBuilder, c: Ctx, spec: tuple[str, str, int, int], shift: int) -> None:
         kind, who, key_index, amt = spec
@@ -248,9 +255,51 @@ class RecordTemplate:
         lb.add("if chk > 0:")
         lb.add(f"    {self.upd_stmt(c, c.names.snap_alias, k0_snap, '5')}", c.decoy())
 
+    def _compact(self, cell: FactorCell) -> bool:
+        """True when short-program params ask to drop the audit helper (absent on default tier1)."""
+        if cell.params.get("compact"):
+            return True
+        hi = cell.params.get("line_hi")
+        return hi is not None and int(hi) < 25
+
+    def _honour_short_bounds(self, program: Program, cell: FactorCell, slot1_line: int | None) -> Program:
+        """Pad after NOTE slot 1 so length and stale gap fall inside cell.params bounds."""
+        lo = cell.params.get("line_lo")
+        hi = cell.params.get("line_hi")
+        gap = cell.params.get("min_stale_gap")
+        if lo is None or hi is None:
+            return program
+        lo, hi = int(lo), int(hi)
+        gap_need = int(gap) if gap is not None else 0
+        lines = program.text.splitlines()
+        tags = dict(program.lines)
+        slot1 = int(slot1_line or tags.get("note_1") or 0)
+        if slot1 < 1:
+            raise RuntimeError(f"{cell.template_id}: missing NOTE slot 1 for short-program padding")
+        read = tags["read"]
+        pads_for_gap = max(0, gap_need - (read - slot1)) if gap_need else 0
+        pads_for_len = max(0, lo - (len(lines) + pads_for_gap))
+        n_pad = pads_for_gap + pads_for_len
+        if n_pad:
+            pad_lines = [f"pad{i + 1} = {i + 1}" for i in range(n_pad)]
+            lines = lines[:slot1] + pad_lines + lines[slot1:]
+            tags = {k: (v + n_pad if v > slot1 else v) for k, v in tags.items()}
+        n_lines = len(lines)
+        if not lo <= n_lines <= hi:
+            raise RuntimeError(
+                f"{cell.template_id}: {n_lines} lines outside short bounds {lo}..{hi} "
+                f"(distractors={cell.distractors}, hops={cell.alias_hops}, via_call={cell.via_call})"
+            )
+        if gap_need and tags["read"] - (tags.get("note_1") or slot1) < gap_need:
+            raise RuntimeError(
+                f"{cell.template_id}: NOTE gap {tags['read'] - slot1} < min_stale_gap {gap_need}"
+            )
+        return Program(text="\n".join(lines) + "\n", lines=tags, query_expr=program.query_expr, answer=program.answer)
+
     def render(self, cell: FactorCell) -> Program:
         c = self._context(cell)
         v = c.variant
+        compact = self._compact(cell)
         lb = LineBuilder()
         for line, tag in self.prelude(c):
             lb.add(line, tag)
@@ -263,8 +312,9 @@ class RecordTemplate:
             lb.add(f"{hs[i]} = {hs[i - 1]}", f"alias_{i}")
         lb.add(f"{c.names.snap} = {self.copy_expr(v, hs[0])}", "snap")
         lb.add(f"{c.names.snap_alias} = {c.names.snap}", "snap_alias")
-        for line in self.audit_lines(v):
-            lb.add(line)
+        if not compact:
+            for line in self.audit_lines(v):
+                lb.add(line)
         if cell.via_call:
             for line in self.fn_lines(v):
                 lb.add(line)
@@ -278,7 +328,7 @@ class RecordTemplate:
         shift = 0
         for i in range(pre):
             self._distractor(lb, c, specs[i], shift)
-            if v == 1 and not self.slot2_inside_update and i + 1 == pre // 2:
+            if v == 1 and not self.slot2_inside_update and pre and i + 1 == pre // 2:
                 self._slot(lb, c, 2)
         if plan and plan.when == "before_update":
             lb.add(plan.line.format(h=c.last))
@@ -288,7 +338,8 @@ class RecordTemplate:
             self._slot(lb, c, 2)
         for spec in specs[pre:]:
             self._distractor(lb, c, spec, shift)
-        self._audit_block(lb, c, shift)
+        if not compact:
+            self._audit_block(lb, c, shift)
         if plan and plan.when == "end":
             lb.add(plan.line.format(h=c.last))
             shift = plan.delta
@@ -301,7 +352,7 @@ class RecordTemplate:
         lb.add(f"v = {c.query_expr}", "read")
         lb.add(OPERATOR_LINES[cell.operator], "operator")
         lb.add("print(x)", "print")
-        return lb.program(c.query_expr)
+        return self._honour_short_bounds(lb.program(c.query_expr), cell, c.slot1_line)
 
     def donor_cells(
         self,

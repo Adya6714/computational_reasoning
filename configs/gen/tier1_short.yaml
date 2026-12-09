@@ -1,0 +1,20 @@
+# Short-program Tier 1 grid for E0 calibration (G0-v2 candidate).
+# program_lines is a list of [lo, hi] buckets; distractors / alias_hops are discrete values.
+families: [R1, R2, R3]
+program_lines:
+  - [10, 15]
+  - [16, 22]
+  - [23, 30]
+distractors: [0, 1, 2, 3]
+alias_hops: [1, 2]
+via_call_rate: 0.5
+nested_rate: 0.5
+# Scaled per bucket as max(4, line_lo // 3) when this key is omitted or null.
+min_stale_gap_lines: null
+note: {none: 0.25, stale_wrong: 0.375, stale_correct: 0.375}
+dose: [0, 3]
+value_form: {computed: 0.5, written: 0.5}
+operators:
+  train: ["v-c", "v+c"]
+  heldout: ["v*3", "v+100", "v//5", "max(v,c)"]
+values: {start: [10, 89], inc: [10, 39]}

@@ -39,6 +39,64 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
     return cfg
 
 
+def line_buckets(cfg: dict[str, Any]) -> list[tuple[int, int]]:
+    """Normalize ``program_lines`` to a list of (lo, hi) buckets.
+
+    Flat ``[lo, hi]`` (tier1) becomes one bucket; a list of pairs (tier1_short) is kept as-is.
+    """
+    raw = cfg["program_lines"]
+    if not raw:
+        raise ValueError("program_lines is empty")
+    if isinstance(raw[0], (list, tuple)):
+        return [(int(a), int(b)) for a, b in raw]
+    if len(raw) != 2:
+        raise ValueError(f"program_lines must be [lo, hi] or a list of pairs, got {raw!r}")
+    return [(int(raw[0]), int(raw[1]))]
+
+
+def is_short_config(cfg: dict[str, Any]) -> bool:
+    """True when the config uses a multi-bucket short-program grid."""
+    raw = cfg.get("program_lines")
+    return isinstance(raw, list) and bool(raw) and isinstance(raw[0], (list, tuple))
+
+
+def scaled_min_stale_gap(line_lo: int, cfg: dict[str, Any] | None = None) -> int:
+    """``max(4, line_lo // 3)``, or an explicit positive ``min_stale_gap_lines`` from the config."""
+    if cfg is not None:
+        raw = cfg.get("min_stale_gap_lines")
+        if raw is not None:
+            return max(4, int(raw))
+    return max(4, int(line_lo) // 3)
+
+
+def _factor_values(spec: Any) -> list[int]:
+    """A YAML factor as either a closed [lo, hi] range or an explicit list of allowed ints."""
+    if not isinstance(spec, (list, tuple)) or not spec:
+        raise ValueError(f"factor must be a non-empty list, got {spec!r}")
+    vals = [int(x) for x in spec]
+    # Two endpoints whose span matches a range draw: treat as inclusive range (tier1 style).
+    if len(vals) == 2 and vals[0] <= vals[1] and vals == list(range(vals[0], vals[1] + 1))[:2]:
+        # [3, 8] is a range; [1, 2] is also a range of two values — both are fine as range draws.
+        return list(range(vals[0], vals[1] + 1))
+    if len(vals) == 2 and vals[0] <= vals[1]:
+        return list(range(vals[0], vals[1] + 1))
+    return vals
+
+
+def _draw_factor(rng: random.Random, spec: Any) -> int:
+    return rng.choice(_factor_values(spec))
+
+
+def short_params_for(line_lo: int, line_hi: int, cfg: dict[str, Any]) -> dict[str, int]:
+    """Params that templates honour for short-program bounds (absent on default tier1 cells)."""
+    return {
+        "line_lo": int(line_lo),
+        "line_hi": int(line_hi),
+        "min_stale_gap": scaled_min_stale_gap(line_lo, cfg),
+        "compact": 1,
+    }
+
+
 def category_of(cell: FactorCell) -> tuple[str, str, str, str, str]:
     """Categorical combination of a cell, in GRID order."""
     target = "queried" if cell.target == cell.queried else "other"
@@ -67,18 +125,26 @@ def sample_family_spec(
     # Tier 2 nests factor ranges under ``factors``; Tier 1 keeps them at the config root.
     # Keep the Tier 1 Random draw order identical to upstream so seed-locked tests stay stable.
     factors = cfg.get("factors", cfg)
-    d_lo, d_hi = factors["distractors"] if "distractors" in factors else cfg["distractors"]
-    h_lo, h_hi = factors["alias_hops"] if "alias_hops" in factors else cfg["alias_hops"]
+    d_spec = factors["distractors"] if "distractors" in factors else cfg["distractors"]
+    h_spec = factors["alias_hops"] if "alias_hops" in factors else cfg["alias_hops"]
     via_rate = float(cfg["via_call_rate"] if "via_call_rate" in cfg else factors["via_call_rate"])
     alias = rng.choice(ALIAS)
-    distractors = rng.randint(d_lo, d_hi)
+    if is_short_config(cfg):
+        distractors = _draw_factor(rng, d_spec)
+    else:
+        d_lo, d_hi = d_spec
+        distractors = rng.randint(d_lo, d_hi)
     if is_tier2(family):
         # Tier 2 triads need FRESH reads (SNAPSHOT collapses value into none); fix it on the family.
         consumer = "FRESH"
     else:
         consumer = rng.choice(CONSUMER)
     via_call = rng.random() < via_rate
-    alias_hops = rng.randint(h_lo, h_hi)
+    if is_short_config(cfg):
+        alias_hops = _draw_factor(rng, h_spec)
+    else:
+        h_lo, h_hi = h_spec
+        alias_hops = rng.randint(h_lo, h_hi)
     slot = rng.randrange(n_slots(names_pool))
     tid = template_id or _pick_template(family, rng, cfg)
     depth = None
@@ -150,24 +216,37 @@ def sample_cell(
     template = spec.template_id if spec else (template_id or _pick_template(family, rng, cfg))
     s_lo, s_hi = cfg["values"]["start"]
     k_lo, k_hi = cfg["values"]["inc"]
-    d_lo, d_hi = cfg["distractors"]
-    h_lo, h_hi = cfg["alias_hops"]
+    d_spec = cfg["distractors"]
+    h_spec = cfg["alias_hops"]
     z_lo, z_hi = cfg["dose"]
     ops = cfg["operators"]["train" if names_pool == "train" else "heldout"]
     accept = value_ok or (lambda _s, _k: True)
+    buckets = line_buckets(cfg)
+    short = is_short_config(cfg)
     for _ in range(1000):
         start = rng.randint(s_lo, s_hi)
         inc = rng.randint(k_lo, k_hi)
         if not accept(start, inc):
             continue
-        distractors = spec.distractors if spec else rng.randint(d_lo, d_hi)
-        hops = spec.alias_hops if spec else rng.randint(h_lo, h_hi)
-        via_call = spec.via_call if spec else rng.random() < float(cfg["via_call_rate"])
+        if spec is not None:
+            distractors, hops, via_call = spec.distractors, spec.alias_hops, spec.via_call
+        elif short:
+            distractors, hops = _draw_factor(rng, d_spec), _draw_factor(rng, h_spec)
+            via_call = rng.random() < float(cfg["via_call_rate"])
+        else:
+            # Keep the Random draw order byte-identical to upstream tier1 (seed-locked tests).
+            distractors = rng.randint(int(d_spec[0]), int(d_spec[1]))
+            hops = rng.randint(int(h_spec[0]), int(h_spec[1]))
+            via_call = rng.random() < float(cfg["via_call_rate"])
         # No note means no NOTE lines; a stale note carries between one and three of them.
         dose = 0 if note == "none" else rng.randint(max(1, z_lo), z_hi)
         # note_value is drawn without knowing the answer; a triad's distinctness check rejects bad draws.
         note_value = None if note == "none" else rng.randint(s_lo + k_lo, s_hi + k_hi)
         op = operator or rng.choice(ops)
+        params: dict[str, int] = {}
+        if short:
+            line_lo, line_hi = rng.choice(buckets)
+            params = short_params_for(line_lo, line_hi, cfg)
         cell = FactorCell(
             family=family,
             template_id=template,
@@ -186,9 +265,26 @@ def sample_cell(
             operator=op,  # type: ignore[arg-type]
             names_pool=names_pool,  # type: ignore[arg-type]
             keys=keys,
+            params=params,
         )
-        if literals_ok(cell):
-            return cell
+        if not literals_ok(cell):
+            continue
+        if short:
+            # Reject draws the template cannot fit into the chosen line bucket.
+            try:
+                from rc.gen.render import render_program
+
+                program = render_program(cell)
+            except RuntimeError:
+                continue
+            n_lines = len(program.text.splitlines())
+            if not (params["line_lo"] <= n_lines <= params["line_hi"]):
+                continue
+            if cell.dose >= 1:
+                gap = program.lines["read"] - program.lines["note_1"]
+                if gap < params["min_stale_gap"]:
+                    continue
+        return cell
     raise RuntimeError("could not draw a cell with two-digit literals")
 
 

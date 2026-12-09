@@ -95,10 +95,21 @@ def check_program_structure(cell: FactorCell) -> None:
     assert all(c == NOTE_NONE or NOTE_RE.match(c) for c in comments)
     assert len(comments) == 3, "three NOTE slots in every program"
     assert sum(1 for c in comments if c == NOTE_NONE) == 3 - cell.dose
-    assert 25 <= len(lines) <= 60, f"{cell.template_id} produced {len(lines)} lines (expected 25..60)"
+    bounds = cfg()["program_lines"]
+    if isinstance(bounds[0], (list, tuple)):
+        lo = min(int(a) for a, _ in bounds)
+        hi = max(int(b) for _, b in bounds)
+        min_gap = 4
+    else:
+        lo, hi = int(bounds[0]), int(bounds[1])
+        min_gap = int(cfg()["min_stale_gap_lines"])
+    if cell.params.get("line_lo") is not None:
+        lo, hi = int(cell.params["line_lo"]), int(cell.params["line_hi"])
+        min_gap = int(cell.params.get("min_stale_gap") or min_gap)
+    assert lo <= len(lines) <= hi, f"{cell.template_id} produced {len(lines)} lines (expected {lo}..{hi})"
     if cell.dose >= 1:
-        assert m["read"] - m["note_1"] >= 15, (
-            f"{cell.template_id} gap {m['read'] - m['note_1']} < 15"
+        assert m["read"] - m["note_1"] >= min_gap, (
+            f"{cell.template_id} gap {m['read'] - m['note_1']} < {min_gap}"
         )
 
 

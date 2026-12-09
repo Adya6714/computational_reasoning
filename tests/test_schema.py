@@ -49,10 +49,16 @@ def test_models_are_frozen():
 @pytest.mark.parametrize(
     "change",
     [
-        {"start": 9}, {"start": 90}, {"inc": 9}, {"inc": 40}, {"dose": 4}, {"distractors": 2}, {"distractors": 9},
+        {"start": 9}, {"start": 90}, {"inc": 9}, {"inc": 40}, {"dose": 4}, {"distractors": -1}, {"distractors": 9},
         {"alias_hops": 0}, {"alias_hops": 4}, {"operator": "v/2"}, {"alias": "view"}, {"names_pool": "all"},
         {"target": "Z"}, {"keys": ("A", "B")}, {"keys": ("A", "A", "C")}, {"keys": ("A", "BB", "C")},
         {"template_id": "R2.list_shift"}, {"note": "none"}, {"note_value": None},
+    ],
+    ids=[
+        "start_lo", "start_hi", "inc_lo", "inc_hi", "dose", "distractors_lo", "distractors_hi",
+        "hops_lo", "hops_hi", "operator", "alias", "names_pool",
+        "target", "keys_short", "keys_dup", "keys_len",
+        "template_family", "note_none", "note_value",
     ],
 )
 def test_validation_rejects(change):
@@ -123,7 +129,11 @@ def test_tier2_cell_still_validated(change):
         FactorCell(**{**TIER2_CELL, **change})
 
 
-@pytest.mark.parametrize("change", [{"start": 3}, {"inc": 2}, {"distractors": 0}, {"alias_hops": 0}, {"note_value": None}])
+@pytest.mark.parametrize(
+    "change",
+    [{"start": 3}, {"inc": 2}, {"distractors": -1}, {"distractors": 9}, {"alias_hops": 0}, {"note_value": None}],
+    ids=["start", "inc", "distractors_lo", "distractors_hi", "alias_hops", "note_value"],
+)
 def test_tier1_hardness_ranges_unchanged_by_tier2_support(change):
     with pytest.raises(ValidationError):
         FactorCell(**{**CELL, **change})
