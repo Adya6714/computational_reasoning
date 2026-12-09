@@ -14,6 +14,7 @@ PERSIST versus SWITCH_JUSTIFIED behaviour. Labels and grades come only from prog
 | I1 | Kantamneni & Tegmark, arXiv 2502.00873 | `rc/repr/helix.py` |
 | I2 | Gurnee et al., arXiv 2607.15495 | `rc/repr/jlens.py` |
 | I3 | Arora et al., arXiv 2601.22594; Anthropic neuron-basis 2026 | `rc/repr/neurons.py` |
+| I4 | Prakash et al. lookbacks (ICLR 2026) | `rc/repr/lookback.py` |
 
 Logging prerequisite (E0 one-pass cache): residual stream at every layer at `pos_update`, every
 `pos_note_k`, `pos_read`, and `pos_pre_answer`; MLP post-activation neurons at `pos_read` and
@@ -51,6 +52,9 @@ round-1 balance is unchanged.
 | H-I3a | Ablating the top-k stale-writing MLP neurons at `pos_read` / `pos_pre_answer` reduces the PERSIST rate more than ablating k random neurons. |
 | H-I3b | The top-k stale-writing neurons' down-projection vectors have a higher J-lens share on the stale-value first token than random directions. |
 | H-I3c | On an E4 LoRA checkpoint, the share of down-projection delta norm on those top-k neurons exceeds the share on k random neurons. |
+| H-I4a | At the frozen E2 site, address-only DAS interchange yields a higher `binding` win share (triad_rule) than a matched-rank random subspace. |
+| H-I4b | Payload-only DAS interchange yields a higher `value` win share than a matched-rank random subspace. |
+| H-I4c | Interchanging address and payload together moves binding and value rates above either subspace alone (or above clean), with family-bootstrap support. |
 
 PI's prediction: _(empty; PENDING-PI)_
 
@@ -69,6 +73,9 @@ cannot support a hypothesis.
 6. **H-I3a** passes when the family-bootstrap CI for (PERSIST-rate change under top-k ablation) − (change under random-k ablation) has `hi < 0` (top-k reduces PERSIST more). Default `k = 50`.
 7. **H-I3b** passes when mean J-share excess over random directions has `lo > 0`.
 8. **H-I3c** passes when LoRA delta-norm excess of top-k over random has `lo > 0` (seed-averaged when multiple E4 seeds exist).
+9. **H-I4a** passes when the family-bootstrap CI for (binding rate under `address`) − (binding rate under `random_address`) has `lo > 0`.
+10. **H-I4b** passes when the family-bootstrap CI for (value rate under `payload`) − (value rate under `random_payload`) has `lo > 0`.
+11. **H-I4c** passes when at least one of (binding under `both`) − (binding under `address`) or (value under `both`) − (value under `payload`) has family-bootstrap `lo > 0`, or both exceed clean by CIs with `lo > 0`.
 
 `min_margin`, mid-layer band, and `k` remain proposed until PI freeze.
 

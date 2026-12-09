@@ -18,9 +18,9 @@ import yaml
 
 from rc.common.hashing import sha256_file
 from rc.common.manifest import finish_manifest, write_manifest
-from rc.repr import helix, jlens, neurons
+from rc.repr import helix, jlens, lookback, neurons
 
-app = typer.Typer(no_args_is_help=True, help="Representation analyses: helix, J-lens, MLP neurons.")
+app = typer.Typer(no_args_is_help=True, help="Representation analyses: helix, J-lens, MLP neurons, lookbacks.")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_REPR = ROOT / "configs" / "campaigns" / "repr_smoke.yaml"
@@ -433,11 +433,98 @@ def neurons_ablate_cmd(
     finish_manifest(manifest)
 
 
+@app.command("address-payload")
+def address_payload_cmd(
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False)] = None,
+    config: ConfigOpt = DEFAULT_REPR,
+    dry_run: DryOpt = False,
+    runs: Annotated[Path | None, typer.Option("--runs", help="Folder with lookback_triads.json (E2 site).")] = None,
+    model: Annotated[str | None, typer.Option(help="Model config name.")] = None,
+    device: Annotated[str, typer.Option()] = "cpu",
+    layer: Annotated[int | None, typer.Option(help="Residual layer for DAS (default: config lookback.layer).")] = None,
+    rank: Annotated[int | None, typer.Option(help="DAS rank (default: config lookback.rank).")] = None,
+    seed: Annotated[int, typer.Option()] = 0,
+    smoke: Annotated[bool, typer.Option("--smoke", help="CPU smoke on Pythia FAKE_ITEMS (no --runs).")] = False,
+) -> None:
+    """I4: fit address vs payload DAS; interchange each / both; triad_rule labels + bootstrap CIs."""
+    cfg = _load_cfg(config)
+    lb = dict(cfg.get("lookback") or {})
+    n_triads = int(lb.get("n_triads", 200))
+    cost = lookback.dry_run_cost(
+        n_triads=n_triads,
+        n_train=int(lb.get("n_train", max(60, n_triads * 3))),
+        rank=int(rank or lb.get("rank", lookback.DEFAULT_RANK)),
+        epochs=int(lb.get("epochs", 8)),
+    )
+    if dry_run:
+        _dry_table([{"command": "address-payload", **cost}])
+        return
+    if out is None:
+        raise typer.BadParameter("--out is required unless --dry-run")
+    if not smoke and runs is None:
+        raise typer.BadParameter("--runs or --smoke is required unless --dry-run")
+
+    name = model or _model_name(cfg)
+    L = int(layer if layer is not None else lb.get("layer", lookback.DEFAULT_LAYER))
+    k = int(rank if rank is not None else lb.get("rank", lookback.DEFAULT_RANK))
+    run_config = {
+        **cfg, "command": "address-payload", "model": name, "device": device,
+        "layer": L, "rank": k, "seed": seed, "smoke": smoke,
+        "runs": str(runs) if runs else None,
+    }
+    manifest = write_manifest(out, run_config)
+    typer.echo(f"manifest: {manifest}")
+
+    from rc.run import model as model_mod
+
+    loaded = model_mod.load(model_mod.load_cfg(name, device=device, dtype="float32"), local_files_only=True)
+    if smoke:
+        triads = lookback.lookback_triads_from_fake_items(loaded)
+        if not triads:
+            raise typer.BadParameter("smoke path built no lookback triads")
+    else:
+        path = Path(runs) / "lookback_triads.json"  # type: ignore[arg-type]
+        if not path.is_file():
+            raise typer.BadParameter(f"missing {path}")
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        triads = [lookback.triad_from_json(row) for row in raw]
+
+    bases = lookback.fit_address_payload(
+        loaded, triads, layer=L, rank=k,
+        epochs=int(lb.get("epochs", 4 if smoke else 8)),
+        lr=float(lb.get("lr", 5e-2)),
+        batch_size=int(lb.get("batch_size", 4 if smoke else 8)),
+        seed=seed,
+    )
+    rows = lookback.interchange_conditions(loaded, triads, bases, layer=L, seed=seed, echo=typer.echo)
+    summary = lookback.summarise_lookback(rows, n_boot=int(cfg.get("n_boot", 400)), seed=seed)
+    summary["cost"] = cost
+    summary["layer"] = L
+    summary["rank"] = k
+    np.savez_compressed(
+        out / "lookback_bases.npz",
+        address=bases["address"].R.detach().cpu().numpy().astype(np.float32),
+        payload=bases["payload"].R.detach().cpu().numpy().astype(np.float32),
+    )
+    _write_json(out / "lookback_rows.json", rows)
+    _write_json(out / "lookback_summary.json", summary)
+    _echo_sha(out / "lookback_bases.npz")
+    _echo_sha(out / "lookback_rows.json")
+    _echo_sha(out / "lookback_summary.json")
+    finish_manifest(manifest)
+    typer.echo(
+        f"address binding rate={summary['conditions']['address']['binding']['rate']:.3f}  "
+        f"payload value rate={summary['conditions']['payload']['value']['rate']:.3f}  "
+        f"both binding={summary['conditions']['both']['binding']['rate']:.3f}"
+    )
+
+
 @app.command("dry-run-all")
 def dry_run_all_cmd(config: ConfigOpt = DEFAULT_REPR) -> None:
     """Print the Qwen3-4B dry-run hours/rupees table for every repr command."""
     cfg = _load_cfg(config)
     n_layers = int(cfg.get("n_layers", 36))
+    lb = lookback.dry_run_cost(n_triads=int((cfg.get("lookback") or {}).get("n_triads", 200)))
     rows = [
         {"command": "jlens-fit", **jlens.dry_run_cost(n_layers=n_layers)},
         {"command": "race", "gpu_hours": 0.05, "rupees_with_gst": 0.05 * 84 * 1.18,
@@ -458,6 +545,7 @@ def dry_run_all_cmd(config: ConfigOpt = DEFAULT_REPR) -> None:
             "rupees_with_gst": neurons.dry_run_cost(n_layers=n_layers)["rupees_with_gst"],
             "note": neurons.dry_run_cost(n_layers=n_layers)["note"],
         }},
+        {"command": "address-payload", **lb},
     ]
     typer.echo("Qwen3-4B dry-run (no GPU spent):")
     _dry_table(rows)

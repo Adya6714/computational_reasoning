@@ -22,3 +22,12 @@ neurons:
   top_k: 8
   positions: [pos_read, pos_pre_answer]
   ablate_mode: mean  # mean over none twins; variant: zero
+
+lookback:
+  layer: 3
+  rank: 1
+  epochs: 2
+  batch_size: 4
+  lr: 0.05
+  n_triads: 8
+  n_train: 24
