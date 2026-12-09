@@ -44,7 +44,7 @@ import os
 import warnings
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, overload
 
 import numpy as np
 import pandas as pd
@@ -313,6 +313,16 @@ class _Classifier:
     def __init__(self, n_classes: int, c: float, max_iter: int) -> None:
         self.n_classes, self.c, self.max_iter = n_classes, c, max_iter
 
+    @overload
+    def fit_predict(
+        self, x_tr: Any, y_tr: np.ndarray, x_te: Any, *, warm: Any | None = None, return_warm: Literal[False] = False,
+    ) -> np.ndarray: ...
+
+    @overload
+    def fit_predict(
+        self, x_tr: Any, y_tr: np.ndarray, x_te: Any, *, warm: Any | None = None, return_warm: Literal[True],
+    ) -> tuple[np.ndarray, Any]: ...
+
     def fit_predict(
         self,
         x_tr: Any,
@@ -409,6 +419,16 @@ class _DigitRegressor:
 
     def __init__(self, n_digits: int, alpha: float) -> None:
         self.n_digits, self.alpha = n_digits, alpha
+
+    @overload
+    def fit_predict(
+        self, x_tr: Any, y_tr: np.ndarray, x_te: Any, *, warm: Any | None = None, return_warm: Literal[False] = False,
+    ) -> np.ndarray: ...
+
+    @overload
+    def fit_predict(
+        self, x_tr: Any, y_tr: np.ndarray, x_te: Any, *, warm: Any | None = None, return_warm: Literal[True],
+    ) -> tuple[np.ndarray, Any]: ...
 
     def fit_predict(
         self,
