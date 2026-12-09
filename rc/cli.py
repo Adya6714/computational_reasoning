@@ -30,6 +30,8 @@ app.add_typer(__import__("rc.exp.e4_train", fromlist=["app"]).app, name="e4")
 app.add_typer(__import__("rc.exp.e2_interchange", fromlist=["app"]).app, name="e2")
 app.add_typer(__import__("rc.exp.e5_attrib", fromlist=["app"]).app, name="e5")
 app.add_typer(__import__("rc.repr.cli", fromlist=["app"]).app, name="repr")
+e0_app = typer.Typer(no_args_is_help=True, help="E0 competence and calibration.")
+app.add_typer(e0_app, name="e0")
 
 DEFAULT_GEN_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "gen" / "tier1.yaml"
 DEFAULT_MODEL_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "models" / "qwen3-4b.yaml"
@@ -598,6 +600,33 @@ def analyse_funcmap(
         typer.echo(funcmap_analysis.format_dry_run(est))
         return
     raise typer.BadParameter("full funcmap analysis needs arm/seed activation stacks; use the library API")
+
+
+@e0_app.command("calibrate")
+def e0_calibrate(
+    config: Annotated[
+        Path, typer.Option("--config", exists=True, dir_okay=False, help="Calibrate YAML (default e0_calibrate.yaml).")
+    ] = Path("configs/campaigns/e0_calibrate.yaml"),
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Run folder (not needed with --dry-run).")]
+    = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print grid size and A100 hours; load no model.")] = False,
+    offline: Annotated[bool, typer.Option("--offline", help="Load the model from the local cache only.")] = False,
+) -> None:
+    """Short-program × distractor × note grid under P1b; Wilson rates; no G0 freeze required."""
+    from rc.exp import e0_calibrate as cal
+
+    cfg = cal.load_calibrate_cfg(config)
+    try:
+        if dry_run:
+            cal.dry_run(cfg, echo=typer.echo)
+            return
+        if out is None:
+            raise typer.BadParameter("--out is required unless --dry-run")
+        summary = cal.run(cfg, out, local_files_only=offline, echo=typer.echo)
+    except cal.CalibrateError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"wrote {summary['n_items']} items / {summary['n_cells']} cells to {out}/calibrate.json")
 
 
 if __name__ == "__main__":
