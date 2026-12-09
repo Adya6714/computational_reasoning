@@ -235,19 +235,15 @@ def summarise_lookback(
         boot = family_bootstrap(np.asarray(deltas), fams, n_boot=n_boot, seed=seed + 3, weighting="family")
         return {"delta": float(np.mean(deltas)), "boot": boot, "n": len(deltas)}
 
-    summary = {
-        "n_triads": len({r["triad_id"] for r in rows}),
-        "conditions": {},
-        "contrasts": {},
-    }
+    conditions: dict[str, Any] = {}
     for cond in CONDITIONS:
-        summary["conditions"][cond] = {
+        conditions[cond] = {
             "binding": rate(cond, "binding"),
             "value": rate(cond, "value"),
             "instruction": rate(cond, "instruction"),
             "none": rate(cond, "none"),
         }
-    summary["contrasts"] = {
+    contrasts: dict[str, Any] = {
         "address_binding_vs_random": contrast("address", "random_address", "binding"),
         "payload_value_vs_random": contrast("payload", "random_payload", "value"),
         "both_binding_vs_clean": contrast("both", "clean", "binding"),
@@ -255,7 +251,11 @@ def summarise_lookback(
         "address_vs_payload_binding": contrast("address", "payload", "binding"),
         "payload_vs_address_value": contrast("payload", "address", "value"),
     }
-    return summary
+    return {
+        "n_triads": len({r["triad_id"] for r in rows}),
+        "conditions": conditions,
+        "contrasts": contrasts,
+    }
 
 
 def dry_run_cost(
@@ -289,17 +289,31 @@ def dry_run_cost(
     }
 
 
+def _triple_int(values: Sequence[Any]) -> tuple[int, int, int]:
+    xs = [int(x) for x in values]
+    if len(xs) != 3:
+        raise ValueError(f"expected 3 values, got {len(xs)}")
+    return xs[0], xs[1], xs[2]
+
+
 def triad_from_json(row: Mapping[str, Any]) -> LookbackTriad:
     """Parse one LookbackTriad from a JSON object (lists → tuples)."""
-    preds = {str(k): tuple(int(x) for x in v) for k, v in dict(row["predictions"]).items()}
+    donor_raw = list(row["donor_ids"])
+    if len(donor_raw) != 3:
+        raise ValueError("donor_ids must have length 3")
+    preds = {str(k): _triple_int(v) for k, v in dict(row["predictions"]).items()}
     return LookbackTriad(
         triad_id=str(row["triad_id"]),
         family=str(row["family"]),
         base_ids=[int(x) for x in row["base_ids"]],
         base_pos=int(row["base_pos"]),
-        donor_ids=tuple([int(x) for x in ids] for ids in row["donor_ids"]),  # type: ignore[arg-type]
-        donor_pos=tuple(int(x) for x in row["donor_pos"]),
-        predictions=preds,  # type: ignore[arg-type]
+        donor_ids=(
+            [int(x) for x in donor_raw[0]],
+            [int(x) for x in donor_raw[1]],
+            [int(x) for x in donor_raw[2]],
+        ),
+        donor_pos=_triple_int(row["donor_pos"]),
+        predictions=preds,
     )
 
 
@@ -317,22 +331,22 @@ def lookback_triads_from_fake_items(loaded, *, layer_pos: str = "end") -> list[L
     (_rec, rids) = built[0]
     donors = built[1:4]
     r_pos = len(rids) - 1
-    d_ids = tuple(ids for _, ids in donors)
-    d_pos = tuple(len(ids) - 1 for _, ids in donors)
+    d_ids = (donors[0][1], donors[1][1], donors[2][1])
+    d_pos = (len(donors[0][1]) - 1, len(donors[1][1]) - 1, len(donors[2][1]) - 1)
     # Synthetic diagnostic predictions: value = donor currents; binding = shifted; instruction = other.
-    value = tuple(int(it.rivals["current"]) for it, _ in donors)
-    binding = tuple(int(it.rivals.get("stale", it.rivals["current"] + 1)) for it, _ in donors)
-    instruction = tuple(int(it.rivals.get("distractor", it.rivals["current"] + 2)) for it, _ in donors)
+    value = _triple_int([int(it.rivals["current"]) for it, _ in donors])
+    binding = _triple_int([int(it.rivals.get("stale", it.rivals["current"] + 1)) for it, _ in donors])
+    instruction = _triple_int([int(it.rivals.get("distractor", it.rivals["current"] + 2)) for it, _ in donors])
     # Ensure diagnostic (three distinct triples).
     if len({value, binding, instruction}) < 3:
-        binding = tuple(v + 10 for v in value)
-        instruction = tuple(v + 20 for v in value)
+        binding = _triple_int([v + 10 for v in value])
+        instruction = _triple_int([v + 20 for v in value])
     out.append(LookbackTriad(
         triad_id="fake-lookback-0",
         family="fake",
         base_ids=list(rids),
         base_pos=r_pos,
-        donor_ids=d_ids,  # type: ignore[arg-type]
+        donor_ids=d_ids,
         donor_pos=d_pos,
         predictions={"value": value, "binding": binding, "instruction": instruction},
     ))
