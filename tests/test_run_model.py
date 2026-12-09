@@ -32,9 +32,11 @@ def test_unpinned_revision_is_refused_before_download(rev):
         model.load(cfg, local_files_only=True)
 
 
-def test_qwen_config_is_not_yet_pinned():
-    with pytest.raises(RuntimeError, match="pinned"):
-        model.load("qwen3-4b", local_files_only=True)
+def test_qwen_config_is_pinned():
+    """Decision D6: model revision matches the tokenizer commit (40-char sha)."""
+    cfg = model.load_cfg("qwen3-4b")
+    assert model.PINNED_SHA.match(cfg.revision)
+    assert cfg.revision == cfg.tokenizer_revision
 
 
 @pytest.mark.parametrize("dtype", ["float32", "bfloat16"])
