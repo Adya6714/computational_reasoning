@@ -44,7 +44,9 @@ def test_e0_pythia_then_e1_on_its_logs(pythia, tmp_path, monkeypatch):
 
     # Tiny probe run: few families may force fewer folds.
     n_families = data.items["family_id"].nunique()
-    scores = e1.run_probes(data, e1.ProbeConfig(probes=("value",), n_folds=min(5, n_families), top_k=3))
+    scores = e1.run_probes(
+        data, e1.ProbeConfig(probes=("value",), n_folds=min(5, n_families), top_k=3, n_jobs=1),
+    )
     assert len(scores) > 0 and set(scores.probe) == {"value"}
 
     config = tmp_path / "e1.yaml"

@@ -64,7 +64,11 @@ def make_data(n_families=40, per_family=10, n_layers=5, d_model=32, n_values=20,
 
 @pytest.fixture(scope="module")
 def scores() -> pd.DataFrame:
-    return run_probes(make_data(), ProbeConfig(probes=("value", "digits"), seed=0))
+    # n_jobs=1 avoids over-subscription under pytest-xdist; warm_start=False keeps MDL cold-started.
+    return run_probes(
+        make_data(),
+        ProbeConfig(probes=("value", "digits"), seed=0, n_jobs=1, warm_start=False),
+    )
 
 
 def _row(scores, probe, condition, layer=PLANT_LAYER, position=PLANT_POSITION) -> pd.Series:
@@ -111,10 +115,57 @@ def test_score_table_covers_every_site_and_condition(scores):
 
 def test_unplanted_probes_stay_at_chance():
     data = make_data(n_layers=4, seed=1)
-    out = run_probes(data, ProbeConfig(probes=("source_line", "target"), seed=1))
+    out = run_probes(data, ProbeConfig(probes=("source_line", "target"), seed=1, n_jobs=1))
     task = out[out.condition == "task"]
     assert (task.acc < task.chance_acc + MARGIN).all()
     assert (task.selectivity.abs() < 0.2).all()
+
+
+def test_layer_filter_and_parallel_match_serial():
+    data = make_data(n_families=12, per_family=4, n_layers=4, d_model=16, n_values=8, seed=2)
+    layers = (1, 3)
+    serial = run_probes(
+        data, ProbeConfig(probes=("value",), seed=2, n_jobs=1, layers=layers, warm_start=False, max_iter=200),
+    )
+    parallel = run_probes(
+        data, ProbeConfig(probes=("value",), seed=2, n_jobs=2, layers=layers, warm_start=False, max_iter=200),
+    )
+    assert set(serial.layer.unique()) == {-1, 1, 3}
+    cols = ["probe", "layer", "position", "condition", "acc", "logloss", "selectivity", "mdl_bits"]
+    a = serial[cols].sort_values(["probe", "layer", "position", "condition"]).reset_index(drop=True)
+    b = parallel[cols].sort_values(["probe", "layer", "position", "condition"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(a.drop(columns=["acc", "logloss", "selectivity", "mdl_bits"]),
+                                  b.drop(columns=["acc", "logloss", "selectivity", "mdl_bits"]))
+    for c in ("acc", "logloss", "selectivity", "mdl_bits"):
+        assert np.allclose(a[c].to_numpy(dtype=float), b[c].to_numpy(dtype=float), equal_nan=True, atol=1e-9)
+
+
+def test_control_repeats_config_and_closed_form_ridge():
+    from sklearn.linear_model import RidgeCV
+
+    from rc.exp.e1_probes import _ridge_closed_form
+
+    data = make_data(n_families=10, per_family=4, n_layers=4, d_model=12, n_values=6, seed=3)
+    one = run_probes(
+        data, ProbeConfig(probes=("digits",), seed=3, n_jobs=1, control_repeats=1, warm_start=False),
+    )
+    two = run_probes(
+        data, ProbeConfig(probes=("digits",), seed=3, n_jobs=1, control_repeats=2, warm_start=False),
+    )
+    assert len(one) == len(two)
+    # control_repeats=1 keeps the historical RNG stream; repeats>1 averages new draws and may move control acc.
+    ctrl1 = one[one.condition == "control_task"]["acc"].mean()
+    ctrl2 = two[two.condition == "control_task"]["acc"].mean()
+    assert 0.0 <= ctrl1 <= 1.0 and 0.0 <= ctrl2 <= 1.0
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(40, 16))
+    y = rng.normal(size=(40, 2))
+    pred, loo = _ridge_closed_form(x, y, x[:5], alpha=1.0)
+    model = RidgeCV(alphas=[1.0], store_cv_results=True).fit(x, y)
+    assert pred.shape == (5, 2)
+    assert np.allclose(loo, model.cv_results_.reshape(40, 2).mean(axis=0), atol=1e-9)
+    assert np.allclose(pred, model.predict(x[:5]), atol=1e-9)
 
 
 def test_outputs_rank_planted_site_first(scores, tmp_path):

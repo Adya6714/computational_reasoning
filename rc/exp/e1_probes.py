@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import warnings
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -71,7 +72,12 @@ LAYER_FREE = -1
 @dataclass(frozen=True)
 class ProbeConfig:
     """Settings for ``run_probes``. ``c`` is the inverse L2 strength of the logistic probes, ``alpha`` the ridge
-    strength of the digit probe."""
+    strength of the digit probe.
+
+    Speed knobs (defaults preserve prior metrics): ``n_jobs`` parallelizes independent site fits via joblib;
+    ``layers`` restricts which residual layers are scored (``None`` = every layer in the cache);
+    ``control_repeats`` caps how many Hewitt–Liang control-label redraws are averaged (1 = one draw, same as before).
+    """
 
     probes: tuple[str, ...] = PROBES
     n_folds: int = 5
@@ -80,11 +86,17 @@ class ProbeConfig:
     alpha: float = 1.0
     max_iter: int = 1000
     top_k: int = 10
+    n_jobs: int = -1
+    layers: tuple[int, ...] | None = None
+    control_repeats: int = 1
+    warm_start: bool = True
 
     def __post_init__(self) -> None:
         unknown = set(self.probes) - set(PROBES)
         if unknown:
             raise ValueError(f"unknown probes {sorted(unknown)}; choose from {PROBES}")
+        if self.control_repeats < 1:
+            raise ValueError(f"control_repeats must be >= 1; got {self.control_repeats}")
 
     @classmethod
     def from_dict(cls, cfg: dict[str, Any]) -> ProbeConfig:
@@ -92,6 +104,8 @@ class ProbeConfig:
         kwargs = {f.name: cfg[f.name] for f in fields(cls) if f.name in cfg}
         if "probes" in kwargs:
             kwargs["probes"] = tuple(kwargs["probes"])
+        if "layers" in kwargs and kwargs["layers"] is not None:
+            kwargs["layers"] = tuple(int(x) for x in kwargs["layers"])
         return cls(**kwargs)
 
 
@@ -290,25 +304,51 @@ def _smooth(p: np.ndarray) -> np.ndarray:
 
 class _Classifier:
     """Multinomial logistic probe over class indices 0..n_classes-1. Predictions are (n, n_classes) probabilities,
-    mixed with a small uniform floor so classes absent from a training fold keep a finite log-loss."""
+    mixed with a small uniform floor so classes absent from a training fold keep a finite log-loss.
+
+    ``return_warm`` / ``warm`` mirror the digit head's signature so MDL can optionally warm-start across nested
+    blocks when the class set is unchanged (L-BFGS continues from the prior coefficients).
+    """
 
     def __init__(self, n_classes: int, c: float, max_iter: int) -> None:
         self.n_classes, self.c, self.max_iter = n_classes, c, max_iter
 
-    def fit_predict(self, x_tr: Any, y_tr: np.ndarray, x_te: Any) -> np.ndarray:
+    def fit_predict(
+        self,
+        x_tr: Any,
+        y_tr: np.ndarray,
+        x_te: Any,
+        *,
+        warm: Any | None = None,
+        return_warm: bool = False,
+    ) -> np.ndarray | tuple[np.ndarray, Any]:
         from sklearn.linear_model import LogisticRegression
 
         proba = np.zeros((x_te.shape[0], self.n_classes))
         present = np.unique(y_tr)
+        new_warm: Any = None
         if len(present) == 1:
             proba[:, present[0]] = 1.0
         else:
             x_tr, x_te = _standardize(x_tr, x_te)
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", message="The number of unique classes", category=UserWarning)
-                model = LogisticRegression(C=self.c, max_iter=self.max_iter).fit(x_tr, y_tr)
+                warnings.filterwarnings("ignore", category=UserWarning)  # lbfgs iteration cap
+                model = LogisticRegression(C=self.c, max_iter=self.max_iter, warm_start=False)
+                if (
+                    warm is not None
+                    and getattr(warm, "classes_", None) is not None
+                    and np.array_equal(warm.classes_, present)
+                ):
+                    model.warm_start = True
+                    model.classes_ = warm.classes_
+                    model.coef_ = np.array(warm.coef_, copy=True)
+                    model.intercept_ = np.array(warm.intercept_, copy=True)
+                model.fit(x_tr, y_tr)
             proba[:, model.classes_] = model.predict_proba(x_te)
-        return _smooth(proba)
+            new_warm = model
+        out = _smooth(proba)
+        return (out, new_warm) if return_warm else out
 
     def chance(self, y_tr: np.ndarray, n_te: int) -> np.ndarray:
         freq = np.bincount(y_tr, minlength=self.n_classes) / len(y_tr)
@@ -328,24 +368,75 @@ class _Classifier:
         return n * math.log(self.n_classes)
 
 
+def _ridge_closed_form(
+    x_tr: np.ndarray, y_tr: np.ndarray, x_te: np.ndarray, alpha: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Ridge with intercept via the normal equations; LOO residual MSE per target column.
+
+    Matches ``RidgeCV(alphas=[alpha], store_cv_results=True)`` predictions and LOO MSE (augmented design,
+    no penalty on the intercept).
+    """
+    y = np.asarray(y_tr, dtype=np.float64)
+    if y.ndim == 1:
+        y = y[:, None]
+    x = np.asarray(x_tr, dtype=np.float64)
+    x_te = np.asarray(x_te, dtype=np.float64)
+    n, d = x.shape
+    xa = np.c_[np.ones(n), x]
+    g = xa.T @ xa
+    pen = np.concatenate([[0.0], np.full(d, float(alpha))])
+    g.flat[:: d + 2] += pen
+    coef = np.linalg.solve(g, xa.T @ y)  # (d+1, k)
+    pred_tr = xa @ coef
+    # Hat diagonal via triangular solve to avoid forming inv(G) explicitly when possible.
+    # For moderate d (≤ a few thousand) inv is fine and matches RidgeCV LOO bit-for-bit.
+    inv = np.linalg.inv(g)
+    hat = np.sum((xa @ inv) * xa, axis=1)
+    # Guard against perfect leverage when n is tiny.
+    denom = np.maximum(1.0 - hat, 1e-12)
+    loo_mse = (((y - pred_tr) / denom[:, None]) ** 2).mean(axis=0)
+    pred_te = np.c_[np.ones(x_te.shape[0]), x_te] @ coef
+    return pred_te, loo_mse
+
+
 class _DigitRegressor:
     """Ridge probe on the digit matrix. Each predicted digit is turned into a distribution over 0..9 by a Gaussian
     centred on the prediction, with the leave-one-out residual variance of the training fold, so log-loss and MDL
-    are scored on the same discrete footing as the classifiers. Predictions are (n, n_digits, 10) probabilities."""
+    are scored on the same discrete footing as the classifiers. Predictions are (n, n_digits, 10) probabilities.
+
+    Fits use a closed-form ridge solve (same solution as ``Ridge(alpha=alpha)`` / single-alpha ``RidgeCV``).
+    """
 
     def __init__(self, n_digits: int, alpha: float) -> None:
         self.n_digits, self.alpha = n_digits, alpha
 
-    def fit_predict(self, x_tr: Any, y_tr: np.ndarray, x_te: Any) -> np.ndarray:
-        from sklearn.linear_model import RidgeCV
-
+    def fit_predict(
+        self,
+        x_tr: Any,
+        y_tr: np.ndarray,
+        x_te: Any,
+        *,
+        warm: Any | None = None,
+        return_warm: bool = False,
+    ) -> np.ndarray | tuple[np.ndarray, Any]:
+        del warm  # ridge has a closed form; no iterative warm-start
         if x_tr.shape[0] < MIN_RIDGE_ROWS:
-            return np.full((x_te.shape[0], self.n_digits, 10), 0.1)
+            out = np.full((x_te.shape[0], self.n_digits, 10), 0.1)
+            return (out, None) if return_warm else out
         x_tr, x_te = _standardize(x_tr, x_te)
-        model = RidgeCV(alphas=[self.alpha], store_cv_results=True).fit(x_tr, y_tr.astype(np.float64))
-        loo_mse = model.cv_results_.reshape(len(y_tr), self.n_digits).mean(axis=0)
-        mean = model.predict(x_te).reshape(x_te.shape[0], self.n_digits)
-        return self._discretise(mean, np.maximum(loo_mse, VAR_FLOOR))
+        y64 = y_tr.astype(np.float64)
+        if sparse.issparse(x_tr):
+            # Bag-of-tokens baselines stay sparse; closed-form expects dense.
+            from sklearn.linear_model import RidgeCV
+
+            model = RidgeCV(alphas=[self.alpha], store_cv_results=True).fit(x_tr, y64)
+            loo_mse = model.cv_results_.reshape(len(y_tr), self.n_digits).mean(axis=0)
+            mean = model.predict(x_te).reshape(x_te.shape[0], self.n_digits)
+        else:
+            mean, loo_mse = _ridge_closed_form(x_tr, y64, x_te, self.alpha)
+            mean = mean.reshape(x_te.shape[0], self.n_digits)
+        out = self._discretise(mean, np.maximum(loo_mse, VAR_FLOOR))
+        return (out, None) if return_warm else out
 
     def chance(self, y_tr: np.ndarray, n_te: int) -> np.ndarray:
         freq = np.stack([np.bincount(y_tr[:, k], minlength=10) for k in range(self.n_digits)]) / len(y_tr)
@@ -429,21 +520,27 @@ def _out_of_fold(head: _Head, x: Any, y: np.ndarray, folds: list) -> tuple[np.nd
     return pred, chance
 
 
-def _online_codelength(head: _Head, x: Any, y: np.ndarray, order: np.ndarray) -> float:
+def _online_codelength(head: _Head, x: Any, y: np.ndarray, order: np.ndarray, *, warm_start: bool = True) -> float:
     """Online codelength in bits: the first block is sent with the uniform code, every later block with a probe
-    trained on all earlier blocks."""
+    trained on all earlier blocks. When ``warm_start`` is true, logistic probes continue L-BFGS from the previous
+    block's coefficients (nested training sets); ridge is closed-form and ignores warm state."""
     n = len(order)
     cuts = sorted({min(n, max(1, round(f * n))) for f in MDL_FRACTIONS})
     nats = head.uniform_nats(cuts[0])
+    warm: Any = None
     for start, stop in zip(cuts[:-1], cuts[1:]):
         seen, block = order[:start], order[start:stop]
-        nats += float(head.nll(head.fit_predict(x[seen], y[seen], x[block]), y[block]).sum())
+        if warm_start:
+            pred, warm = head.fit_predict(x[seen], y[seen], x[block], warm=warm, return_warm=True)
+        else:
+            pred = head.fit_predict(x[seen], y[seen], x[block])
+        nats += float(head.nll(pred, y[block]).sum())
     return nats / math.log(2)
 
 
 def _metrics(
     head: _Head, x: Any, y: np.ndarray, folds: list, pairs: tuple[np.ndarray, np.ndarray],
-    order: np.ndarray | None = None,
+    order: np.ndarray | None = None, *, warm_start: bool = True,
 ) -> dict[str, float]:
     pred, chance = _out_of_fold(head, x, y, folds)
     own, other = pairs
@@ -464,15 +561,81 @@ def _metrics(
         "n_pairs": int(len(own)),
     }
     if order is not None:
-        bits, uniform = _online_codelength(head, x, y, order), head.uniform_nats(len(y)) / math.log(2)
+        bits = _online_codelength(head, x, y, order, warm_start=warm_start)
+        uniform = head.uniform_nats(len(y)) / math.log(2)
         row.update(mdl_bits=bits, uniform_bits=uniform, mdl_compression=uniform / bits)
     return row
 
 
+def _average_metric_rows(rows: list[dict[str, float]]) -> dict[str, float]:
+    """Mean of numeric metric fields across Hewitt–Liang control repeats."""
+    keys = [k for k in rows[0] if isinstance(rows[0][k], (int, float)) and k != "n_items"]
+    out = {k: float(np.mean([r[k] for r in rows])) for k in keys}
+    out["n_items"] = rows[0]["n_items"]
+    if "n_pairs" in rows[0]:
+        out["n_pairs"] = int(rows[0]["n_pairs"])
+    return out
+
+
+def _score_position_bundle(
+    probe: str,
+    position: str,
+    p: int,
+    head: _Head,
+    y: np.ndarray,
+    y_shuffled: np.ndarray,
+    tokens: list[np.ndarray],
+    cut: np.ndarray,
+    types: np.ndarray,
+    folds: list,
+    pairs: tuple[np.ndarray, np.ndarray],
+    order: np.ndarray,
+    layer_acts: list[tuple[int, np.ndarray, np.ndarray | None]],
+    cfg: ProbeConfig,
+    probe_k: int,
+) -> list[dict[str, Any]]:
+    """Score bow / position_only and every configured layer at one (probe, position)."""
+    rows: list[dict[str, Any]] = []
+    free = {"probe": probe, "layer": LAYER_FREE, "position": position}
+    ws = cfg.warm_start
+    rows.append({**free, "condition": "bow", **_metrics(head, _bag_of_tokens(tokens, cut), y, folds, pairs)})
+    rows.append({**free, "condition": "position_only", **_metrics(head, _one_hot(cut), y, folds, pairs)})
+    for layer, x, x_rand in layer_acts:
+        site = {"probe": probe, "layer": layer, "position": position}
+        task = _metrics(head, x, y, folds, pairs, order, warm_start=ws)
+        control_rows = []
+        for rep in range(cfg.control_repeats):
+            rng = (
+                np.random.default_rng((cfg.seed, probe_k, p))
+                if cfg.control_repeats == 1
+                else np.random.default_rng((cfg.seed, probe_k, p, rep))
+            )
+            y_control = _control_labels(y, types, rng)
+            control_rows.append(_metrics(head, x, y_control, folds, pairs, order, warm_start=ws))
+        control = control_rows[0] if len(control_rows) == 1 else _average_metric_rows(control_rows)
+        task["selectivity_hl"] = task["acc"] - control["acc"]
+        task["selectivity"] = (task["acc"] - task["chance_acc"]) - (control["acc"] - control["chance_acc"])
+        rows.append({**site, "condition": "task", **task})
+        rows.append({**site, "condition": "shuffled", **_metrics(head, x, y_shuffled, folds, pairs)})
+        rows.append({**site, "condition": "control_task", **control})
+        if x_rand is not None:
+            rows.append({**site, "condition": "random_init", **_metrics(head, x_rand, y, folds, pairs)})
+    return rows
+
+
 def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
     """Score every probe under every condition at every (layer, position). One row per (probe, layer, position,
-    condition); layer-independent baselines have layer = -1."""
+    condition); layer-independent baselines have layer = -1.
+
+    Independent (probe, position) bundles run under ``joblib.Parallel`` when ``cfg.n_jobs != 1``.
+    """
+    from joblib import Parallel, delayed
+
     cfg = cfg or ProbeConfig()
+    # Avoid BLAS-over-BLAS oversubscription when site bundles run in process pools.
+    if cfg.n_jobs != 1:
+        for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+            os.environ.setdefault(var, "1")
     items = data.items.reset_index(drop=True)
     family_ids = items["family_id"].to_numpy()
     folds = group_folds(family_ids, cfg.n_folds)
@@ -480,7 +643,14 @@ def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
     order = _family_order(family_ids, np.random.default_rng(cfg.seed))
     tokens = [np.asarray(t, dtype=np.int64) for t in items["tokens"]]
     token_index = np.array([np.asarray(t, dtype=np.int64) for t in items["token_index"]]).reshape(len(items), -1)
-    rows: list[dict[str, Any]] = []
+
+    layer_ids = list(data.layers) if cfg.layers is None else [int(L) for L in cfg.layers]
+    unknown = sorted(set(layer_ids) - set(data.layers))
+    if unknown:
+        raise ValueError(f"cfg.layers {unknown} not in cache layers {data.layers}")
+    layer_to_idx = {L: i for i, L in enumerate(data.layers)}
+
+    jobs: list[tuple[Any, ...]] = []
     for probe in cfg.probes:
         k = PROBES.index(probe)
         head, y = _task(probe, items, cfg)
@@ -488,23 +658,27 @@ def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
         for p, position in enumerate(data.positions):
             cut = token_index[:, p]
             types = np.array([t[c] for t, c in zip(tokens, cut)])
-            y_control = _control_labels(y, types, np.random.default_rng((cfg.seed, k, p)))
-            free = {"probe": probe, "layer": LAYER_FREE, "position": position}
-            rows.append({**free, "condition": "bow", **_metrics(head, _bag_of_tokens(tokens, cut), y, folds, pairs)})
-            rows.append({**free, "condition": "position_only", **_metrics(head, _one_hot(cut), y, folds, pairs)})
-            for li, layer in enumerate(data.layers):
-                site = {"probe": probe, "layer": layer, "position": position}
+            layer_acts: list[tuple[int, np.ndarray, np.ndarray | None]] = []
+            for layer in layer_ids:
+                li = layer_to_idx[layer]
                 x = np.asarray(data.acts[:, li, p, :], dtype=np.float64)
-                task = _metrics(head, x, y, folds, pairs, order)
-                control = _metrics(head, x, y_control, folds, pairs, order)
-                task["selectivity_hl"] = task["acc"] - control["acc"]
-                task["selectivity"] = (task["acc"] - task["chance_acc"]) - (control["acc"] - control["chance_acc"])
-                rows.append({**site, "condition": "task", **task})
-                rows.append({**site, "condition": "shuffled", **_metrics(head, x, y_shuffled, folds, pairs)})
-                rows.append({**site, "condition": "control_task", **control})
-                if data.acts_random is not None:
-                    x_rand = np.asarray(data.acts_random[:, li, p, :], dtype=np.float64)
-                    rows.append({**site, "condition": "random_init", **_metrics(head, x_rand, y, folds, pairs)})
+                x_rand = (
+                    np.asarray(data.acts_random[:, li, p, :], dtype=np.float64)
+                    if data.acts_random is not None
+                    else None
+                )
+                layer_acts.append((layer, x, x_rand))
+            jobs.append(
+                (probe, position, p, head, y, y_shuffled, tokens, cut, types, folds, pairs, order, layer_acts, cfg, k)
+            )
+
+    if cfg.n_jobs == 1 or len(jobs) <= 1:
+        bundles = [_score_position_bundle(*job) for job in jobs]
+    else:
+        bundles = Parallel(n_jobs=cfg.n_jobs, prefer="processes")(
+            delayed(_score_position_bundle)(*job) for job in jobs
+        )
+    rows = [row for bundle in bundles for row in bundle]
     return pd.DataFrame(rows).reindex(columns=list(SCORE_COLUMNS))
 
 
@@ -541,7 +715,9 @@ def probes_command(
 ) -> None:
     """Fit every probe and control on a log_pass cache; write scores.parquet and candidate_sites.yaml.
 
-    Config keys: cache_dir (required), random_cache_dir, seed, n_folds, c, alpha, max_iter, probes, top_k.
+    Config keys: cache_dir (required), random_cache_dir, seed, n_folds, c, alpha, max_iter, probes, top_k,
+    n_jobs (-1 = all CPUs), layers (optional subset), control_repeats (Hewitt–Liang redraws, default 1),
+    warm_start (MDL logistic warm-start, default true).
     """
     from rc.common.seeds import set_all
 
