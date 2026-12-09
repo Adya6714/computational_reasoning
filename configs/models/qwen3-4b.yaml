@@ -1,5 +1,5 @@
 hf_id: Qwen/Qwen3-4B
-revision: RESOLVE_AT_STEP_6
+revision: 1cfa9a7208912126459214e8b04321603b3df60c
 dtype: bfloat16
 enable_thinking: false
 max_new_tokens: 8
