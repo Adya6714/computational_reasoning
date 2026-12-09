@@ -143,8 +143,6 @@ def interchange_conditions(
     echo: Callable[[str], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Run clean / address / payload / both / random controls; label each with triad_rule."""
-    import torch
-
     from rc.run import hooks
 
     layer = int(layer if layer is not None else next(iter(bases.values())).layer)
