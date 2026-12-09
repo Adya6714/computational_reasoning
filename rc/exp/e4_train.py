@@ -45,6 +45,7 @@ import yaml
 
 from rc.common.hashing import sha256_file
 from rc.common.manifest import finish_manifest, write_manifest
+from rc.common.resume import e4_latest_checkpoint, e4_run_complete, write_e4_metrics
 
 DATA_ARMS = ("BIND", "SHUF", "NEUTRAL")
 MODULE_ARMS = ("FULL", "QK", "OV", "MLP")
@@ -512,8 +513,42 @@ def save_checkpoint(peft_model, path: Path, plan: ArmPlan | None = None) -> dict
     peft_model.save_pretrained(str(path), save_embedding_layers=False)
     if plan is not None:
         (path / "e4_arm.json").write_text(json.dumps(asdict(plan), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    files = {p.name: sha256_file(p) for p in sorted(path.iterdir()) if p.is_file()}
+    files = {p.name: sha256_file(p) for p in sorted(path.iterdir()) if p.is_file() and p.name != "trainer_state.pt"}
     return {"path": str(path), "files": files, "adapter_sha256": files.get("adapter_model.safetensors")}
+
+
+def save_trainer_state(
+    path: Path,
+    *,
+    step: int,
+    losses: list[float],
+    opt,
+    sched,
+    generator,
+) -> None:
+    """Persist optimizer, scheduler, step, losses and data-order RNG for resume."""
+    import torch
+
+    torch.save(
+        {
+            "step": int(step),
+            "losses": list(losses),
+            "optimizer": opt.state_dict(),
+            "scheduler": sched.state_dict(),
+            "generator": generator.get_state(),
+        },
+        path / "trainer_state.pt",
+    )
+
+
+def load_trainer_state(path: Path) -> dict[str, Any] | None:
+    """Load ``trainer_state.pt`` if present."""
+    import torch
+
+    p = path / "trainer_state.pt"
+    if not p.is_file():
+        return None
+    return torch.load(p, map_location="cpu", weights_only=False)
 
 
 def _lr_factor(step: int, total: int, warmup_steps: int) -> float:
@@ -526,25 +561,24 @@ def _lr_factor(step: int, total: int, warmup_steps: int) -> float:
 
 
 def train_run(loaded, rows: list[dict[str, Any]], plan: ArmPlan, train_cfg: dict[str, Any], fractions,
-              out_dir: Path, seed: int, dropout: float = 0.0, echo: Callable[[str], None] = print):
+              out_dir: Path, seed: int, dropout: float = 0.0, echo: Callable[[str], None] = print,
+              resume: bool = True):
     """Train one LoRA run on ``rows`` (loss on answer tokens only) and save checkpoints.
 
-    Returns ``(peft_model, record)``. ``loaded`` is consumed: its model gets the adapters.
+    When ``resume`` is true and ``out_dir`` has a partial run, load the latest adapter + optimizer /
+    scheduler / RNG and continue. Returns ``(peft_model, record)``. ``loaded`` is consumed: its model
+    gets the adapters.
     """
     import torch
     import torch.nn.functional as F
-    from peft import get_peft_model
+    from peft import PeftModel, get_peft_model
 
     from rc.common.seeds import set_all
 
     set_all(seed)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     arch = detect_arch(loaded.model)
-    model = get_peft_model(loaded.model, lora_config(plan, arch.layers_path, dropout))
-    masked = apply_row_masks(model, plan, arch.family, arch.n_heads)
-    trainable = count_trainable(model, masked)
-    if trainable != plan.trainable:
-        raise RuntimeError(f"arm {plan.arm}: model trains {trainable} params, plan says {plan.trainable}")
-
     tok = loaded.tok
     pad_id = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
     examples = [(_encode(tok, r["prompt"]), _encode(tok, r["answer"])) for r in rows]
@@ -555,24 +589,60 @@ def train_run(loaded, rows: list[dict[str, Any]], plan: ArmPlan, train_cfg: dict
     warmup_fraction = float(train_cfg.get("warmup_fraction", 0.03))
     grad_clip = float(train_cfg.get("grad_clip", 1.0))
     warmup_steps = math.ceil(warmup_fraction * total) if warmup_fraction > 0 else 0
+
+    start_step = 0
+    losses: list[float] = []
+    saved: list[dict[str, Any]] = []
+    resume_rec = e4_latest_checkpoint(out_dir) if resume else None
+    resume_state = None
+    if resume_rec is not None:
+        ckpt_dir = Path(resume_rec.get("path") or "")
+        if not ckpt_dir.is_dir():
+            ckpt_dir = out_dir / "checkpoints" / f"step_{int(resume_rec['step']):05d}"
+        resume_state = load_trainer_state(ckpt_dir) if ckpt_dir.is_dir() else None
+        if resume_state is not None and int(resume_state["step"]) < total:
+            echo(f"  resume from step {resume_state['step']} ({ckpt_dir})")
+            model = PeftModel.from_pretrained(loaded.model, str(ckpt_dir), is_trainable=True)
+            start_step = int(resume_state["step"])
+            losses = list(resume_state.get("losses") or [])
+            prev = json.loads((out_dir / "checkpoints.json").read_text(encoding="utf-8"))
+            saved = [c for c in prev if int(c.get("step", -1)) <= start_step]
+        else:
+            resume_state = None
+
+    if resume_state is None:
+        model = get_peft_model(loaded.model, lora_config(plan, arch.layers_path, dropout))
+    masked = apply_row_masks(model, plan, arch.family, arch.n_heads)
+    trainable = count_trainable(model, masked)
+    if trainable != plan.trainable:
+        raise RuntimeError(f"arm {plan.arm}: model trains {trainable} params, plan says {plan.trainable}")
+
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=float(train_cfg["lr"]), weight_decay=weight_decay)
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: _lr_factor(s, total, warmup_steps))
     gen = torch.Generator().manual_seed(seed)
-
-    saved = []
+    if resume_state is not None:
+        opt.load_state_dict(resume_state["optimizer"])
+        sched.load_state_dict(resume_state["scheduler"])
+        gen.set_state(resume_state["generator"])
 
     def _save(step: int) -> None:
-        rec = save_checkpoint(model, out_dir / "checkpoints" / f"step_{step:05d}", plan)
-        rec.update(step=step, fractions=ckpts[step])
+        dest = out_dir / "checkpoints" / f"step_{step:05d}"
+        rec = save_checkpoint(model, dest, plan)
+        save_trainer_state(dest, step=step, losses=losses, opt=opt, sched=sched, generator=gen)
+        rec.update(step=step, fractions=ckpts[step], path=str(dest))
+        # Drop an older same-step record if resuming past it.
+        nonlocal saved
+        saved = [c for c in saved if int(c.get("step", -1)) != step]
         saved.append(rec)
+        saved.sort(key=lambda c: int(c["step"]))
+        (out_dir / "checkpoints.json").write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
         echo(f"  checkpoint step {step:>5} ({', '.join(f'{f:.0%}' for f in ckpts[step])}) "
              f"sha256 {rec['adapter_sha256']}")
 
-    if 0 in ckpts:
+    if start_step == 0 and 0 in ckpts and not any(int(c.get("step", -1)) == 0 for c in saved):
         _save(0)
-    losses: list[float] = []
-    step = 0
+    step = start_step
     model.train()
     while step < total:
         order = torch.randperm(n, generator=gen).tolist()
@@ -609,6 +679,7 @@ def train_run(loaded, rows: list[dict[str, Any]], plan: ArmPlan, train_cfg: dict
         "lr_schedule": "linear_warmup_cosine",
         "losses": losses,
         "checkpoints": saved,
+        "resumed_from_step": start_step if start_step > 0 else None,
     }
     (out_dir / "checkpoints.json").write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
     return model, record
@@ -783,6 +854,7 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
     runs = []
     arm_stats: dict[str, Any] = {}
     row_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    skipped = 0
     for spec in schedule:
         data_arm, module_arm, seed = spec["data_arm"], spec["module_arm"], int(spec["seed"])
         key = (data_arm, seed)
@@ -796,16 +868,30 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
             row_cache[key] = rows
         rows = row_cache[key]
         name = f"{data_arm}-{module_arm}-s{seed}"
+        run_dir = out / "runs" / name
+        if e4_run_complete(run_dir):
+            echo(f"run {name}: SKIP (complete; metrics + final checkpoint sha256 verified)")
+            meta = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+            ckpts = json.loads((run_dir / "checkpoints.json").read_text(encoding="utf-8"))
+            rec = {
+                "name": name, "data_arm": data_arm, "module_arm": module_arm, "seed": seed,
+                "skipped": True, "checkpoints": ckpts, "gate": meta.get("gate"), "eval": meta.get("eval"),
+                "losses": [], "steps": meta.get("steps"),
+            }
+            runs.append(rec)
+            skipped += 1
+            continue
         echo(f"run {name}: rank {plans[module_arm].rank}, {plans[module_arm].trainable:,} trainable params")
         loaded = _load_base(cfg)
         fractions = fractions_for_run(cfg, data_arm, module_arm, seed)
         model, rec = train_run(loaded, rows, plans[module_arm], cfg["train"], fractions,
-                               out / "runs" / name, seed, float(cfg["lora"]["dropout"]), echo)
+                               run_dir, seed, float(cfg["lora"]["dropout"]), echo, resume=True)
         ev = evaluate_clean(model, loaded.tok, eval_items, int(gc["max_new_tokens"]), loaded.cfg.device)
         gate = gate_check(ev, base_eval, float(gc["min_parse_rate"]), float(gc["max_clean_acc_delta_points"]))
         echo(f"  gate {'PASS' if gate['passed'] else 'FAIL'}: parse rate {gate['parse_rate']:.3f}, "
              f"clean accuracy {gate['clean_accuracy']:.3f} ({gate['delta_points']:+.1f} points vs base)")
         rec.update(name=name, data_arm=data_arm, module_arm=module_arm, seed=seed, eval=ev, gate=gate)
+        write_e4_metrics(run_dir, rec)
         runs.append(rec)
 
     summary = {
@@ -814,11 +900,13 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
         "data_arms": arm_stats,
         "schedule": schedule,
         "runs": runs,
-        "gates_passed": sum(r["gate"]["passed"] for r in runs),
+        "skipped_complete": skipped,
+        "gates_passed": sum(bool((r.get("gate") or {}).get("passed")) for r in runs),
         "gates_total": len(runs),
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    echo(f"gates: {summary['gates_passed']}/{summary['gates_total']} passed")
+    echo(f"gates: {summary['gates_passed']}/{summary['gates_total']} passed "
+         f"({skipped} complete runs skipped)")
     return summary
 
 def determinism_check(cfg: dict[str, Any], out: Path, steps: int | None = None, base_dir: Path | None = None,

@@ -1,0 +1,43 @@
+# CPU preflight: two tier1_short cells on Pythia-70M (plumbing only).
+experiment: e0_calibrate
+name: e0_calibrate_preflight
+device: cpu
+seed: 0
+deterministic: false
+prompt_id: P1b
+enable_thinking: false
+max_new_tokens: 4
+max_gpu_hours: 99
+model: pythia-70m-deduped
+gen_config: configs/gen/tier1_short.yaml
+n_per_cell: 2
+notes: [none, stale_wrong]
+
+runs:
+  - name: pythia_cell_a
+    model: pythia-70m-deduped
+    templates: tier1
+    gen_config: configs/gen/tier1_short.yaml
+    line_buckets: [[10, 15]]
+    distractors: [0]
+    notes: [none]
+    n_per_cell: 2
+    budget:
+      n_params: 7.0e7
+      setup_hours: 0.0
+  - name: pythia_cell_b
+    model: pythia-70m-deduped
+    templates: tier1
+    gen_config: configs/gen/tier1_short.yaml
+    line_buckets: [[16, 22]]
+    distractors: [1]
+    notes: [stale_wrong]
+    n_per_cell: 2
+    budget:
+      n_params: 7.0e7
+      setup_hours: 0.0
+
+per_item:
+  generate: true
+  score: true
+  log_pass: false

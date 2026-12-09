@@ -101,9 +101,11 @@ def test_every_condition_runs_with_its_own_programs_and_positions(L, prep, triad
 
 
 def test_pipeline_sweep_localize_and_site_proposal(L, tmp_path):
-    cfg = e2.merge_config(dict(seed=0, top_k=1, random_seeds=2, max_new_tokens=4,
-                               filter_recipients=False,
-                               das=dict(top_sites=1, ranks=[1], epochs=1, lr=1e-2, batch_size=8)))
+    cfg = e2.merge_config(dict(
+        experiment=e2.PREFLIGHT_EXPERIMENT, seed=0, top_k=1, random_seeds=2, max_new_tokens=4,
+        filter_recipients=False, test_only={"bypass_recipient_filter": True},
+        das=dict(top_sites=1, ranks=[1], epochs=1, lr=1e-2, batch_size=8),
+    ))
     dev = fx.dev_triads(operators=("v*3",))
     train = fx.train_triads(n_families=2, operators=("v-c",))
     paths = e2.run_sweep(L, cfg, dev, tmp_path / "sw", shard=(0, 3), log=lambda s: None)

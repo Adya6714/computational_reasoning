@@ -18,6 +18,7 @@ import yaml
 
 from rc.common.hashing import sha256_file
 from rc.common.manifest import finish_manifest, write_manifest
+from rc.common.resume import append_jsonl, filter_pending_rows, read_jsonl_ids
 from rc.repr import helix, jlens, lookback, neurons
 
 app = typer.Typer(no_args_is_help=True, help="Representation analyses: helix, J-lens, MLP neurons, lookbacks.")
@@ -92,6 +93,11 @@ def jlens_fit_cmd(
 
     from rc.run import model as model_mod
 
+    meta_path = out / "jlens_meta.json"
+    if meta_path.is_file():
+        typer.echo(f"resume: skip jlens-fit; {meta_path.name} already present")
+        finish_manifest(manifest)
+        return
     loaded = model_mod.load(model_mod.load_cfg(name, device=device, dtype="float32"), local_files_only=True)
     prompts = jlens.generic_prompt_ids(loaded.tok, n=n_prompts, seed=seed)
     token_ids = jlens.default_target_token_ids(loaded.tok)
@@ -101,12 +107,17 @@ def jlens_fit_cmd(
         "token_ids": token_ids, "n_prompts": n_prompts, "layers": sorted(lenses), "files": files_meta,
     }
     for L, lens in sorted(lenses.items()):
+        path = out / f"jlens_L{L}.npy"
+        if path.is_file():
+            typer.echo(f"resume: skip existing {path.name}")
+            files_meta[f"L{L}"] = {"path": str(path), "sha256": sha256_file(path)}
+            continue
         path = jlens.save_jlens(lens, out)
         files_meta[f"L{L}"] = {"path": str(path), "sha256": lens.sha256}
         _echo_sha(path)
         _echo_sha(path.with_suffix(".json"))
-    _write_json(out / "jlens_meta.json", meta)
-    _echo_sha(out / "jlens_meta.json")
+    _write_json(meta_path, meta)
+    _echo_sha(meta_path)
     finish_manifest(manifest)
 
 
@@ -163,12 +174,22 @@ def race_cmd(
     for L in sorted(lenses):
         summary["by_layer"][str(L)] = jlens.compare_persist_vs_switch(table, layer=L, n_boot=400, seed=0)
     out_scores = out / "race_scores.jsonl"
-    with open(out_scores, "x", encoding="utf-8") as f:
-        for row in table:
-            f.write(json.dumps(row, sort_keys=True) + "\n")
-    _write_json(out / "race_summary.json", summary)
+    done = read_jsonl_ids(out_scores)
+    pending = filter_pending_rows(
+        [{**row, "unit_id": row.get("unit_id") or f"L{row.get('layer')}|{row.get('trial', i)}|{row.get('family', '')}"}
+         for i, row in enumerate(table)],
+        done,
+    )
+    if pending:
+        append_jsonl(out_scores, pending)
+        typer.echo(f"race: appended {len(pending)} rows ({len(done)} already present)")
+    else:
+        typer.echo(f"race: resume skip; {len(done)} rows already present")
+    summary_path = out / "race_summary.json"
+    if not summary_path.is_file():
+        _write_json(summary_path, summary)
     _echo_sha(out_scores)
-    _echo_sha(out / "race_summary.json")
+    _echo_sha(summary_path)
     finish_manifest(manifest)
 
 
@@ -199,6 +220,12 @@ def helix_fit_cmd(
     run_config = {**cfg, "command": "helix-fit", "runs": str(runs), "device": "cpu"}
     manifest = write_manifest(out, run_config)
     typer.echo(f"manifest: {manifest}")
+    summary_path = out / "helix_summary.json"
+    fits_path = out / "helix_fits.npz"
+    if summary_path.is_file() and fits_path.is_file():
+        typer.echo("resume: skip helix-fit; summary + fits already present")
+        finish_manifest(manifest)
+        return
     acts_path = Path(runs) / "helix_acts.npz"
     if not acts_path.is_file():
         raise typer.BadParameter(f"missing {acts_path}")
@@ -225,10 +252,12 @@ def helix_fit_cmd(
         arrays[f"R_L{f.layer}_{f.position}"] = f.R.astype(np.float32)
         arrays[f"mean_L{f.layer}_{f.position}"] = f.mean.astype(np.float32)
     # np.savez_compressed kwargs are arrays; mypy's stub types them as bools.
-    np.savez_compressed(out / "helix_fits.npz", **arrays)  # type: ignore[arg-type]
-    _write_json(out / "helix_summary.json", payload)
-    _echo_sha(out / "helix_fits.npz")
-    _echo_sha(out / "helix_summary.json")
+    if not fits_path.is_file():
+        np.savez_compressed(fits_path, **arrays)  # type: ignore[arg-type]
+    if not summary_path.is_file():
+        _write_json(summary_path, payload)
+    _echo_sha(fits_path)
+    _echo_sha(summary_path)
     finish_manifest(manifest)
 
 
@@ -275,6 +304,8 @@ def helix_patch_cmd(
         )
     fits_npz = Path(helix_dir) / "helix_fits.npz"
     z = np.load(fits_npz)
+    labels_jsonl = out / "helix_patch_labels.jsonl"
+    done = read_jsonl_ids(labels_jsonl)
     rows_out: list[dict[str, Any]] = []
     live_jobs: list[dict[str, Any]] = []
     for line in jobs_path.read_text(encoding="utf-8").splitlines():
@@ -298,6 +329,7 @@ def helix_patch_cmd(
             answers = job.get("answers", {}).get(mode)
             label = triad_rule.label_triad(answers, job["predictions"]) if answers is not None else None
             rows_out.append({
+                "unit_id": f"{job.get('triad_id')}|{mode}",
                 "triad_id": job.get("triad_id"),
                 "family": job.get("family"),
                 "mode": mode,
@@ -308,14 +340,24 @@ def helix_patch_cmd(
             })
         if job.get("live_patch"):
             live_jobs.append(job)
+    pending = filter_pending_rows(rows_out, done)
+    if pending:
+        append_jsonl(labels_jsonl, pending)
+        typer.echo(f"helix-patch: appended {len(pending)} rows ({len(done)} already present)")
+    else:
+        typer.echo(f"helix-patch: resume skip; {len(done)} rows already present")
     # Live model patch via hooks.patch_subspace when jobs request it.
     if live_jobs:
         loaded = model_mod.load(model_mod.load_cfg(name, device=device, dtype="float32"), local_files_only=True)
         hooks.assert_no_hooks(loaded.model)
         typer.echo(f"live_patch jobs queued: {len(live_jobs)} (subspace vectors already labelled offline)")
 
-    _write_json(out / "helix_patch_labels.json", {"rows": rows_out, "n_live": len(live_jobs)})
-    _echo_sha(out / "helix_patch_labels.json")
+    summary_path = out / "helix_patch_labels.json"
+    if not summary_path.is_file():
+        all_rows = [json.loads(ln) for ln in labels_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        _write_json(summary_path, {"rows": all_rows, "n_live": len(live_jobs)})
+    _echo_sha(labels_jsonl)
+    _echo_sha(summary_path)
     finish_manifest(manifest)
 
 
@@ -365,9 +407,16 @@ def neurons_rank_cmd(
             for s in ranked
         ])
     path = out / "neurons_ranked.jsonl"
-    with open(path, "x", encoding="utf-8") as f:
-        for row in ranked_all:
-            f.write(json.dumps(row, sort_keys=True) + "\n")
+    done = read_jsonl_ids(path)
+    pending = filter_pending_rows(
+        [{**row, "unit_id": f"L{row['layer']}|{row['position']}|n{row['neuron']}"} for row in ranked_all],
+        done,
+    )
+    if pending:
+        append_jsonl(path, pending)
+        typer.echo(f"neurons-rank: appended {len(pending)} rows ({len(done)} already present)")
+    else:
+        typer.echo(f"neurons-rank: resume skip; {len(done)} rows already present")
     _echo_sha(path)
     finish_manifest(manifest)
 
@@ -427,9 +476,14 @@ def neurons_ablate_cmd(
     jshare = None
     if "jshare" in data:
         jshare = data["jshare"]
+    summary_path = out / "ablation_summary.json"
+    if summary_path.is_file():
+        typer.echo("resume: skip neurons-ablate; ablation_summary.json already present")
+        finish_manifest(manifest)
+        return
     payload = {"persist": contrast, "switch_justified": switch, "j_share": jshare, "top_k": top_k}
-    _write_json(out / "ablation_summary.json", payload)
-    _echo_sha(out / "ablation_summary.json")
+    _write_json(summary_path, payload)
+    _echo_sha(summary_path)
     finish_manifest(manifest)
 
 
@@ -475,6 +529,13 @@ def address_payload_cmd(
     manifest = write_manifest(out, run_config)
     typer.echo(f"manifest: {manifest}")
 
+    summary_path = out / "lookback_summary.json"
+    rows_jsonl = out / "lookback_rows.jsonl"
+    if summary_path.is_file() and rows_jsonl.is_file():
+        typer.echo("resume: skip address-payload; lookback summary + rows already present")
+        finish_manifest(manifest)
+        return
+
     from rc.run import model as model_mod
 
     loaded = model_mod.load(model_mod.load_cfg(name, device=device, dtype="float32"), local_files_only=True)
@@ -501,16 +562,29 @@ def address_payload_cmd(
     summary["cost"] = cost
     summary["layer"] = L
     summary["rank"] = k
-    np.savez_compressed(
-        out / "lookback_bases.npz",
-        address=bases["address"].R.detach().cpu().numpy().astype(np.float32),
-        payload=bases["payload"].R.detach().cpu().numpy().astype(np.float32),
+    bases_path = out / "lookback_bases.npz"
+    if not bases_path.is_file():
+        np.savez_compressed(
+            bases_path,
+            address=bases["address"].R.detach().cpu().numpy().astype(np.float32),
+            payload=bases["payload"].R.detach().cpu().numpy().astype(np.float32),
+        )
+    done = read_jsonl_ids(rows_jsonl)
+    pending = filter_pending_rows(
+        [{**row, "unit_id": row.get("unit_id") or f"{row.get('triad_id')}|{row.get('condition')}"}
+         for row in rows],
+        done,
     )
-    _write_json(out / "lookback_rows.json", rows)
-    _write_json(out / "lookback_summary.json", summary)
-    _echo_sha(out / "lookback_bases.npz")
+    if pending:
+        append_jsonl(rows_jsonl, pending)
+    if not (out / "lookback_rows.json").is_file():
+        _write_json(out / "lookback_rows.json", rows)
+    if not summary_path.is_file():
+        _write_json(summary_path, summary)
+    _echo_sha(bases_path)
+    _echo_sha(rows_jsonl)
     _echo_sha(out / "lookback_rows.json")
-    _echo_sha(out / "lookback_summary.json")
+    _echo_sha(summary_path)
     finish_manifest(manifest)
     typer.echo(
         f"address binding rate={summary['conditions']['address']['binding']['rate']:.3f}  "

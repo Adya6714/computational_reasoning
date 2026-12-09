@@ -1,4 +1,4 @@
-.PHONY: test test-heavy test-gpu lint rehearse
+.PHONY: test test-heavy test-gpu lint rehearse preflight gpu-preflight
 
 test:
 	uv run pytest -q -n auto -m "not gpu and not heavy" --ignore=tests/heavy
@@ -14,3 +14,9 @@ lint:
 
 rehearse:
 	bash scripts/rehearse_local.sh
+
+preflight:
+	bash scripts/preflight.sh
+
+gpu-preflight:
+	bash scripts/gpu_preflight.sh

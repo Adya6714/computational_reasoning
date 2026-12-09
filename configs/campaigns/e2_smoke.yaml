@@ -7,13 +7,15 @@
 #
 # Smoke overrides of the runbook settings: top_k 3 (runbook 10), DAS at 2 sites with ranks 1 and 4 for 2 epochs.
 
-experiment: e2
+experiment: e2_preflight_test
 model: pythia-70m-deduped
 device: cpu
 local_files_only: true
 seed: 0
-# Pythia does not solve the task; keep all triads for plumbing smoke.
+# Pythia does not solve the task; TEST-ONLY bypass (impossible in non-preflight configs).
 filter_recipients: false
+test_only:
+  bypass_recipient_filter: true
 
 dev_units: tests/fixtures/e2_triads_dev.jsonl
 train_units: tests/fixtures/e2_triads_train.jsonl

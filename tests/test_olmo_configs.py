@@ -26,16 +26,19 @@ EXPECTED = {
     "olmo3-7b-think-sft": {
         "hf_id": "allenai/Olmo-3-7B-Think-SFT",
         "stage": "sft",
+        "revision": "6ff857587e040d6d523a3d5f3a56e918f5401d66",
         "tokenizer_revision": "6ff857587e040d6d523a3d5f3a56e918f5401d66",
     },
     "olmo3-7b-think-dpo": {
         "hf_id": "allenai/Olmo-3-7B-Think-DPO",
         "stage": "dpo",
+        "revision": "7b18bf927b430ff06376fdfa5610eb3b1b6a5c38",
         "tokenizer_revision": "7b18bf927b430ff06376fdfa5610eb3b1b6a5c38",
     },
     "olmo3-7b-think": {
         "hf_id": "allenai/Olmo-3-7B-Think",
         "stage": "rlvr",
+        "revision": "d97e442d7cc678210054dbcc9b440894d62c89a4",
         "tokenizer_revision": "d97e442d7cc678210054dbcc9b440894d62c89a4",
     },
 }
@@ -50,9 +53,10 @@ def test_olmo_model_yaml_fields(fname):
     cfg = _load_yaml(fname)
     exp = EXPECTED[cfg["name"]]
     assert cfg["hf_id"] == exp["hf_id"]
-    assert cfg["revision"] == "RESOLVE_AT_GPU"
+    assert cfg["revision"] == exp["revision"]
     assert cfg["tokenizer_revision"] == exp["tokenizer_revision"]
-    assert len(cfg["tokenizer_revision"]) == 40
+    assert len(cfg["revision"]) == 40 and len(cfg["tokenizer_revision"]) == 40
+    assert model.PINNED_SHA.match(str(cfg["revision"]))
     assert cfg["stage"] == exp["stage"]
     assert cfg["family"] == "olmo3"
     assert cfg["n_layers"] == 32 and cfg["hidden_size"] == 4096
@@ -68,19 +72,19 @@ def test_installed_transformers_meets_olmo_minimum():
 
 
 @pytest.mark.parametrize("name", list(EXPECTED))
-def test_olmo_weight_revision_refused_until_gpu_pin(name):
-    """Weight loading requires a 40-char sha; RESOLVE_AT_GPU must fail before the GPU pin."""
-    with pytest.raises(RuntimeError, match="pinned"):
-        model.load(name, local_files_only=True)
+def test_olmo_weight_revision_is_pinned(name):
+    """Weight revisions are 40-char shas (pinned at first GPU load); load_cfg accepts them."""
+    cfg = model.load_cfg(name)
+    assert model.PINNED_SHA.match(str(cfg.revision))
+    assert cfg.revision == EXPECTED[name]["revision"]
 
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("name", list(EXPECTED))
 def test_olmo_weight_loading_gpu(name):
-    """Full weight load on GPU after revision is pinned; skipped while RESOLVE_AT_GPU remains."""
+    """Full weight load on GPU at the pinned revision."""
     cfg = model.load_cfg(name)
-    if cfg.revision == "RESOLVE_AT_GPU" or not model.PINNED_SHA.match(str(cfg.revision)):
-        pytest.skip(f"{name}: weight revision still RESOLVE_AT_GPU; pin at first GPU session")
+    assert model.PINNED_SHA.match(str(cfg.revision))
     loaded = model.load(cfg)
     assert loaded.n_layers == 32 and loaded.d_model == 4096
     assert len(loaded.layers) == 32

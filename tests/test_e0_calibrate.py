@@ -56,7 +56,11 @@ def test_suite_dry_run_under_cap(capsys):
     assert any(cal.templates_of(r) == "tier2" for r in runs)
     olmo = next(r for r in runs if r["model"] == "olmo3-7b-think-sft")
     cells = cal.grid_cells(olmo, cal.gen_cfg_of(olmo))
-    assert len(cells) == 1 and cells[0]["line_bucket"] == "16-22" and cells[0]["distractors"] == 1
+    # Middle line bucket × distractors=1 × notes [none, stale_wrong, stale_correct].
+    assert len(cells) == 3
+    assert {c["line_bucket"] for c in cells} == {"16-22"}
+    assert {c["distractors"] for c in cells} == {1}
+    assert {c["note"] for c in cells} == {"none", "stale_wrong", "stale_correct"}
 
     est = cal.dry_run(cfg)
     assert est.hours <= float(cfg["max_gpu_hours"])

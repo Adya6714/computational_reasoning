@@ -116,8 +116,21 @@ SITE_RULE = (
     "intervention (tie_order). Up to two secondary sites are reported as exploratory. (runbook S7.5)"
 )
 
+# Only this experiment name may disable the recipient-correct filter (CPU/Pythia plumbing).
+PREFLIGHT_EXPERIMENT = "e2_preflight_test"
+_BYPASS_BANNER = (
+    "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n"
+    "WARNING: TEST-ONLY bypass of the recipient-correct filter is ENABLED.\n"
+    "Pythia/CPU plumbing only — real campaigns MUST keep filter_recipients: true.\n"
+    "Requires experiment: e2_preflight_test and test_only.bypass_recipient_filter: true.\n"
+    "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+)
+
 DEFAULTS: dict[str, Any] = {
     "seed": 0,
+    "experiment": "e2",
+    "filter_recipients": True,
+    "test_only": {"bypass_recipient_filter": False},
     "positions": list(POSITIONS),
     "kinds": list(KINDS),
     "top_k": 10,
@@ -146,6 +159,39 @@ DEFAULTS: dict[str, Any] = {
         "n_train_units": 240,
     },
 }
+
+
+def resolve_filter_recipients(cfg: dict[str, Any], log: Callable[[str], None] = print) -> bool:
+    """Whether to keep only recipients that match the oracle under a clean forward.
+
+    Disabling the filter requires ALL of:
+      - ``experiment: e2_preflight_test``
+      - ``filter_recipients: false``
+      - ``test_only.bypass_recipient_filter: true``
+    Any other combination that would skip filtering raises ``ValueError`` so non-test
+    campaign YAMLs cannot silently opt out.
+    """
+    want_filter = bool(cfg.get("filter_recipients", True))
+    test_only = cfg.get("test_only") or {}
+    if not isinstance(test_only, dict):
+        raise ValueError("test_only must be a mapping when present")
+    bypass = bool(test_only.get("bypass_recipient_filter", False))
+    experiment = str(cfg.get("experiment", "e2"))
+
+    if want_filter and not bypass:
+        return True
+    if (
+        not want_filter
+        and bypass
+        and experiment == PREFLIGHT_EXPERIMENT
+    ):
+        log(_BYPASS_BANNER)
+        return False
+    raise ValueError(
+        "recipient-filter bypass refused: set experiment: e2_preflight_test, "
+        "filter_recipients: false, and test_only.bypass_recipient_filter: true "
+        f"(got experiment={experiment!r}, filter_recipients={want_filter}, bypass={bypass})"
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1236,6 +1282,8 @@ def merge_config(cfg: dict[str, Any]) -> dict[str, Any]:
             out[k] = {**out[k], **v}
         else:
             out[k] = v
+    # Validate filter policy at load time so bad YAMLs fail before any GPU work.
+    resolve_filter_recipients(out, log=lambda _s: None)
     return out
 
 
@@ -1302,12 +1350,12 @@ def run_sweep(loaded, cfg: dict[str, Any], triads: Sequence[Triad], out: Path, s
     d = out / "sweep"
     d.mkdir(parents=True, exist_ok=True)
     preps = [prepare(loaded, t, layers) for t in triads]
-    if bool(cfg.get("filter_recipients", True)):
+    if resolve_filter_recipients(cfg, log=log):
         kept, filt = filter_competent_recipients(engine, preps, log=log)
     else:
         kept, filt = list(preps), {"n_total": len(preps), "n_kept": len(preps), "n_excluded": 0,
                                    "exclude_rate": 0.0, "excluded_by_family": {}, "exclude_rate_by_family": {},
-                                   "skipped": True}
+                                   "skipped": True, "test_only_bypass": True}
     (out / "recipient_filter.json").write_text(json.dumps(filt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     written = []
     t0 = time.time()
@@ -1382,12 +1430,12 @@ def run_localize(
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     layers = sorted({iv.layer for iv in ivs})
     preps = [prepare(loaded, t, layers) for t in triads]
-    if bool(cfg.get("filter_recipients", True)):
+    if resolve_filter_recipients(cfg, log=log):
         kept, filt = filter_competent_recipients(engine, preps, log=log)
     else:
         kept, filt = list(preps), {"n_total": len(preps), "n_kept": len(preps), "n_excluded": 0,
                                    "exclude_rate": 0.0, "excluded_by_family": {}, "exclude_rate_by_family": {},
-                                   "skipped": True}
+                                   "skipped": True, "test_only_bypass": True}
     (out / "recipient_filter.json").write_text(json.dumps(filt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     kept_ids = {make_unit_id(p.triad.triad_id, p.triad.operator): p.triad for p in kept}
     t0 = time.time()
@@ -1498,12 +1546,12 @@ def run_test(loaded, cfg: dict[str, Any], triads: Sequence[Triad], iv: Intervent
     rows_dir = out / "rows"
     rows_dir.mkdir(parents=True, exist_ok=True)
     preps = [prepare(loaded, t, [iv.layer], [iv.site]) for t in triads]
-    if bool(cfg.get("filter_recipients", True)):
+    if resolve_filter_recipients(cfg, log=log):
         kept, filt = filter_competent_recipients(engine, preps, log=log)
     else:
         kept, filt = list(preps), {"n_total": len(preps), "n_kept": len(preps), "n_excluded": 0,
                                    "exclude_rate": 0.0, "excluded_by_family": {}, "exclude_rate_by_family": {},
-                                   "skipped": True}
+                                   "skipped": True, "test_only_bypass": True}
     (out / "recipient_filter.json").write_text(json.dumps(filt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     by_id = {make_unit_id(p.triad.triad_id, p.triad.operator): p.triad for p in kept}
     for k, prep in enumerate(kept):

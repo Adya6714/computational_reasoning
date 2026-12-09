@@ -804,11 +804,19 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
     echo("base: " + ", ".join(f"{m} {base_metrics[m]:.4f}" for m in METRICS))
 
     rows = []
+    skipped = 0
     for ckpt in ckpts:
-        rec = attribute_checkpoint(base, instrument, base_metrics, ckpt, cfg, echo)
         path = out / "checkpoints" / ckpt.run / f"step_{ckpt.step:05d}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(rec, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if path.is_file():
+            echo(f"skip existing {path.relative_to(out)} (append-only resume)")
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            skipped += 1
+        else:
+            rec = attribute_checkpoint(base, instrument, base_metrics, ckpt, cfg, echo)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x", encoding="utf-8") as f:
+                json.dump(rec, f, indent=2, sort_keys=True)
+                f.write("\n")
         rows.append({
             **{k: rec["checkpoint"][k] for k in ("run", "data_arm", "module_arm", "seed", "step", "fractions")},
             "zero_delta": rec["zero_delta"],
@@ -824,14 +832,17 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
         "waterfall": dict(waterfall),
         "base": base_metrics,
         "checkpoints": rows,
+        "skipped_complete": skipped,
         "seconds": seconds,
         "n_seqs": instrument.n_seqs,
         "sec_per_seq_measured": seconds / instrument.n_seqs if instrument.n_seqs else None,
         "device": base.cfg.device,
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    echo(f"{len(rows)} checkpoints, {instrument.n_seqs:,} sequence forwards in {seconds:.1f}s "
-         f"({summary['sec_per_seq_measured']:.4f} s per sequence on {base.cfg.device})")
+    echo(f"{len(rows)} checkpoints ({skipped} resumed), {instrument.n_seqs:,} sequence forwards in {seconds:.1f}s "
+         f"({summary['sec_per_seq_measured']:.4f} s per sequence on {base.cfg.device})"
+         if instrument.n_seqs else
+         f"{len(rows)} checkpoints ({skipped} resumed), 0 sequence forwards in {seconds:.1f}s")
     return summary
 
 
@@ -850,13 +861,16 @@ def attrib_cmd(
 ) -> None:
     """Removal and rescue by group, Shapley shares and layer stitching for every E4 checkpoint."""
     cfg = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
-    manifest = write_manifest(out, cfg)
     if dry_run:
+        # Dry-run must not require a clean tree or load weights (preflight cost table).
         est = estimate(cfg, base_dir=config.parent)
         typer.echo(format_estimate(est))
+        dry_cfg = {**cfg, "device": "cpu"}  # force CPU so dirty-tree GPU guard does not fire
+        manifest = write_manifest(out, dry_cfg)
         (out / "estimate.json").write_text(json.dumps(est, indent=2) + "\n", encoding="utf-8")
         finish_manifest(manifest)
         return
+    manifest = write_manifest(out, cfg)
     summary = run_campaign(cfg, out, base_dir=config.parent, echo=typer.echo)
     gpu = summary["seconds"] if summary["device"] != "cpu" else 0.0
     finish_manifest(manifest, gpu_seconds=gpu, rupees_per_gpu_hour=resolve_config(cfg)["cost"]["rupees_per_gpu_hour"])
