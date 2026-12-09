@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 # First GPU session for E0 on Qwen3-4B (runbook S5 / S6).
 # Stage 0: Qwen3-0.6B dress rehearsal (`make rehearse`). STOP before loading Qwen3-4B if any stage fails.
-# Refuses a dirty tree. Never runs jl destroy; only PRINTs the destroy and rsync commands.
+# Refuses a dirty tree. Never runs jl destroy; only PRINTs the destroy and jl download commands.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+
+# Session log outside the repo by default ($HOME/e0_session.log). Override with E0_LOG=/path.
+E0_LOG_FILE="${E0_LOG:-$HOME/e0_session.log}"
+if [[ -z "${E0_SESSION_TEE:-}" ]]; then
+  export E0_SESSION_TEE=1
+  mkdir -p "$(dirname "$E0_LOG_FILE")"
+  # shellcheck disable=SC2094
+  exec > >(tee -a "$E0_LOG_FILE") 2>&1
+  echo "session log: $E0_LOG_FILE"
+fi
 
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "refused: dirty git tree; commit or stash before a GPU session" >&2
@@ -13,22 +23,35 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
-echo "== nvidia-smi =="
+stage_begin() {
+  STAGE_NAME="$1"
+  STAGE_T0="$(date +%s)"
+  echo "== ${STAGE_NAME} =="
+}
+
+stage_ok() {
+  local elapsed=$(( $(date +%s) - STAGE_T0 ))
+  echo "STAGE ${STAGE_NAME} OK ${elapsed}s"
+}
+
+stage_begin "nvidia-smi"
 nvidia-smi
+stage_ok
 
-echo "== uv sync =="
+stage_begin "uv sync"
 uv sync
+stage_ok
 
-echo "== stage 0: make rehearse (Qwen3-0.6B); stop before Qwen3-4B if any stage fails =="
+stage_begin "rehearse"
 export REHEARSE_DEVICE="${REHEARSE_DEVICE:-cuda}"
 export REHEARSE_ONLINE="${REHEARSE_ONLINE:-1}"
 if ! make rehearse; then
   echo "STOPPED: stage 0 rehearsal failed; not loading Qwen3-4B" >&2
   exit 1
 fi
-echo "== stage 0 OK; continuing to Qwen3-4B E0 =="
+stage_ok
 
-echo "== resolve Qwen3-4B commit hash =="
+stage_begin "resolve Qwen3-4B commit hash"
 QWEN_HASH="$(
   uv run python - <<'PY'
 from pathlib import Path
@@ -47,24 +70,27 @@ elif sha_re.match(str(cfg.get("tokenizer_revision") or "")):
     # Model weights may still be unpinned; print what we will resolve from Hub.
     try:
         info = HfApi().model_info(hf_id)
-        print(info.sha)
     except Exception as exc:  # noqa: BLE001
         print(f"UNRESOLVED ({type(exc).__name__}: {exc})")
+    else:
+        print(info.sha)
 else:
     try:
         info = HfApi().model_info(hf_id)
-        print(info.sha)
     except Exception as exc:  # noqa: BLE001
         cached = try_to_load_from_cache(hf_id, "config.json")
         print(f"UNRESOLVED ({type(exc).__name__}); cache={cached}")
+    else:
+        print(info.sha)
 PY
 )"
 echo "Qwen3-4B commit: $QWEN_HASH"
+stage_ok
 
-echo "== make test-gpu =="
+stage_begin "test-gpu"
 make test-gpu
+stage_ok
 
-# 50-item smoke; stop if format failures > 10%.
 SMOKE_OUT="store/runs/e0_gpu_smoke50"
 mkdir -p store/e0_dev store/runs
 if [[ ! -f store/e0_dev/items.jsonl.zst && ! -f store/e0_dev/items.jsonl ]]; then
@@ -75,66 +101,47 @@ else
   E0_ITEMS="store/e0_dev"
 fi
 
-echo "== E0 smoke on 50 items =="
+echo
+echo "======== Expected stage durations (A100, rough) ========"
+echo "  nvidia-smi / uv sync:           ~1–2 min"
+echo "  rehearse (Qwen3-0.6B):          ~20–40 min"
+echo "  resolve Qwen3-4B hash:          <1 min"
+echo "  test-gpu:                       ~5–10 min"
+echo "  smoke 50 items:                 ~5 min"
+echo "  full E0 (1,200 items):          ~55–70 min (~0.91 A100-h)"
+echo "  sha256 checksums:               <1 min"
+echo "======== end expected durations ========"
+echo
+
+stage_begin "E0 smoke 50"
 uv run rc run score --config configs/campaigns/e0_round1.yaml \
   --items "$E0_ITEMS" --n 50 --out "$SMOKE_OUT"
 
-uv run python - <<PY
-import json, sys
-from pathlib import Path
-root = Path("$SMOKE_OUT")
-rows = []
-for p in root.rglob("*.jsonl"):
-    if p.name in ("rejections.jsonl",):
-        continue
-    for line in p.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            rows.append(json.loads(line))
-if not rows:
-    # fall back to summary
-    for p in root.rglob("summary.json"):
-        d = json.loads(p.read_text(encoding="utf-8"))
-        ff = d.get("format_failure_rate")
-        if ff is not None and float(ff) > 0.10:
-            print(f"format failures {ff:.1%} > 10%; stop", file=sys.stderr)
-            sys.exit(1)
-        print(f"smoke summary ok ({p})")
-        sys.exit(0)
-    print("no smoke rows found", file=sys.stderr)
-    sys.exit(1)
-n = len(rows)
-fail = 0
-for r in rows:
-    parsed = r.get("parsed")
-    if parsed is None:
-        parsed = r.get("scorable")
-    if parsed is False or (isinstance(r.get("generation"), dict) and r["generation"].get("parsed") is False):
-        fail += 1
-rate = fail / n if n else 1.0
-print(f"smoke format-failure rate {rate:.1%} ({fail}/{n})")
-if rate > 0.10:
-    print("format failures > 10%; stop before full E0", file=sys.stderr)
-    sys.exit(1)
-PY
+if ! uv run rc analyse waterfall --run "$SMOKE_OUT"; then
+  echo "STOPPED: smoke format failures > 10%; not running full E0" >&2
+  exit 1
+fi
+stage_ok
 
-echo "== full E0 round 1 =="
+stage_begin "full E0 round 1"
 FULL_OUT="store/runs/e0_r1"
 uv run rc run score --config configs/campaigns/e0_round1.yaml --out "$FULL_OUT"
+stage_ok
 
-echo "== sha256 checksums =="
+stage_begin "sha256 checksums"
 (
   cd "$FULL_OUT"
   find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
   sha256sum -c SHA256SUMS
 )
+stage_ok
 
 INSTANCE="${JL_INSTANCE:-<instance>}"
-REPO_ON_INSTANCE="${JL_REPO:-<repo>}"
 LAPTOP_LOGS="${RC_LOGS_DIR:-$HOME/rc_logs/e0_r1}"
 
 echo
 echo "======== COPY THESE; DO NOT AUTO-RUN DESTROY ========"
-echo "rsync -av --partial ${INSTANCE}:${REPO_ON_INSTANCE}/${FULL_OUT}/ ${LAPTOP_LOGS}/"
+echo "jl download ${INSTANCE} ${PWD}/${FULL_OUT} ${LAPTOP_LOGS} -r"
 echo "cd ${LAPTOP_LOGS} && sha256sum -c SHA256SUMS"
 echo "jl destroy ${INSTANCE}"
 echo "======== END PRINTED COMMANDS ========"
