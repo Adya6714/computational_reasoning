@@ -323,8 +323,8 @@ def program_text(item: Item) -> str:
     return item.program.text.rstrip("\n")
 
 
-def prompt_for(tok, item: Item) -> tuple[str, list[int]]:
-    text = prompts.render(tok, program_text(item))
+def prompt_for(tok, item: Item, prompt_id: str = prompts.PROMPT_ID) -> tuple[str, list[int]]:
+    text = prompts.render(tok, program_text(item), prompt_id=prompt_id)
     return text, prompts.encode(tok, text)
 
 
@@ -390,8 +390,9 @@ def check_campaign(cfg: Mapping[str, Any]) -> None:
         raise CampaignError(f"not an E0 campaign (experiment: {cfg.get('experiment')!r})")
     if cfg.get("enable_thinking"):
         raise CampaignError("enable_thinking: true (S6.5) is not implemented: P1 renders with thinking off")
-    if cfg.get("prompt_id", prompts.PROMPT_ID) != prompts.PROMPT_ID:
-        raise CampaignError(f"campaign asks for prompt {cfg.get('prompt_id')!r}; rc.run.prompts has {prompts.PROMPT_ID}")
+    pid = cfg.get("prompt_id", prompts.PROMPT_ID)
+    if pid not in prompts.KNOWN_PROMPTS:
+        raise CampaignError(f"campaign asks for prompt {pid!r}; known: {prompts.KNOWN_PROMPTS}")
     campaign_items_cfg(cfg)
 
 
@@ -540,7 +541,8 @@ def dry_run(
         rivals = sum(len(resolve_rivals(r.rivals, r.item.cell.note)[0]) for r in records) / len(records)
         tok, tok_src = _cached_tokenizer(mcfg)
         if tok is not None:
-            lengths = [len(prompt_for(tok, r.item)[1]) for r in records]
+            pid = str(cfg.get("prompt_id", prompts.PROMPT_ID))
+            lengths = [len(prompt_for(tok, r.item, prompt_id=pid)[1]) for r in records]
             prompt_tokens = sum(lengths) / len(lengths)
             tok_note = f"mean {prompt_tokens:.0f}, max {max(lengths)} over {len(lengths)} items ({tok_src})"
         else:
@@ -646,6 +648,7 @@ def run_items(
     echo: Callable[[str], None] = print,
     progress_every: int = 20,
     stop_check: Callable[[int, float], str | None] | None = None,
+    prompt_id: str = prompts.PROMPT_ID,
 ) -> int:
     """Score, generate and log every record not yet in results.jsonl; returns the number of new rows."""
     out = Path(out)
@@ -660,7 +663,7 @@ def run_items(
     t_start = time.perf_counter()
     for k, rec in enumerate(todo, start=1):
         t0 = time.perf_counter()
-        text, ids = prompt_for(loaded.tok, rec.item)
+        text, ids = prompt_for(loaded.tok, rec.item, prompt_id=prompt_id)
         kept, collisions, scorable = resolve_rivals(rec.rivals, rec.item.cell.note)
         logp = score.score(loaded, ids, kept)
         t1 = time.perf_counter()
@@ -808,8 +811,11 @@ def run(
     echo(f"model {mcfg.hf_id} loaded in {t_load:.1f} s ({loaded.n_layers} layers, d={loaded.d_model}); "
          f"{len(records)} items")
     t_run = time.perf_counter()
-    new = run_items(loaded, records, out, max_new, log_pass=bool(per_item.get("log_pass", True)), echo=echo,
-                    stop_check=_budget_stop(cfg, len(records)))
+    new = run_items(
+        loaded, records, out, max_new, log_pass=bool(per_item.get("log_pass", True)), echo=echo,
+        stop_check=_budget_stop(cfg, len(records)),
+        prompt_id=str(cfg.get("prompt_id", prompts.PROMPT_ID)),
+    )
     wall = time.perf_counter() - t_run + t_load
 
     rows = read_jsonl(out / RESULTS_NAME)

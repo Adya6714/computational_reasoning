@@ -44,6 +44,19 @@ def test_no_template_falls_back_to_text_and_newline():
     assert prompts.render(PlainTok(), "print(3)") == prompts.user_text("print(3)") + "\n"
 
 
+def test_p1b_appends_answer_prefill():
+    tok = TemplateTok()
+    text = prompts.render(tok, "print(3)", prompt_id=prompts.PROMPT_ID_P1B)
+    assert text.endswith(prompts.PREFILL)
+    assert text == "<user>" + prompts.user_text("print(3)") + "<assistant>" + prompts.PREFILL
+    assert prompts.render(PlainTok(), "print(3)", prompt_id="P1b") == prompts.user_text("print(3)") + "\n" + prompts.PREFILL
+
+
+def test_p1_unchanged_when_rendering_p1b_sibling():
+    assert prompts.render(PlainTok(), "print(3)") == prompts.user_text("print(3)") + "\n"
+    assert prompts.PROMPT_ID == "P1"
+
+
 def test_fake_items_are_five_lines_and_print_current():
     assert len(prompts.FAKE_ITEMS) == 5
     assert len({it.item_id for it in prompts.FAKE_ITEMS}) == 5

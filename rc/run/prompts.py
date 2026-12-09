@@ -1,9 +1,12 @@
-"""Prompt P1 and a placeholder item list.
+"""Prompt P1 / P1b and a placeholder item list.
 
 P1 wraps a program as: "Here is a Python program." + the program in a python fence + "What does this
 program print? Reply with the integer only." The text is sent as one user turn through the tokenizer's
 chat template with ``enable_thinking=False`` and the generation prompt appended. A tokenizer without a
 chat template (Pythia) gets the raw text followed by a newline.
+
+P1b is P1 plus an assistant-turn prefill ``Answer: ``. Generation, teacher-forced rival scoring and
+``pos_pre_answer`` all use the same prefilled sequence; ``pos_pre_answer`` is the last prefill token.
 
 ``FAKE_ITEMS`` are hand-written five-line programs used until rc.gen produces real items. Each item maps
 rival names to integers; ``current`` is the value the program prints.
@@ -15,6 +18,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 PROMPT_ID = "P1"
+PROMPT_ID_P1B = "P1b"
+KNOWN_PROMPTS = (PROMPT_ID, PROMPT_ID_P1B)
+PREFILL = "Answer: "
 P1_TEMPLATE = (
     "Here is a Python program.\n\n"
     "```python\n{program}\n```\n\n"
@@ -38,6 +44,7 @@ class Prompt:
 
     text: str
     ids: list[int]
+    prompt_id: str = PROMPT_ID
 
 
 FAKE_ITEMS: tuple[Item, ...] = (
@@ -55,14 +62,24 @@ def user_text(program: str) -> str:
     return P1_TEMPLATE.format(program=program)
 
 
-def render(tok, program: str) -> str:
-    """Render P1 through the chat template (thinking off), or raw text plus newline if there is none."""
+def render(tok, program: str, prompt_id: str = PROMPT_ID) -> str:
+    """Render P1 or P1b through the chat template (thinking off), or raw text if there is none.
+
+    P1b appends the assistant prefill ``Answer: `` after the generation prompt so free generation and
+    teacher-forced scoring share one sequence whose last token is ``pos_pre_answer``.
+    """
+    if prompt_id not in KNOWN_PROMPTS:
+        raise ValueError(f"unknown prompt_id {prompt_id!r}; known: {KNOWN_PROMPTS}")
     msg = user_text(program)
     if getattr(tok, "chat_template", None):
-        return tok.apply_chat_template(
+        text = tok.apply_chat_template(
             [{"role": "user", "content": msg}], tokenize=False, add_generation_prompt=True, enable_thinking=False
         )
-    return msg + "\n"
+    else:
+        text = msg + "\n"
+    if prompt_id == PROMPT_ID_P1B:
+        text = text + PREFILL
+    return text
 
 
 def encode(tok, text: str) -> list[int]:
@@ -70,7 +87,7 @@ def encode(tok, text: str) -> list[int]:
     return list(tok(text, add_special_tokens=False)["input_ids"])
 
 
-def build(loaded, item: Item) -> Prompt:
-    """Render and tokenise P1 for ``item`` with the loaded tokenizer."""
-    text = render(loaded.tok, item.program)
-    return Prompt(text=text, ids=encode(loaded.tok, text))
+def build(loaded, item: Item, prompt_id: str = PROMPT_ID) -> Prompt:
+    """Render and tokenise P1 or P1b for ``item`` with the loaded tokenizer."""
+    text = render(loaded.tok, item.program, prompt_id=prompt_id)
+    return Prompt(text=text, ids=encode(loaded.tok, text), prompt_id=prompt_id)

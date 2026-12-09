@@ -1,0 +1,22 @@
+# Prompt specification P1b (status: proposed). The PI approves before G0-v2 freeze.
+# Runtime rendering lives in rc/run/prompts.py (P1b). P1 remains intact for G0 comparisons.
+
+status: proposed
+prompt_id: P1b
+# P1b = P1 user turn + assistant-turn prefill. Generation, teacher-forced rival scoring and
+# pos_pre_answer all use the same prefilled sequence; pos_pre_answer is the last prefill token.
+# No trailing newline inside the code fence: the program is inserted after rstrip("\n"),
+# then a single newline closes the last source line before the fence end.
+template: |
+  Here is a Python program.
+
+  ```python
+  {program}
+  ```
+
+  What does this program print? Reply with the integer only.
+assistant_prefill: "Answer: "
+notes: |
+  Render path: chat template with enable_thinking=False and add_generation_prompt=True,
+  then append assistant_prefill exactly. Tokenizers without a chat template get
+  "<user text>\\nAnswer: ".
