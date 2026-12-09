@@ -23,6 +23,12 @@ value forms written/computed. Optional `--pairs` writes `pairs.jsonl.zst` (stale
 
 ---
 
+## D2 clarification
+
+PERSIST is scored as `gen_value == rivals.stale_note` (the answer the program would print if the stale note were true). That is what the code has always done; no change in behaviour.
+
+---
+
 ## E4 data converter and 33-run grid
 
 **Motivation.** Cue-binding LoRA arms need a flat item schema (context, cue, question, answer,

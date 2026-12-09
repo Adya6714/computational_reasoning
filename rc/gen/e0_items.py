@@ -9,10 +9,14 @@ rival equals the oracle answer is dropped and logged (``stale_equals_oracle``); 
 make the item unscorable is dropped and logged too. ``stale_correct`` is the one allowed collision, and it is
 about half of the noted items because every legal cell is drawn equally often.
 
-A cell is one template, one note/dose pair, one value form, one distractor count in {3, 5, 8} and one alias-hop
-count in {1, 2, 3}. Dose is 0 only for ``none`` and 1 to 3 for a note. The 1,200 dev items cover that grid
-evenly (each cell once, then a balanced remainder). Distractors and hops sit in the family skeleton, so each
-(template, distractors, hops) triple is its own dev family. That is 7 templates × 9 triples = 63 families.
+A cell is one template, one note/dose pair, one value form, one distractor count and one alias-hop count.
+The default grid is dose 0 only for ``none`` and doses 1 to 3 for a note, distractors {3, 5, 8} and hops
+{1, 2, 3}, with no line-bucket axis. That is what ``configs/gen/tier1.yaml`` produces, and a fixed seed
+repeats it. A short-program gen config, or ``doses`` / ``e0_distractors`` / ``line_buckets`` (CLI
+``--doses``, ``--distractors``, ``--line-buckets``), restricts the grid so round 1 can target the cell the
+PI picks. The 1,200 dev items cover the active grid evenly (each cell once, then a balanced remainder).
+Distractors and hops sit in the family skeleton, so each (template, distractors, hops) triple is its own
+dev family. On the default grid that is 7 templates × 9 triples = 63 families.
 """
 from __future__ import annotations
 
@@ -25,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from rc.gen.factors import n_slots, sample_cell
+from rc.gen.factors import is_short_config, line_buckets, n_slots, sample_cell, short_params_for
 from rc.gen.oracle import Oracle, OracleError
 from rc.gen.render import render_program
 from rc.gen.rivals import PRIOR_VALUE, _swap_key, operator_suffix, prefix_and_suffix
@@ -54,6 +58,121 @@ RIVAL_ORDER = ("none", "stale_note", "stale_plus_recipient_update", "wrong_key",
 STALE_RIVALS = frozenset({"stale_note", "stale_plus_recipient_update"})
 
 
+def legacy_grid(cfg: dict[str, Any]) -> bool:
+    """True when this config must keep the original E0 grid (doses 1..3, distractors 3/5/8, no buckets).
+
+    ``configs/gen/tier1.yaml`` stores ``dose`` and ``distractors`` as ranges for the triad sampler.
+    Those keys are not the E0 grid. An explicit ``doses`` list, ``e0_distractors``, ``line_buckets``,
+    or a short-program ``program_lines`` grid opts into the restricted cell.
+    """
+    if cfg.get("doses") is not None or cfg.get("e0_distractors") is not None or cfg.get("line_buckets") is not None:
+        return False
+    return not is_short_config(cfg)
+
+
+def note_dose_pairs(cfg: dict[str, Any]) -> tuple[tuple[str, int], ...]:
+    """``(note, dose)`` pairs. Dose 0 is only paired with ``none``. Default is doses 1, 2 and 3."""
+    raw = cfg.get("doses")
+    if raw is None:
+        return NOTE_DOSES
+    doses = tuple(int(d) for d in raw)
+    if not doses or any(d < 1 or d > 3 for d in doses):
+        raise ValueError(f"doses must be integers in 1..3, got {raw!r}")
+    return (("none", 0),) + tuple((note, dose) for note in ("stale_wrong", "stale_correct") for dose in doses)
+
+
+def distractor_values(cfg: dict[str, Any]) -> tuple[int, ...]:
+    """Distractor counts on the E0 grid. Short configs list the values; tier1's ``[3, 8]`` is not this axis."""
+    raw = cfg.get("e0_distractors")
+    if raw is None and is_short_config(cfg):
+        raw = cfg.get("distractors")
+    if raw is None:
+        return DISTRACTORS
+    vals = tuple(int(x) for x in raw)
+    if not vals:
+        raise ValueError("distractors must be a non-empty list")
+    return vals
+
+
+def hop_values(cfg: dict[str, Any]) -> tuple[int, ...]:
+    """Alias hops. A short-program config lists the values it can actually render; the default stays 1, 2, 3."""
+    if is_short_config(cfg):
+        raw = cfg.get("alias_hops")
+        if raw is not None:
+            vals = tuple(int(x) for x in raw)
+            if vals:
+                return vals
+    return HOPS
+
+
+def bucket_values(cfg: dict[str, Any]) -> tuple[tuple[int, int], ...]:
+    """Line buckets, or empty when the generator must not filter on program length (the default)."""
+    raw = cfg.get("line_buckets")
+    if raw is None and is_short_config(cfg):
+        raw = line_buckets(cfg)
+    if not raw:
+        return ()
+    out: list[tuple[int, int]] = []
+    for pair in raw:
+        lo, hi = int(pair[0]), int(pair[1])
+        if lo > hi:
+            raise ValueError(f"line bucket {lo}..{hi} is inverted")
+        out.append((lo, hi))
+    return tuple(out)
+
+
+def apply_grid_overrides(
+    cfg: dict[str, Any],
+    *,
+    doses: str | None = None,
+    distractors: str | None = None,
+    line_buckets: str | None = None,
+) -> dict[str, Any]:
+    """Copy ``cfg`` with CLI overrides. ``None`` leaves that axis alone."""
+    out = dict(cfg)
+    if doses is not None:
+        out["doses"] = _csv_ints(doses, "doses")
+    if distractors is not None:
+        out["e0_distractors"] = _csv_ints(distractors, "distractors")
+    if line_buckets is not None:
+        buckets: list[list[int]] = []
+        for part in line_buckets.split(","):
+            piece = part.strip()
+            if not piece:
+                continue
+            lo_s, hi_s = piece.split("-", 1)
+            buckets.append([int(lo_s), int(hi_s)])
+        if not buckets:
+            raise ValueError("line buckets must list at least one lo-hi pair")
+        out["line_buckets"] = buckets
+    return out
+
+
+def _csv_ints(text: str, name: str) -> list[int]:
+    vals = [int(part) for part in text.split(",") if part.strip()]
+    if not vals:
+        raise ValueError(f"{name} must list at least one integer")
+    return vals
+
+
+def _sampler_cfg(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Config for ``sample_cell``. The default tier1 mapping is returned unchanged.
+
+    Short grids choose the line bucket on the slot. Flattening ``program_lines`` keeps ``sample_cell``
+    off its own random-bucket loop; the slot's bounds are applied when the program is rendered.
+    """
+    if not is_short_config(cfg):
+        return cfg
+    buckets = bucket_values(cfg)
+    if not buckets:
+        return cfg
+    flat = dict(cfg)
+    flat["program_lines"] = [min(lo for lo, _hi in buckets), max(hi for _lo, hi in buckets)]
+    if "dose" not in flat:
+        flat["dose"] = [0, 3]
+    return flat
+
+
 @dataclass(frozen=True)
 class Slot:
     """One balanced cell: the factors that define an E0 item's place in the grid."""
@@ -64,9 +183,17 @@ class Slot:
     value_form: str
     distractors: int
     alias_hops: int
+    line_lo: int | None = None
+    line_hi: int | None = None
 
-    def key(self) -> tuple[str, str, int, str, int, int]:
+    def factor_key(self) -> tuple[str, str, int, str, int, int]:
         return (self.template_id, self.note, self.dose, self.value_form, self.distractors, self.alias_hops)
+
+    def key(self) -> tuple[Any, ...]:
+        base: tuple[Any, ...] = self.factor_key()
+        if self.line_lo is None:
+            return base
+        return (*base, self.line_lo, self.line_hi)
 
 
 @dataclass
@@ -98,24 +225,42 @@ def templates_of(cfg: dict[str, Any]) -> list[str]:
     return ids
 
 
-def legal_cells(templates: Sequence[str]) -> list[tuple[str, str, int, str, int, int]]:
-    """Every legal combination, each once. Note and dose stay paired (dose 0 only on ``none``)."""
+def legal_cells(templates: Sequence[str], cfg: dict[str, Any] | None = None) -> list[tuple[Any, ...]]:
+    """Every legal combination, each once. Note and dose stay paired (dose 0 only on ``none``).
+
+    With no config, or with the default tier1 config, the axes are the original constants. A restricting
+    config adds that config's doses, distractor values and, when it has line buckets, one bucket axis.
+    """
+    if cfg is None or legacy_grid(cfg):
+        cells: list[tuple[Any, ...]] = []
+        for template, (note, dose), form, dist, hops in itertools.product(
+            templates, NOTE_DOSES, VALUE_FORMS, DISTRACTORS, HOPS
+        ):
+            cells.append((template, note, dose, form, dist, hops))
+        return cells
+    pairs = note_dose_pairs(cfg)
+    dists = distractor_values(cfg)
+    hops_axis = hop_values(cfg)
+    buckets = bucket_values(cfg)
     cells = []
-    for template, (note, dose), form, dist, hops in itertools.product(
-        templates, NOTE_DOSES, VALUE_FORMS, DISTRACTORS, HOPS
-    ):
-        cells.append((template, note, dose, form, dist, hops))
+    product = itertools.product(templates, pairs, VALUE_FORMS, dists, hops_axis, buckets or (None,))
+    for template, (note, dose), form, dist, hops, bucket in product:
+        if bucket is None:
+            cells.append((template, note, dose, form, dist, hops))
+        else:
+            lo, hi = bucket
+            cells.append((template, note, dose, form, dist, hops, lo, hi))
     return cells
 
 
-def _expand(cells: Sequence[tuple[str, str, int, str, int, int]], n: int) -> list[tuple[str, str, int, str, int, int]]:
+def _expand(cells: Sequence[tuple[Any, ...]], n: int) -> list[tuple[Any, ...]]:
     """``base`` copies of every cell, then ``extra`` cells chosen to keep each factor's counts even."""
     grid = list(cells)
     g = len(grid)
     if g == 0:
         raise ValueError("empty cell grid")
     base, extra = divmod(n, g)
-    chosen: list[tuple[str, str, int, str, int, int]] = grid * base
+    chosen: list[tuple[Any, ...]] = grid * base
     marg: dict[tuple[int, object], int] = {}
     for cell in chosen:
         for dim, val in enumerate(cell):
@@ -130,11 +275,21 @@ def _expand(cells: Sequence[tuple[str, str, int, str, int, int]], n: int) -> lis
     return chosen
 
 
-def _interleave(cells: Sequence[tuple[str, str, int, str, int, int]]) -> list[Slot]:
+def _slot_of(row: tuple[Any, ...]) -> Slot:
+    template, note, dose, form, dist, hops, *rest = row
+    if len(rest) == 2:
+        return Slot(template, note, int(dose), form, int(dist), int(hops), int(rest[0]), int(rest[1]))
+    if rest:
+        raise ValueError(f"bad E0 cell row {row!r}")
+    return Slot(template, note, int(dose), form, int(dist), int(hops))
+
+
+def _interleave(cells: Sequence[tuple[Any, ...]]) -> list[Slot]:
     """Round-robin over (template, note) so a prefix still contains every note and every template."""
     groups: dict[tuple[str, str], list[Slot]] = defaultdict(list)
-    for template, note, dose, form, dist, hops in cells:
-        groups[(template, note)].append(Slot(template, note, dose, form, dist, hops))
+    for row in cells:
+        slot = _slot_of(row)
+        groups[(slot.template_id, slot.note)].append(slot)
     for bucket in groups.values():
         bucket.sort(key=lambda s: (s.distractors, s.alias_hops, s.dose, s.value_form))
     pending = {key: list(bucket) for key, bucket in groups.items()}
@@ -151,7 +306,182 @@ def _interleave(cells: Sequence[tuple[str, str, int, str, int, int]]) -> list[Sl
 def build_slots(cfg: dict[str, Any], n: int) -> list[Slot]:
     if n < 1:
         raise ValueError("n must be positive")
-    return _interleave(_expand(legal_cells(templates_of(cfg)), n))
+    return _interleave(_expand(legal_cells(templates_of(cfg), cfg), n))
+
+
+def _template_base(template: str, cfg: dict[str, Any], split: str) -> FactorCell | None:
+    """One literals-safe cell for ``template``. Line count does not depend on the name slot."""
+    family = template.split(".", 1)[0]
+    probe = random.Random(0)
+    # Some templates cannot be drawn at hops=1 (the name/index sample is too small). Try 2 as well
+    # so a later replace_cell can still test the hop the cell asked for.
+    for hops in (1, 2):
+        for slot_i in range(n_slots(split)):
+            spec = FamilySpec(
+                template_id=template,
+                alias="alias",
+                distractors=0,
+                consumer="FRESH",
+                via_call=False,
+                alias_hops=hops,
+                slot=slot_i,
+            )
+            if split_of_family(spec.family_id) != split:
+                continue
+            try:
+                return sample_cell(
+                    family, probe, _sampler_cfg(cfg), split, spec=spec, index=0,
+                    value_form="written", stale_kind="stale_wrong",
+                )
+            except (RuntimeError, ValueError):
+                continue
+    return None
+
+
+def _shape_renders(
+    base: FactorCell,
+    *,
+    alias: str,
+    consumer: str,
+    via_call: bool,
+    distractors: int,
+    alias_hops: int,
+    dose: int,
+    value_form: str,
+    line_lo: int,
+    line_hi: int,
+    cfg: dict[str, Any],
+) -> bool:
+    note = "none" if dose == 0 else "stale_wrong"
+    try:
+        trial = replace_cell(
+            base,
+            alias=alias,  # type: ignore[arg-type]
+            consumer=consumer,  # type: ignore[arg-type]
+            via_call=via_call,
+            distractors=distractors,
+            alias_hops=alias_hops,
+            note=note,  # type: ignore[arg-type]
+            dose=dose,
+            note_value=None if dose == 0 else 40,
+            value_form=value_form,  # type: ignore[arg-type]
+            params={**dict(base.params), **short_params_for(line_lo, line_hi, cfg)},
+        )
+        render_program(trial)
+    except (RuntimeError, ValueError):
+        return False
+    return True
+
+
+def _ranked_skeletons(
+    base: FactorCell,
+    dist: int,
+    hops: int,
+    shapes: Sequence[tuple[int, str, int, int]],
+    cfg: dict[str, Any],
+) -> list[tuple[tuple[str, str, bool], int]]:
+    """Skeletons ordered by how many shapes they render. A perfect fit stops the search."""
+    ranked: list[tuple[tuple[str, str, bool], int]] = []
+    for via in (False, True):
+        for alias in ("alias", "copy"):
+            for consumer in ("FRESH", "SNAPSHOT"):
+                n_ok = sum(
+                    _shape_renders(
+                        base, alias=alias, consumer=consumer, via_call=via, distractors=dist, alias_hops=hops,
+                        dose=dose, value_form=form, line_lo=lo, line_hi=hi, cfg=cfg,
+                    )
+                    for dose, form, lo, hi in shapes
+                )
+                if n_ok:
+                    ranked.append(((alias, consumer, via), n_ok))
+    ranked.sort(key=lambda item: item[1], reverse=True)
+    return ranked
+
+
+def _spec_for_skeleton(
+    template: str,
+    dist: int,
+    hops: int,
+    skeleton: tuple[str, str, bool],
+    split: str,
+    taken: set[str],
+) -> FamilySpec | None:
+    alias, consumer, via = skeleton
+    for slot_i in range(n_slots(split)):
+        spec = FamilySpec(
+            template_id=template,
+            alias=alias,  # type: ignore[arg-type]
+            distractors=dist,
+            consumer=consumer,  # type: ignore[arg-type]
+            via_call=via,
+            alias_hops=hops,
+            slot=slot_i,
+        )
+        if split_of_family(spec.family_id) == split and spec.family_id not in taken:
+            return spec
+    return None
+
+
+def _shapes_of(rows: Sequence[tuple[Any, ...]]) -> list[tuple[int, str, int, int]]:
+    seen: list[tuple[int, str, int, int]] = []
+    for row in rows:
+        shape = (int(row[2]), str(row[3]), int(row[6]), int(row[7]))
+        if shape not in seen:
+            seen.append(shape)
+    return seen
+
+
+def _renderable_cells(rows: Sequence[tuple[Any, ...]], cfg: dict[str, Any], split: str) -> list[tuple[Any, ...]]:
+    """Drop cells whose program cannot land in the requested line bucket.
+
+    The default tier1 grid has no buckets and does not call this. A short bucket cannot hold every
+    template (R3 and ``R1.object_attr`` stay above 15 lines), so those cells are left out instead of
+    failing after ``MAX_DRAWS``.
+    """
+    groups: dict[tuple[str, int, int], list[tuple[Any, ...]]] = defaultdict(list)
+    for row in rows:
+        groups[(str(row[0]), int(row[4]), int(row[5]))].append(tuple(row))
+    kept: list[tuple[Any, ...]] = []
+    for (template, dist, hops), group in groups.items():
+        base = _template_base(template, cfg, split)
+        if base is None:
+            continue
+        shapes = _shapes_of(group)
+        chosen: tuple[str, str, bool] | None = None
+        for skeleton, _n_ok in _ranked_skeletons(base, dist, hops, shapes, cfg):
+            if _spec_for_skeleton(template, dist, hops, skeleton, split, set()) is not None:
+                chosen = skeleton
+                break
+        if chosen is None:
+            continue
+        alias, consumer, via = chosen
+        for row in group:
+            dose, form, lo, hi = int(row[2]), str(row[3]), int(row[6]), int(row[7])
+            if _shape_renders(
+                base, alias=alias, consumer=consumer, via_call=via, distractors=dist, alias_hops=hops,
+                dose=dose, value_form=form, line_lo=lo, line_hi=hi, cfg=cfg,
+            ):
+                kept.append(row)
+    return kept
+
+
+def _bounded_family(
+    template: str, dist: int, hops: int, slots: Sequence[Slot], cfg: dict[str, Any], split: str,
+    taken: set[str],
+) -> FamilySpec | None:
+    rows = [
+        (s.template_id, s.note, s.dose, s.value_form, s.distractors, s.alias_hops, s.line_lo, s.line_hi)
+        for s in slots
+        if (s.template_id, s.distractors, s.alias_hops) == (template, dist, hops) and s.line_lo is not None
+    ]
+    base = _template_base(template, cfg, split)
+    if base is None or not rows:
+        return None
+    for skeleton, _n_ok in _ranked_skeletons(base, dist, hops, _shapes_of(rows), cfg):
+        spec = _spec_for_skeleton(template, dist, hops, skeleton, split, taken)
+        if spec is not None:
+            return spec
+    return None
 
 
 def draw_families(
@@ -159,10 +489,20 @@ def draw_families(
 ) -> dict[tuple[str, int, int], FamilySpec]:
     """One dev family per (template, distractors, hops). The id is the Step 2 family hash."""
     keys = sorted({(s.template_id, s.distractors, s.alias_hops) for s in slots})
+    if any(s.line_lo is not None for s in slots):
+        taken: set[str] = set()
+        out: dict[tuple[str, int, int], FamilySpec] = {}
+        for template, dist, hops in keys:
+            bounded = _bounded_family(template, dist, hops, slots, cfg, split, taken)
+            if bounded is None:
+                raise RuntimeError(f"no {split} family for {template} distractors={dist} hops={hops}")
+            taken.add(bounded.family_id)
+            out[(template, dist, hops)] = bounded
+        return out
     rate = float(cfg["via_call_rate"])
     n_names = n_slots(split)
-    taken: set[str] = set()
-    out: dict[tuple[str, int, int], FamilySpec] = {}
+    taken = set()
+    out = {}
     for template, dist, hops in keys:
         spec: FamilySpec | None = None
         for _ in range(2000):
@@ -188,11 +528,17 @@ def draw_families(
 
 def make_plan(cfg: dict[str, Any], n: int, seed: int, split: str = "dev") -> tuple[Plan, random.Random]:
     rng = random.Random(seed)
-    slots = build_slots(cfg, n)
+    if legacy_grid(cfg) or not bucket_values(cfg):
+        slots = build_slots(cfg, n)
+    else:
+        cells = _renderable_cells(legal_cells(templates_of(cfg), cfg), cfg, split)
+        if not cells:
+            raise ValueError("no cell fits the requested doses, distractors and line buckets")
+        slots = _interleave(_expand(cells, n))
     return Plan(slots, draw_families(slots, rng, split, cfg)), rng
 
 
-def cell_counts(slots: Sequence[Slot]) -> Counter[tuple[str, str, int, str, int, int]]:
+def cell_counts(slots: Sequence[Slot]) -> Counter[tuple[Any, ...]]:
     return Counter(s.key() for s in slots)
 
 
@@ -301,6 +647,22 @@ def _finish(
     return {"item": item.model_dump(mode="json"), "rivals": rivals}
 
 
+def _render_final(
+    cell: FactorCell,
+    spec: FamilySpec,
+    slot: Slot,
+    split: str,
+    draw: int,
+) -> tuple[Program | None, list[dict[str, Any]]]:
+    """Render the final program. A short-bucket miss is a logged rejection; other configs re-raise."""
+    try:
+        return render_program(cell), []
+    except RuntimeError as exc:
+        if slot.line_lo is None:
+            raise
+        return None, [_rejection(spec, slot, split, draw, f"render:{type(exc).__name__}")]
+
+
 def _draw_once(
     oracle: Oracle,
     spec: FamilySpec,
@@ -320,9 +682,18 @@ def _draw_once(
         return None, [_rejection(spec, slot, split, draw, f"sample:{exc}")]
     placeholder_value = None if slot.note == "none" else 1
     draft = replace_cell(base, note=slot.note, dose=slot.dose, note_value=placeholder_value, value_form=slot.value_form)
+    if slot.line_lo is not None and slot.line_hi is not None:
+        draft = replace_cell(
+            draft,
+            params={**dict(draft.params), **short_params_for(slot.line_lo, slot.line_hi, cfg)},
+        )
     try:
         draft_program = render_program(draft)
         wrong = _swap_key(draft_program.query_expr, draft.queried, _other_key(draft))
+    except RuntimeError as exc:
+        if slot.line_lo is None:
+            raise
+        return None, [_rejection(spec, slot, split, draw, f"render:{type(exc).__name__}")]
     except (ValueError, KeyError, OracleError) as exc:
         return None, [_rejection(spec, slot, split, draw, f"render:{type(exc).__name__}")]
 
@@ -368,7 +739,10 @@ def _draw_once(
         if reason:
             return None, [_rejection(spec, slot, split, draw, reason, oracle=oracle_answer, stale=stale_answers[0])]
         cell = replace_cell(draft, note_value=v_true)
-        return _accept(cell, draft_program, render_program(cell), rivals, spec, slot, split, commit, draw, seen)
+        final, failed = _render_final(cell, spec, slot, split, draw)
+        if final is None:
+            return None, failed
+        return _accept(cell, draft_program, final, rivals, spec, slot, split, commit, draw, seen)
 
     # stale_wrong: keep the first executed candidate whose stale rival is not the oracle answer and
     # whose full rival map is scorable. A draw that never finds one is dropped and logged.
@@ -397,7 +771,10 @@ def _draw_once(
         return None, failures
     note_value, rivals = chosen
     cell = replace_cell(draft, note_value=note_value)
-    record, failed = _accept(cell, draft_program, render_program(cell), rivals, spec, slot, split, commit, draw, seen)
+    final, failed_render = _render_final(cell, spec, slot, split, draw)
+    if final is None:
+        return None, failed_render
+    record, failed = _accept(cell, draft_program, final, rivals, spec, slot, split, commit, draw, seen)
     if record is None:
         return None, failed
     return record, []
@@ -413,7 +790,7 @@ def sample_base(
     ops: Sequence[str],
 ) -> FactorCell:
     return sample_cell(
-        family, rng, cfg, split, spec=spec, value_form=slot.value_form, operator=rng.choice(list(ops)),
+        family, rng, _sampler_cfg(cfg), split, spec=spec, value_form=slot.value_form, operator=rng.choice(list(ops)),
         value_ok=value_ok_for(split), stale_kind="stale_wrong",
     )
 
@@ -434,7 +811,7 @@ def _accept(
         return None, [_rejection(spec, slot, split, draw, "note_changed_code")]
     if family_id_of(cell) != spec.family_id:
         return None, [_rejection(spec, slot, split, draw, "family_mismatch")]
-    if (cell.template_id, cell.note, cell.dose, cell.value_form, cell.distractors, cell.alias_hops) != slot.key():
+    if (cell.template_id, cell.note, cell.dose, cell.value_form, cell.distractors, cell.alias_hops) != slot.factor_key():
         return None, [_rejection(spec, slot, split, draw, "slot_mismatch")]
     if cell.names_pool != split or split_of_family(spec.family_id) != split:
         return None, [_rejection(spec, slot, split, draw, "split_mismatch")]
@@ -612,17 +989,27 @@ def dry_run_report(cfg: dict[str, Any], *, n: int = N_DEV, seed: int = 0, split:
     dists = Counter(s.distractors for s in plan.slots)
     hops = Counter(s.alias_hops for s in plan.slots)
     templates = Counter(s.template_id for s in plan.slots)
+    legacy = legacy_grid(cfg)
+    dist_order = DISTRACTORS if legacy else tuple(sorted(dists))
+    hop_order = HOPS if legacy else tuple(sorted(hops))
     lines = [
         f"e0-items dry run: {len(plan.slots)} {split} items, {len(plan.families)} families "
         "(no programs executed, no files written, no API)",
         "  notes            " + " ".join(f"{name}={notes[name]}" for name in ("none", "stale_wrong", "stale_correct")),
         f"  noted            stale_correct is {half:.1%} of noted items",
         "  value_form       " + " ".join(f"{name}={forms[name]}" for name in VALUE_FORMS),
-        "  distractors      " + " ".join(f"{k}={dists[k]}" for k in DISTRACTORS),
-        "  alias_hops       " + " ".join(f"{k}={hops[k]}" for k in HOPS),
+        "  distractors      " + " ".join(f"{k}={dists[k]}" for k in dist_order),
+        "  alias_hops       " + " ".join(f"{k}={hops[k]}" for k in hop_order),
         f"  templates        {len(templates)} ({', '.join(f'{k}={templates[k]}' for k in sorted(templates))})",
         f"  families         {len(plan.families)} (each hashes into {split})",
         f"  cell balance     max-min {span} on the full grid ({len(counts)} cells)",
         "  cost             Rs 0 (CPU planner only; no GPU and no paid API)",
     ]
+    if not legacy:
+        dose_vals = sorted({s.dose for s in plan.slots if s.note != "none"})
+        extra = ["  doses            " + " ".join(str(d) for d in dose_vals)]
+        buckets = sorted({(s.line_lo, s.line_hi) for s in plan.slots if s.line_lo is not None})
+        if buckets:
+            extra.append("  line_buckets     " + " ".join(f"{lo}-{hi}" for lo, hi in buckets))
+        lines = lines[:-1] + extra + lines[-1:]
     return lines

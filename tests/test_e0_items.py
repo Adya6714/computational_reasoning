@@ -1,6 +1,7 @@
 """E0 single items and the stage-0 frontier export."""
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import Counter
 from pathlib import Path
@@ -13,6 +14,7 @@ from rc.cli import app
 from rc.exp import e0_competence as e0
 from rc.gen.e0_items import (
     N_DEV,
+    apply_grid_overrides,
     cell_counts,
     drop_reason,
     dry_run_report,
@@ -36,6 +38,10 @@ from rc.gen.splits import split_of_family
 ROOT = Path(__file__).resolve().parents[1]
 CAMPAIGN = ROOT / "configs" / "campaigns" / "e0_round1.yaml"
 PROMPT = ROOT / "prereg" / "prompt.yaml"
+SHORT = ROOT / "configs" / "gen" / "tier1_short.yaml"
+# Frozen before doses / distractors / line buckets became configurable. Default tier1 + seed 0.
+DEFAULT_PLAN_SHA = "0ec1e063e9544dfc1dd8ad12a523c99be8151501e35754008da67030356ce7b6"
+DEFAULT_ITEMS_SHA = "35066dc429523527f6dc40963d64ba2b3277d0c7247a08ee432297567637662b"
 
 
 @pytest.fixture(scope="module")
@@ -202,3 +208,59 @@ def test_pairs_emit_none_twins_without_changing_balance(tmp_path: Path):
         for key in ("start", "inc", "target", "template_id", "value_form", "distractors", "alias_hops", "operator"):
             assert sc[key] == nc[key], key
         assert none_row["rivals"]["none"] == stale_row["rivals"]["none"]
+
+
+def _item_fingerprint(records: list[dict]) -> str:
+    rows = []
+    for rec in records:
+        rows.append({
+            "item_id": rec["item"]["item_id"],
+            "cell": rec["item"]["cell"],
+            "text": rec["item"]["program"]["text"],
+            "answer": rec["item"]["program"]["answer"],
+            "rivals": rec["rivals"],
+        })
+    blob = json.dumps(rows, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def test_default_config_matches_fixed_seed(tmp_path: Path):
+    """The configurable grid must not move the default tier1 items."""
+    cfg = load_config()
+    plan, _ = make_plan(cfg, N_DEV, seed=0, split="dev")
+    plan_blob = json.dumps([s.key() for s in plan.slots], separators=(",", ":"))
+    assert hashlib.sha256(plan_blob.encode()).hexdigest() == DEFAULT_PLAN_SHA
+    result = generate_e0_items(cfg, out_dir=tmp_path, n=14, seed=0, split="dev", commit="baseline")
+    assert _item_fingerprint(result.records) == DEFAULT_ITEMS_SHA
+    assert {r["item"]["cell"]["distractors"] for r in result.records} <= {3, 5, 8}
+
+
+def test_short_config_and_cli_restrict_dose_distractors_and_buckets(tmp_path: Path):
+    short = load_config(SHORT)
+    plan, _ = make_plan(short, n=63, seed=0, split="dev")
+    assert {s.distractors for s in plan.slots} <= {0, 1, 2, 3}
+    assert {(s.line_lo, s.line_hi) for s in plan.slots} == {(10, 15), (16, 22), (23, 30)}
+    restricted = apply_grid_overrides(short, doses="1", distractors="0", line_buckets="10-15")
+    result = generate_e0_items(restricted, out_dir=tmp_path, n=6, seed=1, split="dev", commit="test")
+    assert len(result.records) == 6
+    for rec in result.records:
+        cell = rec["item"]["cell"]
+        n_lines = len(rec["item"]["program"]["text"].splitlines())
+        assert 10 <= n_lines <= 15
+        assert cell["distractors"] == 0
+        if cell["note"] == "none":
+            assert cell["dose"] == 0
+        else:
+            assert cell["dose"] == 1
+    report = "\n".join(dry_run_report(restricted, n=12, seed=0))
+    assert "doses            1" in report
+    assert "10-15" in report
+    assert "0=" in report
+    runner = CliRunner()
+    cli = runner.invoke(
+        app,
+        ["gen", "e0-items", "--config", str(SHORT), "--doses", "1", "--distractors", "0,1",
+         "--line-buckets", "10-15", "--dry-run", "--n", "12"],
+    )
+    assert cli.exit_code == 0, cli.output
+    assert "10-15" in cli.output and "doses" in cli.output and "Rs 0" in cli.output

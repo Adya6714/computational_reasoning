@@ -230,17 +230,34 @@ def gen_e0_items(
             help="Also write pairs.jsonl.zst: each stale_wrong item plus its note=none twin (pair_id).",
         ),
     ] = False,
+    doses: Annotated[
+        str | None,
+        typer.Option("--doses", help="Note doses, comma-separated (default 1,2,3). Dose 0 stays on note=none."),
+    ] = None,
+    distractors: Annotated[
+        str | None,
+        typer.Option("--distractors", help="Distractor counts, comma-separated. The default grid is 3,5,8."),
+    ] = None,
+    line_buckets: Annotated[
+        str | None,
+        typer.Option("--line-buckets", help="Line buckets as lo-hi pairs, e.g. 10-15 or 10-15,23-30."),
+    ] = None,
     config: GenConfigOpt = DEFAULT_GEN_CONFIG,
 ) -> None:
     """Generate single E0 items (no triads, no donors) with oracle answers and rival edits."""
-    from rc.gen.e0_items import dry_run_report, generate_e0_items
+    from rc.gen.e0_items import apply_grid_overrides, dry_run_report, generate_e0_items
     from rc.gen.factors import load_config as load_gen_config
     from rc.gen.render import git_commit
     from rc.gen.splits import SPLITS
 
     if split not in SPLITS:
         raise typer.BadParameter(f"split must be one of {SPLITS}")
-    cfg = load_gen_config(config)
+    try:
+        cfg = apply_grid_overrides(
+            load_gen_config(config), doses=doses, distractors=distractors, line_buckets=line_buckets,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
     if dry_run:
         for line in dry_run_report(cfg, n=n, seed=seed, split=split):
             typer.echo(line)
