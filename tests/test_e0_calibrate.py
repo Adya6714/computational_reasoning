@@ -34,8 +34,11 @@ def test_calibrate_config_and_round_v2():
     v2 = yaml.safe_load(ROUND_V2.read_text(encoding="utf-8"))
     assert v2["prompt_id"] == "P1b"
     assert v2["requires_freeze"] == "G0-v2"
-    assert v2["items"]["filter"]["distractors"] == "PENDING-PI"
-    assert v2["gen_config"].endswith("tier1_short.yaml")
+    assert v2["items"]["filter"]["distractors"] == [0, 1]
+    assert v2["items"]["filter"]["value_form"] == ["written"]
+    assert v2["items"]["note_mix"] == {"stale_wrong": 1000, "none": 500, "stale_correct": 500}
+    assert v2["gen_config"].endswith("e0_round1_v2.yaml")
+    assert v2["seed"] == 101
 
 
 def test_tier2_short_config_is_short_grid():

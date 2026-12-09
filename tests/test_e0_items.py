@@ -264,3 +264,26 @@ def test_short_config_and_cli_restrict_dose_distractors_and_buckets(tmp_path: Pa
     )
     assert cli.exit_code == 0, cli.output
     assert "10-15" in cli.output and "doses" in cli.output and "Rs 0" in cli.output
+
+
+def test_round1_v2_pooled_cells_note_mix_and_family_keys():
+    from rc.gen.e0_items import design_family_keys
+
+    cfg = load_config(ROOT / "configs" / "gen" / "e0_round1_v2.yaml")
+    keys = design_family_keys(cfg)
+    assert len(keys) == 17
+    assert ("R1.alias_chain_fn", 1, 1) in keys
+    assert ("R3.nested_loop", 1, 1) not in keys  # d=1 only on 10-15; R3 cannot fit that bucket
+    plan, _ = make_plan(cfg, n=2000, seed=101, split="dev")
+    notes = note_summary(plan.slots)
+    assert notes == {"stale_wrong": 1000, "none": 500, "stale_correct": 500}
+    assert {s.value_form for s in plan.slots} == {"written"}
+    assert {s.dose for s in plan.slots if s.note != "none"} == {1}
+    cells = {(s.line_lo, s.line_hi, s.distractors) for s in plan.slots}
+    assert cells <= {(10, 15, 0), (10, 15, 1), (23, 30, 0)}
+    assert (23, 30, 1) not in cells
+    assert len(plan.families) == 17
+    gates = yaml.safe_load((ROOT / "prereg" / "gates_v2_proposed.yaml").read_text(encoding="utf-8"))
+    assert gates["status"] == "proposed"
+    assert gates["min_dev_families"] == 17
+    assert [tuple(k) for k in gates["family_keys"]] == keys

@@ -1,8 +1,16 @@
-# E0 round 1 after short-program / P1b calibration. Difficulty cells are PENDING-PI
-# until the calibrate band table is signed; then freeze as G0-v2.
+# E0 round 1 v2 after short-program / P1b / dose-1 calibration. Prepare for PI freeze as G0-v2.
+# Do not run the GPU campaign until G0-v2 is signed into prereg/ledger.jsonl.
 #
+# Item gen (CPU, Rs 0):
+#   uv run rc gen e0-items --config configs/gen/e0_round1_v2.yaml --n 2000 --seed 101 \
+#       --out store/e0_dev_v2
+# Dry-run cost (no GPU):
 #   uv run rc run score --config configs/campaigns/e0_round1_v2.yaml --dry-run
-#   uv run rc gen e0-items --config configs/gen/tier1_short.yaml --n 1200 --out store/e0_dev_v2
+#
+# Model pin: configs/models/qwen3-4b.yaml revision 1cfa9a7208912126459214e8b04321603b3df60c (D6).
+# Cells (pooled, not a full cartesian): [10,15]×distractors{0,1} and [23,30]×distractors{0}.
+# Calibration cites: store/runs/calib_v1 (P1b short grid) and store/runs/calib_dose1 (dose-1 cells).
+# Seed 101 is disjoint from calib seed 0; generation asserts no item_id / program-text overlap.
 
 experiment: e0
 name: e0_round1_v2
@@ -10,32 +18,34 @@ round: 1
 model: qwen3-4b
 model_init: pretrained
 device: cuda
-seed: 0
+seed: 101
 deterministic: true
 prompt_id: P1b
 enable_thinking: false
 max_new_tokens: 8
 
-# PI re-freezes as G0-v2 after choosing difficulty cells from the calibrate band table.
 requires_freeze: G0-v2
 
-gen_config: configs/gen/tier1_short.yaml
+gen_config: configs/gen/e0_round1_v2.yaml
+gen_seed: 101
 
 items:
   path: store/e0_dev_v2
   split: dev
-  n: 1200
+  n: 2000
   balance_by: [family, distractors, alias_hops]
   filter:
     family: [R1, R2, R3]
-    # PENDING-PI: fill from calibrate band table (clean >= 0.70 and 0.15 <= PERSIST <= 0.60).
-    distractors: PENDING-PI
+    distractors: [0, 1]
     alias_hops: [1, 2]
-    value_form: [computed, written]
+    value_form: [written]
     note: [none, stale_wrong, stale_correct]
-    dose: [0, 1, 2, 3]
-    # PENDING-PI: chosen line bucket(s) from calibrate, e.g. ["10-15"] or ["16-22"].
-    line_bucket: PENDING-PI
+    dose: [0, 1]
+  # Documentary: the generated set is these pooled cells only (see gen_config e0_cells).
+  pooled_cells:
+    - {line_bucket: [10, 15], distractors: [0, 1]}
+    - {line_bucket: [23, 30], distractors: [0]}
+  note_mix: {stale_wrong: 1000, none: 500, stale_correct: 500}
 
 per_item:
   generate: true
@@ -59,7 +69,7 @@ analysis:
   seed: 0
 
 budget:
-  line: "E0 round 1 v2 (P1b, tier1_short)"
+  line: "E0 round 1 v2 (P1b, tier1_short, written, dose 1, pooled cells)"
   line_rupees: 168
   stop_fraction: 0.8
   gpu: A100-40GB

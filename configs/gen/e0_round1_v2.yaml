@@ -1,0 +1,31 @@
+# E0 round 1 v2 item grid (short programs, written-only, dose 1, pooled cells).
+# Base factors match configs/gen/tier1_short.yaml; e0_* keys restrict the E0 single-item planner.
+#
+#   uv run rc gen e0-items --config configs/gen/e0_round1_v2.yaml --n 2000 --seed 101 \
+#       --out store/e0_dev_v2
+
+families: [R1, R2, R3]
+program_lines:
+  - [10, 15]
+  - [23, 30]
+distractors: [0, 1]
+alias_hops: [1, 2]
+via_call_rate: 0.5
+nested_rate: 0.5
+min_stale_gap_lines: null
+note: {none: 0.25, stale_wrong: 0.5, stale_correct: 0.25}
+dose: [0, 1]
+value_form: {written: 1.0}
+operators:
+  train: ["v-c", "v+c"]
+  heldout: ["v*3", "v+100", "v//5", "max(v,c)"]
+values: {start: [10, 89], inc: [10, 39]}
+
+# E0 planner overrides (not used by the triad sampler).
+doses: [1]
+value_forms: [written]
+e0_cells:
+  - {line_bucket: [10, 15], distractors: [0, 1]}
+  - {line_bucket: [23, 30], distractors: [0]}
+note_mix: {stale_wrong: 1000, none: 500, stale_correct: 500}
+assert_disjoint_calib: true

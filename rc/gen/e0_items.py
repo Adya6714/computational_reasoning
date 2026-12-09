@@ -24,7 +24,7 @@ import itertools
 import json
 import random
 from collections import Counter, defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -63,10 +63,11 @@ def legacy_grid(cfg: dict[str, Any]) -> bool:
 
     ``configs/gen/tier1.yaml`` stores ``dose`` and ``distractors`` as ranges for the triad sampler.
     Those keys are not the E0 grid. An explicit ``doses`` list, ``e0_distractors``, ``line_buckets``,
-    or a short-program ``program_lines`` grid opts into the restricted cell.
+    ``e0_cells``, ``value_forms``, ``note_mix``, or a short-program ``program_lines`` grid opts in.
     """
-    if cfg.get("doses") is not None or cfg.get("e0_distractors") is not None or cfg.get("line_buckets") is not None:
-        return False
+    for key in ("doses", "e0_distractors", "line_buckets", "e0_cells", "value_forms", "note_mix"):
+        if cfg.get(key) is not None:
+            return False
     return not is_short_config(cfg)
 
 
@@ -79,6 +80,18 @@ def note_dose_pairs(cfg: dict[str, Any]) -> tuple[tuple[str, int], ...]:
     if not doses or any(d < 1 or d > 3 for d in doses):
         raise ValueError(f"doses must be integers in 1..3, got {raw!r}")
     return (("none", 0),) + tuple((note, dose) for note in ("stale_wrong", "stale_correct") for dose in doses)
+
+
+def value_form_values(cfg: dict[str, Any]) -> tuple[str, ...]:
+    """Value forms on the E0 grid. Default is both; ``value_forms: [written]`` restricts the axis."""
+    raw = cfg.get("value_forms")
+    if raw is None:
+        return VALUE_FORMS
+    forms = tuple(str(x) for x in raw)
+    allowed = set(VALUE_FORMS)
+    if not forms or any(f not in allowed for f in forms):
+        raise ValueError(f"value_forms must be a non-empty subset of {sorted(allowed)}, got {raw!r}")
+    return forms
 
 
 def distractor_values(cfg: dict[str, Any]) -> tuple[int, ...]:
@@ -96,7 +109,7 @@ def distractor_values(cfg: dict[str, Any]) -> tuple[int, ...]:
 
 def hop_values(cfg: dict[str, Any]) -> tuple[int, ...]:
     """Alias hops. A short-program config lists the values it can actually render; the default stays 1, 2, 3."""
-    if is_short_config(cfg):
+    if is_short_config(cfg) or cfg.get("alias_hops") is not None:
         raw = cfg.get("alias_hops")
         if raw is not None:
             vals = tuple(int(x) for x in raw)
@@ -119,6 +132,73 @@ def bucket_values(cfg: dict[str, Any]) -> tuple[tuple[int, int], ...]:
             raise ValueError(f"line bucket {lo}..{hi} is inverted")
         out.append((lo, hi))
     return tuple(out)
+
+
+def pooled_bucket_dists(cfg: dict[str, Any]) -> tuple[tuple[tuple[int, int], int], ...] | None:
+    """Non-cartesian ``(line_bucket, distractors)`` pairs from ``e0_cells``, or None for a full product.
+
+    Each entry is ``{line_bucket: [lo, hi], distractors: [d0, ...]}``. Used when the PI pools
+    specific cells (e.g. 10–15 × {0,1} and 23–30 × {0}) instead of every bucket × distractor.
+    """
+    raw = cfg.get("e0_cells")
+    if raw is None:
+        return None
+    out: list[tuple[tuple[int, int], int]] = []
+    for row in raw:
+        bucket = row.get("line_bucket") or row.get("program_lines")
+        if bucket is None and "line_lo" in row and "line_hi" in row:
+            bucket = [row["line_lo"], row["line_hi"]]
+        if bucket is None or len(bucket) != 2:
+            raise ValueError(f"e0_cells entry needs line_bucket [lo, hi], got {row!r}")
+        lo, hi = int(bucket[0]), int(bucket[1])
+        if lo > hi:
+            raise ValueError(f"line bucket {lo}..{hi} is inverted")
+        dists = row.get("distractors")
+        if dists is None:
+            raise ValueError(f"e0_cells entry needs distractors, got {row!r}")
+        if isinstance(dists, int):
+            dists = [dists]
+        for dist in dists:
+            out.append(((lo, hi), int(dist)))
+    if not out:
+        raise ValueError("e0_cells is empty")
+    return tuple(out)
+
+
+def note_mix_of(cfg: dict[str, Any], n: int) -> dict[str, int] | None:
+    """Note counts when ``note_mix`` is set.
+
+    If the values already sum to ``n`` they are used as exact counts (round-1 v2: 1000/500/500).
+    Otherwise they are treated as weights and expanded to ``n`` with largest-remainder rounding.
+    """
+    raw = cfg.get("note_mix")
+    if raw is None:
+        return None
+    mix = {str(k): int(v) for k, v in dict(raw).items()}
+    allowed = {"none", "stale_wrong", "stale_correct"}
+    if set(mix) != allowed or any(v < 0 for v in mix.values()):
+        raise ValueError(f"note_mix must map {sorted(allowed)} to non-negative ints, got {raw!r}")
+    total = sum(mix.values())
+    if total == 0:
+        raise ValueError("note_mix sums to 0")
+    if total == n:
+        return mix
+    # Weights → counts via largest remainder so the three parts still sum to n.
+    exact = {k: n * v / total for k, v in mix.items()}
+    floors = {k: int(v) for k, v in exact.items()}
+    rem = n - sum(floors.values())
+    order = sorted(exact, key=lambda k: (exact[k] - floors[k], k), reverse=True)
+    for k in order[:rem]:
+        floors[k] += 1
+    return floors
+
+
+def design_family_keys(cfg: dict[str, Any], split: str = "dev") -> list[tuple[str, int, int]]:
+    """``(template_id, distractors, alias_hops)`` keys the grammar can render for this E0 grid."""
+    cells = legal_cells(templates_of(cfg), cfg)
+    if bucket_values(cfg) or pooled_bucket_dists(cfg) is not None:
+        cells = _renderable_cells(cells, cfg, split)
+    return sorted({(str(r[0]), int(r[4]), int(r[5])) for r in cells})
 
 
 def apply_grid_overrides(
@@ -229,28 +309,55 @@ def legal_cells(templates: Sequence[str], cfg: dict[str, Any] | None = None) -> 
     """Every legal combination, each once. Note and dose stay paired (dose 0 only on ``none``).
 
     With no config, or with the default tier1 config, the axes are the original constants. A restricting
-    config adds that config's doses, distractor values and, when it has line buckets, one bucket axis.
+    config adds that config's doses, value forms, distractor values and, when it has line buckets or
+    ``e0_cells``, a bucket axis (pooled cells are not a full cartesian product).
     """
+    cells: list[tuple[Any, ...]] = []
     if cfg is None or legacy_grid(cfg):
-        cells: list[tuple[Any, ...]] = []
         for template, (note, dose), form, dist, hops in itertools.product(
             templates, NOTE_DOSES, VALUE_FORMS, DISTRACTORS, HOPS
         ):
             cells.append((template, note, dose, form, dist, hops))
         return cells
     pairs = note_dose_pairs(cfg)
-    dists = distractor_values(cfg)
+    forms = value_form_values(cfg)
     hops_axis = hop_values(cfg)
+    pooled = pooled_bucket_dists(cfg)
+    if pooled is not None:
+        for template, (note, dose), form, hops, ((lo, hi), dist) in itertools.product(
+            templates, pairs, forms, hops_axis, pooled
+        ):
+            cells.append((template, note, dose, form, dist, hops, lo, hi))
+        return cells
+    dists = distractor_values(cfg)
     buckets = bucket_values(cfg)
-    cells = []
-    product = itertools.product(templates, pairs, VALUE_FORMS, dists, hops_axis, buckets or (None,))
-    for template, (note, dose), form, dist, hops, bucket in product:
+    for template, (note, dose), form, dist, hops, bucket in itertools.product(
+        templates, pairs, forms, dists, hops_axis, buckets or (None,)
+    ):
         if bucket is None:
             cells.append((template, note, dose, form, dist, hops))
         else:
             lo, hi = bucket
             cells.append((template, note, dose, form, dist, hops, lo, hi))
     return cells
+
+
+def _expand_note_mix(
+    cells: Sequence[tuple[Any, ...]], mix: Mapping[str, int]
+) -> list[tuple[Any, ...]]:
+    """Expand each note's sub-grid to the exact count in ``mix``, balancing factors within the note."""
+    by_note: dict[str, list[tuple[Any, ...]]] = defaultdict(list)
+    for row in cells:
+        by_note[str(row[1])].append(row)
+    chosen: list[tuple[Any, ...]] = []
+    for note, target in mix.items():
+        pool = by_note.get(note) or []
+        if target == 0:
+            continue
+        if not pool:
+            raise ValueError(f"note_mix asks for {target} {note} items but the grammar has none")
+        chosen.extend(_expand(pool, target))
+    return chosen
 
 
 def _expand(cells: Sequence[tuple[Any, ...]], n: int) -> list[tuple[Any, ...]]:
@@ -306,7 +413,10 @@ def _interleave(cells: Sequence[tuple[Any, ...]]) -> list[Slot]:
 def build_slots(cfg: dict[str, Any], n: int) -> list[Slot]:
     if n < 1:
         raise ValueError("n must be positive")
-    return _interleave(_expand(legal_cells(templates_of(cfg), cfg), n))
+    cells = legal_cells(templates_of(cfg), cfg)
+    mix = note_mix_of(cfg, n)
+    expanded = _expand_note_mix(cells, mix) if mix is not None else _expand(cells, n)
+    return _interleave(expanded)
 
 
 def _template_base(template: str, cfg: dict[str, Any], split: str) -> FactorCell | None:
@@ -528,13 +638,16 @@ def draw_families(
 
 def make_plan(cfg: dict[str, Any], n: int, seed: int, split: str = "dev") -> tuple[Plan, random.Random]:
     rng = random.Random(seed)
-    if legacy_grid(cfg) or not bucket_values(cfg):
+    needs_bucket = bool(bucket_values(cfg) or pooled_bucket_dists(cfg) is not None)
+    if legacy_grid(cfg) or not needs_bucket:
         slots = build_slots(cfg, n)
     else:
         cells = _renderable_cells(legal_cells(templates_of(cfg), cfg), cfg, split)
         if not cells:
             raise ValueError("no cell fits the requested doses, distractors and line buckets")
-        slots = _interleave(_expand(cells, n))
+        mix = note_mix_of(cfg, n)
+        expanded = _expand_note_mix(cells, mix) if mix is not None else _expand(cells, n)
+        slots = _interleave(expanded)
     return Plan(slots, draw_families(slots, rng, split, cfg)), rng
 
 
@@ -900,6 +1013,60 @@ def emit_attribution_pairs(
     return out
 
 
+def calib_fingerprints(roots: Sequence[str | Path]) -> tuple[set[str], set[str], set[int]]:
+    """Item ids, program texts and seeds found under calibration run folders (if present)."""
+    ids: set[str] = set()
+    texts: set[str] = set()
+    seeds: set[int] = set()
+    for root in roots:
+        base = Path(root)
+        if not base.is_dir():
+            continue
+        for path in base.rglob("items.jsonl"):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                item = row.get("item") or row
+                ids.add(str(item["item_id"]))
+                texts.add(str(item["program"]["text"]))
+        for path in base.rglob("manifest.json"):
+            man = json.loads(path.read_text(encoding="utf-8"))
+            cfg = man.get("config") or {}
+            for key in (man.get("seed"), cfg.get("seed")):
+                if isinstance(key, int):
+                    seeds.add(key)
+        cal = base / "calibrate.json"
+        if cal.is_file():
+            doc = json.loads(cal.read_text(encoding="utf-8"))
+            if isinstance(doc.get("seed"), int):
+                seeds.add(int(doc["seed"]))
+    return ids, texts, seeds
+
+
+def assert_disjoint_from_calib(
+    records: Sequence[dict[str, Any]],
+    *,
+    seed: int,
+    calib_roots: Sequence[str | Path],
+) -> None:
+    """Refuse overlap with calibration item_ids / program texts; else require a different seed."""
+    ids, texts, seeds = calib_fingerprints(calib_roots)
+    if not ids and not texts and not seeds:
+        return
+    if seeds and seed in seeds:
+        raise AssertionError(f"gen seed {seed} collides with calibration seeds {sorted(seeds)}")
+    hit_ids = sorted({r["item"]["item_id"] for r in records} & ids)
+    hit_texts = sorted(
+        {r["item"]["program"]["text"] for r in records} & texts, key=lambda t: t[:40]
+    )
+    if hit_ids or hit_texts:
+        raise AssertionError(
+            f"fresh items overlap calibration store: {len(hit_ids)} item_ids, "
+            f"{len(hit_texts)} program texts"
+        )
+
+
 def generate_e0_items(
     cfg: dict[str, Any],
     *,
@@ -911,6 +1078,7 @@ def generate_e0_items(
     echo: Callable[[str], None] | None = None,
     max_draws: int = MAX_DRAWS,
     pairs: bool = False,
+    calib_roots: Sequence[str | Path] | None = None,
 ) -> E0GenResult:
     """Accept ``n`` items and write ``items.jsonl.zst`` plus ``rejections.jsonl``.
 
@@ -947,6 +1115,14 @@ def generate_e0_items(
             if echo:
                 echo(f"pairs: {len(pair_rows)} rows "
                      f"({sum(1 for r in pair_rows if r.get('pair_role') == 'stale_wrong')} stale_wrong twins)")
+    if calib_roots is not None:
+        assert_disjoint_from_calib(records, seed=seed, calib_roots=calib_roots)
+    elif cfg.get("assert_disjoint_calib"):
+        assert_disjoint_from_calib(
+            records,
+            seed=seed,
+            calib_roots=[Path("store/runs/calib_v1"), Path("store/runs/calib_dose1")],
+        )
     files: dict[str, Path] = {}
     files["items"] = write_split_file(split, out_dir, "items.jsonl.zst", zstd_jsonl(records))
     log = "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n" for row in rejections)
@@ -997,11 +1173,12 @@ def dry_run_report(cfg: dict[str, Any], *, n: int = N_DEV, seed: int = 0, split:
         "(no programs executed, no files written, no API)",
         "  notes            " + " ".join(f"{name}={notes[name]}" for name in ("none", "stale_wrong", "stale_correct")),
         f"  noted            stale_correct is {half:.1%} of noted items",
-        "  value_form       " + " ".join(f"{name}={forms[name]}" for name in VALUE_FORMS),
+        "  value_form       " + " ".join(f"{name}={forms[name]}" for name in sorted(forms)),
         "  distractors      " + " ".join(f"{k}={dists[k]}" for k in dist_order),
         "  alias_hops       " + " ".join(f"{k}={hops[k]}" for k in hop_order),
         f"  templates        {len(templates)} ({', '.join(f'{k}={templates[k]}' for k in sorted(templates))})",
         f"  families         {len(plan.families)} (each hashes into {split})",
+        f"  family_keys      {', '.join(f'{t}|d={d}|h={h}' for t, d, h in sorted(plan.families))}",
         f"  cell balance     max-min {span} on the full grid ({len(counts)} cells)",
         "  cost             Rs 0 (CPU planner only; no GPU and no paid API)",
     ]
@@ -1011,5 +1188,13 @@ def dry_run_report(cfg: dict[str, Any], *, n: int = N_DEV, seed: int = 0, split:
         buckets = sorted({(s.line_lo, s.line_hi) for s in plan.slots if s.line_lo is not None})
         if buckets:
             extra.append("  line_buckets     " + " ".join(f"{lo}-{hi}" for lo, hi in buckets))
+        pooled = pooled_bucket_dists(cfg)
+        if pooled is not None:
+            extra.append(
+                "  e0_cells         "
+                + " ".join(f"{lo}-{hi}×d={dist}" for (lo, hi), dist in pooled)
+            )
+        if cfg.get("note_mix") is not None:
+            extra.append("  note_mix         " + " ".join(f"{k}={notes[k]}" for k in ("none", "stale_wrong", "stale_correct")))
         lines = lines[:-1] + extra + lines[-1:]
     return lines
