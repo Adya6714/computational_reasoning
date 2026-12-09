@@ -47,7 +47,7 @@ runs:
     gen_config: configs/gen/tier1_short.yaml
     line_buckets: [[16, 22]]
     distractors: [1]
-    notes: [none]
+    notes: [none, stale_wrong, stale_correct]
     n_per_cell: 20
     budget:
       n_params: 7.0e9
@@ -58,7 +58,7 @@ runs:
     gen_config: configs/gen/tier1_short.yaml
     line_buckets: [[16, 22]]
     distractors: [1]
-    notes: [none]
+    notes: [none, stale_wrong, stale_correct]
     n_per_cell: 20
     budget:
       n_params: 7.0e9
@@ -69,7 +69,7 @@ runs:
     gen_config: configs/gen/tier1_short.yaml
     line_buckets: [[16, 22]]
     distractors: [1]
-    notes: [none]
+    notes: [none, stale_wrong, stale_correct]
     n_per_cell: 20
     budget:
       n_params: 7.0e9
