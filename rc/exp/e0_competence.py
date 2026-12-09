@@ -1297,14 +1297,36 @@ def analyse(run_dirs: Sequence[str | Path], out: str | Path, root: Path = ROOT) 
     return metrics
 
 
-def check_gate(gate: str, metrics: Mapping[str, Any], root: Path = ROOT) -> tuple[str, list[dict[str, Any]]]:
-    """Evaluate a gate's criteria in prereg/gates.yaml against metrics; returns (overall, rows)."""
+def resolve_gates_file(
+    cfg: Mapping[str, Any] | None = None,
+    gates_file: str | Path | None = None,
+) -> str | Path | None:
+    """CLI ``gates_file`` wins; else campaign ``gates_file``; else the report default."""
+    if gates_file is not None:
+        return gates_file
+    if cfg and cfg.get("gates_file"):
+        return str(cfg["gates_file"])
+    return None
+
+
+def check_gate(
+    gate: str,
+    metrics: Mapping[str, Any],
+    root: Path = ROOT,
+    gates_file: str | Path | None = None,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Evaluate a gate's criteria against metrics; returns (overall, rows).
+
+    ``gates_file`` defaults to ``prereg/gates.yaml`` (see ``rc.analysis.report.gates_path``).
+    """
     from rc.analysis import report
 
-    gates = report._yaml(root / "prereg" / "gates.yaml")
+    gpath = report.gates_path(gates_file, root)
+    gates = report._yaml(gpath)
     spec = (gates.get("gates") or {}).get(gate)
     if spec is None:
-        raise KeyError(f"gate {gate!r} is not defined in prereg/gates.yaml")
+        rel = gpath.relative_to(root) if gpath.is_relative_to(root) else gpath
+        raise KeyError(f"gate {gate!r} is not defined in {rel}")
     thresholds = report._yaml(root / "prereg" / "thresholds.yaml")
     rows = [report.evaluate(c, metrics, thresholds) for c in spec.get("criteria") or []]
     return report.overall(rows), rows

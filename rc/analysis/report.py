@@ -1,4 +1,4 @@
-"""Build a gate report, docs/gates/<gate>.md, from prereg/gates.yaml, prereg/thresholds.yaml and run folders.
+"""Build a gate report, docs/gates/<gate>.md, from a gates YAML, prereg/thresholds.yaml and run folders.
 
 Each run folder may hold:
 
@@ -8,7 +8,8 @@ Each run folder may hold:
 - ``tables.md``: the gate's own tables and figures, copied into a tables section;
 - ``redteam.md``: red-team notes, copied into the red-team section.
 
-A gate in gates.yaml has a title, a list of criteria and an optional list of red-team questions.
+A gate file (default ``prereg/gates.yaml``; campaigns may set ``gates_file``) has a title, a list of
+criteria and an optional list of red-team questions.
 Each criterion has an id, a metric, an op (>=, >, <=, <, ==), a threshold (a number, or a dotted key
 into thresholds.yaml) and optionally ``stat: value | lo | hi`` (default value). The report ends with
 a blank PI decision line for the PI to sign.
@@ -31,11 +32,18 @@ from rc.common.manifest import ROOT
 OPS = {">=": operator.ge, ">": operator.gt, "<=": operator.le, "<": operator.lt, "==": operator.eq}
 STATS = ("value", "lo", "hi")
 PASS, FAIL, MISSING, UNSET = "pass", "fail", "missing", "threshold not set"
+DEFAULT_GATES_FILE = "prereg/gates.yaml"
 
 
 def _yaml(path: Path) -> dict[str, Any]:
     data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
     return data if isinstance(data, dict) else {}
+
+
+def gates_path(gates_file: str | Path | None = None, root: Path = ROOT) -> Path:
+    """Resolve a gates YAML path; default ``prereg/gates.yaml`` under ``root``."""
+    rel = Path(gates_file) if gates_file else Path(DEFAULT_GATES_FILE)
+    return rel if rel.is_absolute() else Path(root) / rel
 
 
 def resolve_threshold(value: Any, thresholds: Mapping[str, Any]) -> float | None:
@@ -182,14 +190,21 @@ def render(gate: str, spec: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
     return "\n".join(lines)
 
 
-def build(gate: str, run_dirs: Sequence[str | Path], root: Path = ROOT, out: str | Path | None = None) -> Path:
+def build(
+    gate: str,
+    run_dirs: Sequence[str | Path],
+    root: Path = ROOT,
+    out: str | Path | None = None,
+    gates_file: str | Path | None = None,
+) -> Path:
     """Write the packet to ``out`` (default docs/gates/<gate>.md under root) and return its path."""
     root = Path(root)
-    gates_doc = _yaml(root / "prereg" / "gates.yaml")
+    gpath = gates_path(gates_file, root)
+    gates_doc = _yaml(gpath)
     thresholds_doc = _yaml(root / "prereg" / "thresholds.yaml")
     spec = (gates_doc.get("gates") or {}).get(gate)
     if spec is None:
-        raise KeyError(f"gate {gate!r} is not defined in prereg/gates.yaml")
+        raise KeyError(f"gate {gate!r} is not defined in {gpath.relative_to(root) if gpath.is_relative_to(root) else gpath}")
     runs = [load_run(d) for d in run_dirs]
     metrics = merge_metrics(runs)
     rows = [evaluate(c, metrics, thresholds_doc) for c in spec.get("criteria") or []]

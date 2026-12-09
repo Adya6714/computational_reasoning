@@ -274,9 +274,9 @@ def test_round1_v2_pooled_cells_note_mix_and_family_keys():
     assert len(keys) == 17
     assert ("R1.alias_chain_fn", 1, 1) in keys
     assert ("R3.nested_loop", 1, 1) not in keys  # d=1 only on 10-15; R3 cannot fit that bucket
-    plan, _ = make_plan(cfg, n=2000, seed=101, split="dev")
+    plan, _ = make_plan(cfg, n=3000, seed=101, split="dev")
     notes = note_summary(plan.slots)
-    assert notes == {"stale_wrong": 1000, "none": 500, "stale_correct": 500}
+    assert notes == {"stale_wrong": 2000, "none": 500, "stale_correct": 500}
     assert {s.value_form for s in plan.slots} == {"written"}
     assert {s.dose for s in plan.slots if s.note != "none"} == {1}
     cells = {(s.line_lo, s.line_hi, s.distractors) for s in plan.slots}
@@ -287,3 +287,39 @@ def test_round1_v2_pooled_cells_note_mix_and_family_keys():
     assert gates["status"] == "proposed"
     assert gates["min_dev_families"] == 17
     assert [tuple(k) for k in gates["family_keys"]] == keys
+    assert "3,000 dev items" in gates["gates"]["G0"]["description"]
+
+
+def test_assert_disjoint_from_calib_missing_overlap_and_pass(tmp_path, capsys):
+    from rc.gen.e0_items import assert_disjoint_from_calib
+
+    program = "x = 1\nprint(x)\n"
+    records = [{"item": {"item_id": "fresh-1", "program": {"text": program}}}]
+
+    missing = tmp_path / "missing_calib"
+    with pytest.raises(FileNotFoundError, match="missing or hold no items.jsonl"):
+        assert_disjoint_from_calib(records, seed=101, calib_roots=[missing])
+
+    empty = tmp_path / "empty_calib"
+    empty.mkdir()
+    with pytest.raises(FileNotFoundError, match="missing or hold no items.jsonl"):
+        assert_disjoint_from_calib(records, seed=101, calib_roots=[empty])
+
+    overlap = tmp_path / "overlap_calib"
+    (overlap / "run").mkdir(parents=True)
+    (overlap / "run" / "items.jsonl").write_text(
+        json.dumps({"item": {"item_id": "cal-1", "program": {"text": program}}}) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="program texts"):
+        assert_disjoint_from_calib(records, seed=101, calib_roots=[overlap])
+
+    ok = tmp_path / "ok_calib"
+    (ok / "run").mkdir(parents=True)
+    (ok / "run" / "items.jsonl").write_text(
+        json.dumps({"item": {"item_id": "cal-2", "program": {"text": "y = 2\nprint(y)\n"}}}) + "\n",
+        encoding="utf-8",
+    )
+    assert_disjoint_from_calib(records, seed=101, calib_roots=[ok])
+    out = capsys.readouterr().out
+    assert "checked against 1 calibration items, 0 overlapping ids, 0 overlapping program texts" in out

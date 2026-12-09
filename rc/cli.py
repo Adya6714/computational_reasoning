@@ -242,9 +242,17 @@ def gen_e0_items(
         str | None,
         typer.Option("--line-buckets", help="Line buckets as lo-hi pairs, e.g. 10-15 or 10-15,23-30."),
     ] = None,
+    allow_missing_calib: Annotated[
+        bool,
+        typer.Option(
+            "--allow-missing-calib",
+            help="If assert_disjoint_calib is set, warn instead of failing when calib roots are missing.",
+        ),
+    ] = False,
     config: GenConfigOpt = DEFAULT_GEN_CONFIG,
 ) -> None:
     """Generate single E0 items (no triads, no donors) with oracle answers and rival edits."""
+    from rc.common.hashing import sha256_file
     from rc.gen.e0_items import apply_grid_overrides, dry_run_report, generate_e0_items
     from rc.gen.factors import load_config as load_gen_config
     from rc.gen.render import git_commit
@@ -270,12 +278,25 @@ def gen_e0_items(
         raise typer.BadParameter("e0-items does not write the sealed test split")
     run_config = {
         **cfg, "command": "e0-items", "seed": seed, "split": split, "n": n, "device": "cpu", "pairs": pairs,
+        "allow_missing_calib": allow_missing_calib,
     }
     manifest = write_manifest(out, run_config)
     typer.echo(f"manifest: {manifest}")
-    result = generate_e0_items(
-        cfg, out_dir=out, n=n, seed=seed, split=split, commit=git_commit(), echo=typer.echo, pairs=pairs,
-    )
+    try:
+        result = generate_e0_items(
+            cfg,
+            out_dir=out,
+            n=n,
+            seed=seed,
+            split=split,
+            commit=git_commit(),
+            echo=typer.echo,
+            pairs=pairs,
+            allow_missing_calib=allow_missing_calib,
+        )
+    except (AssertionError, FileNotFoundError, RuntimeError, ValueError) as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
     notes: dict[str, int] = {}
     for row in result.records:
         note = row["item"]["cell"]["note"]
@@ -286,6 +307,8 @@ def gen_e0_items(
     )
     for name, path in result.files.items():
         typer.echo(f"  {name}: {path}")
+    items_path = result.files["items"]
+    typer.echo(f"sha256 items.jsonl.zst: {sha256_file(items_path)}")
     typer.echo("cost: Rs 0 (CPU only, no GPU, no API)")
     finish_manifest(manifest)
 
@@ -445,19 +468,26 @@ def analyse_report(
     out: OutOpt,
     runs: RunsOpt,
     more_runs: MoreRuns = None,
-    gate_name: Annotated[str, typer.Option("--gate", help="Gate in prereg/gates.yaml.")] = "G0",
+    gate_name: Annotated[str, typer.Option("--gate", help="Gate name in the gates file, for example G0.")] = "G0",
     packet: Annotated[Path | None, typer.Option(help="Packet path (default docs/gates/<gate>.md).")] = None,
+    gates_file: Annotated[
+        Path | None,
+        typer.Option("--gates-file", help="Gates YAML (default: campaign gates_file or prereg/gates.yaml)."),
+    ] = None,
 ) -> None:
     """Analyse run folders into --out (metrics, tables) and build the gate packet (runbook S6.8, S6.11)."""
     from rc.analysis import report
     from rc.exp import e0_competence as e0
 
     run_dirs = [*runs, *(more_runs or [])]
+    cfg = e0.run_config(run_dirs[0]) if run_dirs else {}
+    resolved = e0.resolve_gates_file(cfg, gates_file)
     manifest = write_manifest(out, {"command": "analyse report", "gate": gate_name,
+                                    "gates_file": str(resolved) if resolved else report.DEFAULT_GATES_FILE,
                                     "runs": [str(d) for d in run_dirs]})
     if gate_name == "G0":
         e0.analyse(run_dirs, out)
-    path = report.build(gate_name, [out, *run_dirs], out=packet)
+    path = report.build(gate_name, [out, *run_dirs], out=packet, gates_file=resolved)
     finish_manifest(manifest)
     typer.echo(f"analysis: {out}")
     typer.echo(f"packet: {path}")
@@ -521,16 +551,22 @@ def analyse_developmental(
 
 @gate.command("check")
 def gate_check(
-    gate_name: Annotated[str, typer.Argument(help="Gate name in prereg/gates.yaml, for example G0.")],
+    gate_name: Annotated[str, typer.Argument(help="Gate name in the gates file, for example G0.")],
     runs: RunsOpt,
     more_runs: MoreRuns = None,
+    gates_file: Annotated[
+        Path | None,
+        typer.Option("--gates-file", help="Gates YAML (default: campaign gates_file or prereg/gates.yaml)."),
+    ] = None,
 ) -> None:
     """Evaluate a gate's criteria on run folders. Exit 0 pass, 1 fail, 3 incomplete."""
     from rc.exp import e0_competence as e0
 
     run_dirs = [*runs, *(more_runs or [])]
     metrics = e0.metrics_for(run_dirs)
-    overall, rows = e0.check_gate(gate_name, metrics)
+    cfg = e0.run_config(run_dirs[0]) if run_dirs else {}
+    resolved = e0.resolve_gates_file(cfg, gates_file)
+    overall, rows = e0.check_gate(gate_name, metrics, gates_file=resolved)
     for r in rows:
         observed = "" if r["observed"] is None else f"{r['observed']:.4g}"
         typer.echo(f"{r['status']:18s} {r['id']:22s} {r['metric']:28s} {observed:>8s} {r['rule']}")

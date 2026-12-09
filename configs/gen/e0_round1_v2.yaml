@@ -1,8 +1,8 @@
 # E0 round 1 v2 item grid (short programs, written-only, dose 1, pooled cells).
 # Base factors match configs/gen/tier1_short.yaml; e0_* keys restrict the E0 single-item planner.
 #
-#   uv run rc gen e0-items --config configs/gen/e0_round1_v2.yaml --n 2000 --seed 101 \
-#       --out store/e0_dev_v2
+#   uv run rc gen e0-items --config configs/gen/e0_round1_v2.yaml --n 3000 --seed 101 \
+#       --out store/e0_dev_v2 --allow-missing-calib
 
 families: [R1, R2, R3]
 program_lines:
@@ -27,5 +27,5 @@ value_forms: [written]
 e0_cells:
   - {line_bucket: [10, 15], distractors: [0, 1]}
   - {line_bucket: [23, 30], distractors: [0]}
-note_mix: {stale_wrong: 1000, none: 500, stale_correct: 500}
+note_mix: {stale_wrong: 2000, none: 500, stale_correct: 500}
 assert_disjoint_calib: true

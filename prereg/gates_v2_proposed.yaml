@@ -44,7 +44,7 @@ gates:
   G0:
     title: Competence gate v2 (RQ3 precondition; short / P1b / dose-1 / written)
     description: >
-      2,000 dev items on the pooled short cells, written values, dose 1, P1b. Patching waits
+      3,000 dev items on the pooled short cells, written values, dose 1, P1b. Patching waits
       until stale notes produce both identifiable stale errors and justified updates
       (>= 15% each on dev families). Other-integer audit is other_integer only; broad other
       and wrong_key are reported per cell, not gated.

@@ -168,7 +168,7 @@ def pooled_bucket_dists(cfg: dict[str, Any]) -> tuple[tuple[tuple[int, int], int
 def note_mix_of(cfg: dict[str, Any], n: int) -> dict[str, int] | None:
     """Note counts when ``note_mix`` is set.
 
-    If the values already sum to ``n`` they are used as exact counts (round-1 v2: 1000/500/500).
+    If the values already sum to ``n`` they are used as exact counts (round-1 v2: 2000/500/500).
     Otherwise they are treated as weights and expanded to ``n`` with largest-remainder rounding.
     """
     raw = cfg.get("note_mix")
@@ -1013,16 +1013,27 @@ def emit_attribution_pairs(
     return out
 
 
-def calib_fingerprints(roots: Sequence[str | Path]) -> tuple[set[str], set[str], set[int]]:
-    """Item ids, program texts and seeds found under calibration run folders (if present)."""
+DEFAULT_CALIB_ROOTS = (Path("store/runs/calib_v1"), Path("store/runs/calib_dose1"))
+
+
+def calib_fingerprints(roots: Sequence[str | Path]) -> tuple[set[str], set[str], set[int], int, list[str]]:
+    """Item ids, program texts, seeds, item count, and roots missing or without items.jsonl."""
     ids: set[str] = set()
     texts: set[str] = set()
     seeds: set[int] = set()
+    n_items = 0
+    problems: list[str] = []
     for root in roots:
         base = Path(root)
+        label = str(root)
         if not base.is_dir():
+            problems.append(label)
             continue
-        for path in base.rglob("items.jsonl"):
+        item_files = list(base.rglob("items.jsonl"))
+        if not item_files:
+            problems.append(label)
+            continue
+        for path in item_files:
             for line in path.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
                     continue
@@ -1030,6 +1041,7 @@ def calib_fingerprints(roots: Sequence[str | Path]) -> tuple[set[str], set[str],
                 item = row.get("item") or row
                 ids.add(str(item["item_id"]))
                 texts.add(str(item["program"]["text"]))
+                n_items += 1
         for path in base.rglob("manifest.json"):
             man = json.loads(path.read_text(encoding="utf-8"))
             cfg = man.get("config") or {}
@@ -1041,7 +1053,7 @@ def calib_fingerprints(roots: Sequence[str | Path]) -> tuple[set[str], set[str],
             doc = json.loads(cal.read_text(encoding="utf-8"))
             if isinstance(doc.get("seed"), int):
                 seeds.add(int(doc["seed"]))
-    return ids, texts, seeds
+    return ids, texts, seeds, n_items, problems
 
 
 def assert_disjoint_from_calib(
@@ -1049,11 +1061,27 @@ def assert_disjoint_from_calib(
     *,
     seed: int,
     calib_roots: Sequence[str | Path],
+    allow_missing_calib: bool = False,
+    echo: Callable[[str], None] | None = None,
 ) -> None:
-    """Refuse overlap with calibration item_ids / program texts; else require a different seed."""
-    ids, texts, seeds = calib_fingerprints(calib_roots)
-    if not ids and not texts and not seeds:
-        return
+    """Refuse overlap with calibration item_ids / program texts; else require a different seed.
+
+    If any configured calib root is missing or holds no ``items.jsonl``, raise unless
+    ``allow_missing_calib`` is set (loud warning, then check against whatever is present).
+    """
+    ids, texts, seeds, n_items, problems = calib_fingerprints(calib_roots)
+    if problems:
+        detail = (
+            "calibration root(s) missing or hold no items.jsonl: "
+            + ", ".join(problems)
+        )
+        if not allow_missing_calib:
+            raise FileNotFoundError(detail)
+        msg = f"WARNING: --allow-missing-calib: {detail}; checking against present roots only"
+        if echo is not None:
+            echo(msg)
+        else:
+            print(msg)
     if seeds and seed in seeds:
         raise AssertionError(f"gen seed {seed} collides with calibration seeds {sorted(seeds)}")
     hit_ids = sorted({r["item"]["item_id"] for r in records} & ids)
@@ -1065,6 +1093,14 @@ def assert_disjoint_from_calib(
             f"fresh items overlap calibration store: {len(hit_ids)} item_ids, "
             f"{len(hit_texts)} program texts"
         )
+    msg = (
+        f"checked against {n_items} calibration items, "
+        f"{len(hit_ids)} overlapping ids, {len(hit_texts)} overlapping program texts"
+    )
+    if echo is not None:
+        echo(msg)
+    else:
+        print(msg)
 
 
 def generate_e0_items(
@@ -1079,6 +1115,7 @@ def generate_e0_items(
     max_draws: int = MAX_DRAWS,
     pairs: bool = False,
     calib_roots: Sequence[str | Path] | None = None,
+    allow_missing_calib: bool = False,
 ) -> E0GenResult:
     """Accept ``n`` items and write ``items.jsonl.zst`` plus ``rejections.jsonl``.
 
@@ -1115,13 +1152,16 @@ def generate_e0_items(
             if echo:
                 echo(f"pairs: {len(pair_rows)} rows "
                      f"({sum(1 for r in pair_rows if r.get('pair_role') == 'stale_wrong')} stale_wrong twins)")
-    if calib_roots is not None:
-        assert_disjoint_from_calib(records, seed=seed, calib_roots=calib_roots)
-    elif cfg.get("assert_disjoint_calib"):
+    roots = list(calib_roots) if calib_roots is not None else (
+        list(DEFAULT_CALIB_ROOTS) if cfg.get("assert_disjoint_calib") else []
+    )
+    if roots:
         assert_disjoint_from_calib(
             records,
             seed=seed,
-            calib_roots=[Path("store/runs/calib_v1"), Path("store/runs/calib_dose1")],
+            calib_roots=roots,
+            allow_missing_calib=allow_missing_calib,
+            echo=echo,
         )
     files: dict[str, Path] = {}
     files["items"] = write_split_file(split, out_dir, "items.jsonl.zst", zstd_jsonl(records))

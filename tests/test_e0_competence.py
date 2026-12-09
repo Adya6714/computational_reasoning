@@ -292,6 +292,27 @@ def test_check_gate_pass_and_fail():
     assert e0.check_gate("G0", {**good, "max_cell_other_rate": None})[0] == "incomplete"
 
 
+def test_gates_file_routing_v2_vs_legacy():
+    from rc.analysis import report
+
+    campaign = yaml.safe_load((ROOT / "configs" / "campaigns" / "e0_round1_v2.yaml").read_text(encoding="utf-8"))
+    assert campaign["gates_file"] == "prereg/gates_v2_proposed.yaml"
+    assert report.gates_path(campaign["gates_file"]) == ROOT / "prereg" / "gates_v2_proposed.yaml"
+    assert report.gates_path(None) == ROOT / "prereg" / "gates.yaml"
+
+    metrics = {
+        "clean_acc": {"value": 0.8},
+        "persist_rate": {"value": 0.3},
+        "justified_update_rate": {"value": 0.4},
+        "scorable_persist_trials": 400,
+        "scorable_persist_families": 17,
+        "max_cell_other_rate": 0.1,
+    }
+    assert e0.check_gate("G0", metrics, gates_file="prereg/gates_v2_proposed.yaml")[0] == "pass"
+    assert e0.check_gate("G0", metrics)[0] == "fail"
+    assert e0.resolve_gates_file(campaign) == "prereg/gates_v2_proposed.yaml"
+
+
 def test_cli_gate_check_exit_codes(tmp_path):
     good = {"clean_acc": {"value": 0.8}, "persist_rate": {"value": 0.3}, "justified_update_rate": {"value": 0.4},
             "scorable_persist_trials": 400, "scorable_persist_families": 35, "max_cell_other_rate": 0.1}

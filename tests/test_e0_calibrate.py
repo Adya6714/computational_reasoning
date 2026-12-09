@@ -36,7 +36,9 @@ def test_calibrate_config_and_round_v2():
     assert v2["requires_freeze"] == "G0-v2"
     assert v2["items"]["filter"]["distractors"] == [0, 1]
     assert v2["items"]["filter"]["value_form"] == ["written"]
-    assert v2["items"]["note_mix"] == {"stale_wrong": 1000, "none": 500, "stale_correct": 500}
+    assert v2["items"]["note_mix"] == {"stale_wrong": 2000, "none": 500, "stale_correct": 500}
+    assert v2["items"]["n"] == 3000
+    assert v2["gates_file"] == "prereg/gates_v2_proposed.yaml"
     assert v2["gen_config"].endswith("e0_round1_v2.yaml")
     assert v2["seed"] == 101
 

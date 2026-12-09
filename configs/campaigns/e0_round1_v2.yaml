@@ -2,8 +2,8 @@
 # Do not run the GPU campaign until G0-v2 is signed into prereg/ledger.jsonl.
 #
 # Item gen (CPU, Rs 0):
-#   uv run rc gen e0-items --config configs/gen/e0_round1_v2.yaml --n 2000 --seed 101 \
-#       --out store/e0_dev_v2
+#   uv run rc gen e0-items --config configs/gen/e0_round1_v2.yaml --n 3000 --seed 101 \
+#       --out store/e0_dev_v2 --allow-missing-calib
 # Dry-run cost (no GPU):
 #   uv run rc run score --config configs/campaigns/e0_round1_v2.yaml --dry-run
 #
@@ -26,13 +26,15 @@ max_new_tokens: 8
 
 requires_freeze: G0-v2
 
+gates_file: prereg/gates_v2_proposed.yaml
+
 gen_config: configs/gen/e0_round1_v2.yaml
 gen_seed: 101
 
 items:
   path: store/e0_dev_v2
   split: dev
-  n: 2000
+  n: 3000
   balance_by: [family, distractors, alias_hops]
   filter:
     family: [R1, R2, R3]
@@ -45,7 +47,7 @@ items:
   pooled_cells:
     - {line_bucket: [10, 15], distractors: [0, 1]}
     - {line_bucket: [23, 30], distractors: [0]}
-  note_mix: {stale_wrong: 1000, none: 500, stale_correct: 500}
+  note_mix: {stale_wrong: 2000, none: 500, stale_correct: 500}
 
 per_item:
   generate: true
