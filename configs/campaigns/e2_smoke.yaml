@@ -12,6 +12,8 @@ model: pythia-70m-deduped
 device: cpu
 local_files_only: true
 seed: 0
+# Pythia does not solve the task; keep all triads for plumbing smoke.
+filter_recipients: false
 
 dev_units: tests/fixtures/e2_triads_dev.jsonl
 train_units: tests/fixtures/e2_triads_train.jsonl

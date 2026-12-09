@@ -7,6 +7,7 @@ experiment: e2
 model: qwen3-4b
 device: cuda
 seed: 0
+filter_recipients: true
 
 triads_file: triads_e2.jsonl.zst
 random_seeds: 20

@@ -647,6 +647,59 @@ def clean_rows(engine: Engine, prep: Prepared) -> list[dict[str, Any]]:
     return _rows(t, CLEAN_META, "clean", res, DONORS, [-1], "none")
 
 
+def recipient_oracle_answer(triad: Triad) -> int:
+    """Oracle printed answer for the recipient: ``program.answer`` when set, else the ``none`` prediction."""
+    ans = triad.recipient.program.answer
+    if ans is not None:
+        return int(ans)
+    return int(_predictions(triad)["none"][0])
+
+
+def recipient_matches_oracle(engine: Engine, prep: Prepared) -> tuple[bool, int | None]:
+    """Unpatched free generation of the recipient; True when the parsed answer equals the oracle answer."""
+    oracle = recipient_oracle_answer(prep.triad)
+    rec = prep.ids["recipient"]
+    reqs = [Request(None, {"none": oracle})]
+    res = engine.run(rec, len(rec) - 1, reqs, lambda v, g0, ng: nullcontext(), gen=True)[0][0]
+    return res.value == oracle, res.value
+
+
+def filter_competent_recipients(
+    engine: Engine,
+    prepared: Sequence[Prepared],
+    log: Callable[[str], None] = print,
+) -> tuple[list[Prepared], dict[str, Any]]:
+    """Keep triads whose unpatched recipient answer equals the oracle; report excluded counts per family."""
+    kept: list[Prepared] = []
+    excluded_by_family: Counter[str] = Counter()
+    total_by_family: Counter[str] = Counter()
+    for prep in prepared:
+        fam = prep.triad.family_id
+        total_by_family[fam] += 1
+        ok, _value = recipient_matches_oracle(engine, prep)
+        if ok:
+            kept.append(prep)
+        else:
+            excluded_by_family[fam] += 1
+    n_total = len(prepared)
+    n_excl = n_total - len(kept)
+    rate_by_family = {fam: excluded_by_family[fam] / total_by_family[fam] for fam in total_by_family}
+    report: dict[str, Any] = {
+        "n_total": n_total,
+        "n_kept": len(kept),
+        "n_excluded": n_excl,
+        "exclude_rate": (n_excl / n_total) if n_total else 0.0,
+        "excluded_by_family": dict(excluded_by_family),
+        "exclude_rate_by_family": rate_by_family,
+    }
+    log(f"recipient filter: kept {report['n_kept']}/{n_total} "
+        f"(excluded {n_excl}, rate {report['exclude_rate']:.1%})")
+    for fam, rate in sorted(rate_by_family.items()):
+        if excluded_by_family.get(fam):
+            log(f"  family {fam}: excluded {excluded_by_family[fam]}/{total_by_family[fam]} ({rate:.1%})")
+    return kept, report
+
+
 def run_conditions(
     engine: Engine, prep: Prepared, iv: Intervention, conditions: Sequence[str] = CONDITIONS,
     n_seeds: int = hooks.N_CONTROL_SEEDS, seed: int = 0, non_candidate_lines: Sequence[str] = ("note_1", "snap"),
@@ -1248,18 +1301,26 @@ def run_sweep(loaded, cfg: dict[str, Any], triads: Sequence[Triad], out: Path, s
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     d = out / "sweep"
     d.mkdir(parents=True, exist_ok=True)
+    preps = [prepare(loaded, t, layers) for t in triads]
+    if bool(cfg.get("filter_recipients", True)):
+        kept, filt = filter_competent_recipients(engine, preps, log=log)
+    else:
+        kept, filt = list(preps), {"n_total": len(preps), "n_kept": len(preps), "n_excluded": 0,
+                                   "exclude_rate": 0.0, "excluded_by_family": {}, "exclude_rate_by_family": {},
+                                   "skipped": True}
+    (out / "recipient_filter.json").write_text(json.dumps(filt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     written = []
     t0 = time.time()
-    for k, t in enumerate(triads):
+    for k, prep in enumerate(kept):
+        t = prep.triad
         uid = make_unit_id(t.triad_id, t.operator)
         path = d / f"{uid}.s{i}of{n}.parquet"
         if not path.exists():
-            prep = prepare(loaded, t, layers)
             pd.DataFrame(sweep_unit(engine, prep, layers, cfg["positions"], cfg["kinds"])).to_parquet(path)
             engine.reset()
         written.append(path)
         rate = (k + 1) / max(time.time() - t0, 1e-9) * 60
-        log(f"sweep {k + 1}/{len(triads)} units, {rate:.1f}/min, eta {(len(triads) - k - 1) / max(rate, 1e-9):.1f} min")
+        log(f"sweep {k + 1}/{len(kept)} units, {rate:.1f}/min, eta {(len(kept) - k - 1) / max(rate, 1e-9):.1f} min")
     return written
 
 
@@ -1320,12 +1381,21 @@ def run_localize(
     rows_dir.mkdir(exist_ok=True)
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     layers = sorted({iv.layer for iv in ivs})
+    preps = [prepare(loaded, t, layers) for t in triads]
+    if bool(cfg.get("filter_recipients", True)):
+        kept, filt = filter_competent_recipients(engine, preps, log=log)
+    else:
+        kept, filt = list(preps), {"n_total": len(preps), "n_kept": len(preps), "n_excluded": 0,
+                                   "exclude_rate": 0.0, "excluded_by_family": {}, "exclude_rate_by_family": {},
+                                   "skipped": True}
+    (out / "recipient_filter.json").write_text(json.dumps(filt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    kept_ids = {make_unit_id(p.triad.triad_id, p.triad.operator): p.triad for p in kept}
     t0 = time.time()
-    for k, t in enumerate(triads):
+    for k, prep in enumerate(kept):
+        t = prep.triad
         uid = make_unit_id(t.triad_id, t.operator)
         path = rows_dir / f"{uid}.parquet"
         if not path.exists():
-            prep = prepare(loaded, t, layers)
             rows = clean_rows(engine, prep)
             for iv in ivs:
                 rows += run_conditions(engine, prep, iv, cfg["conditions"], int(cfg["random_seeds"]),
@@ -1333,8 +1403,8 @@ def run_localize(
             pd.DataFrame(rows).to_parquet(path)
             engine.reset()
         rate = (k + 1) / max(time.time() - t0, 1e-9) * 60
-        log(f"localize {k + 1}/{len(triads)} units, {rate:.1f}/min")
-    return summarize_localize(out, cfg, by_id, loaded.cfg)
+        log(f"localize {k + 1}/{len(kept)} units, {rate:.1f}/min")
+    return summarize_localize(out, cfg, kept_ids, loaded.cfg)
 
 
 def summarize_localize(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad], model_cfg: Any) -> dict[str, Any]:
@@ -1424,21 +1494,29 @@ def frozen_intervention(sites: dict[str, Any], root: Path = ROOT) -> Interventio
 def run_test(loaded, cfg: dict[str, Any], triads: Sequence[Triad], iv: Intervention, out: Path,
              log: Callable[[str], None] = print) -> dict[str, Any]:
     """S7.7 at the frozen site: targeted patch, every control, both directions, generation and margins."""
-    by_id = {make_unit_id(t.triad_id, t.operator): t for t in triads}
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     rows_dir = out / "rows"
     rows_dir.mkdir(parents=True, exist_ok=True)
-    for k, t in enumerate(triads):
+    preps = [prepare(loaded, t, [iv.layer], [iv.site]) for t in triads]
+    if bool(cfg.get("filter_recipients", True)):
+        kept, filt = filter_competent_recipients(engine, preps, log=log)
+    else:
+        kept, filt = list(preps), {"n_total": len(preps), "n_kept": len(preps), "n_excluded": 0,
+                                   "exclude_rate": 0.0, "excluded_by_family": {}, "exclude_rate_by_family": {},
+                                   "skipped": True}
+    (out / "recipient_filter.json").write_text(json.dumps(filt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    by_id = {make_unit_id(p.triad.triad_id, p.triad.operator): p.triad for p in kept}
+    for k, prep in enumerate(kept):
+        t = prep.triad
         uid = make_unit_id(t.triad_id, t.operator)
         path = rows_dir / f"{uid}.parquet"
         if not path.exists():
-            prep = prepare(loaded, t, [iv.layer], [iv.site])
             rows = clean_rows(engine, prep) + run_conditions(
                 engine, prep, iv, cfg["conditions"], int(cfg["random_seeds"]), int(cfg["seed"]),
                 cfg["non_candidate_lines"])
             pd.DataFrame(rows).to_parquet(path)
             engine.reset()
-        log(f"test {k + 1}/{len(triads)} units")
+        log(f"test {k + 1}/{len(kept)} units")
     return summarize_test(out, cfg, by_id)
 
 

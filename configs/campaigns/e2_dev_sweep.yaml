@@ -13,6 +13,8 @@ experiment: e2
 model: qwen3-4b
 device: cuda
 seed: 0
+# Drop recipients that fail the unpatched oracle check before any patching.
+filter_recipients: true
 
 dev_units: store/dev/e2_units/triads_e2.jsonl.zst     # rc e2 units --split dev --per-family 3 --pick 2
 train_units: store/train/e2_units/triads_e2_train.jsonl.zst   # training-operator triads for DAS
