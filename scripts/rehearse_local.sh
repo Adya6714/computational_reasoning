@@ -229,7 +229,7 @@ if rate is None:
                 continue
             n += 1
             row = json.loads(line)
-            parsed = row.get("parsed")
+            parsed = (row.get("gen_label") != "format_failure") if "gen_label" in row else row.get("parsed")
             if parsed is None:
                 parsed = row.get("scorable")
             gen = row.get("generation")

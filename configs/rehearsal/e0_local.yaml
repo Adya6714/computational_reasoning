@@ -10,7 +10,7 @@ deterministic: false
 prompt_id: P1
 enable_thinking: false
 max_new_tokens: 8
-requires_freeze: null
+requires_freeze: G0
 local_files_only: true
 
 items:
