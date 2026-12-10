@@ -48,8 +48,10 @@ def _refuse_non_train_path(path: Path) -> None:
 
 
 def _refuse_test_path(path: Path) -> None:
+    from rc.analysis.sealed import SEALED_DIR
+
     parts = set(path.resolve().parts)
-    hit = sorted({"test", "sealed", "test_sealed"} & parts)
+    hit = sorted({"test", "sealed", SEALED_DIR.name} & parts)
     if hit:
         raise ValueError(f"e4-items refuses test/sealed path parts {hit}: {path}")
 
