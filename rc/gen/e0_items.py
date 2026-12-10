@@ -1016,8 +1016,15 @@ def emit_attribution_pairs(
 DEFAULT_CALIB_ROOTS = (Path("store/runs/calib_v1"), Path("store/runs/calib_dose1"))
 
 
+def _calib_item_rows(path: Path) -> list[dict[str, Any]]:
+    """Rows from a calibration items.jsonl or items.jsonl.zst file."""
+    if path.name.endswith(".zst"):
+        return read_zstd_jsonl(path)
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
 def calib_fingerprints(roots: Sequence[str | Path]) -> tuple[set[str], set[str], set[int], int, list[str]]:
-    """Item ids, program texts, seeds, item count, and roots missing or without items.jsonl."""
+    """Item ids, program texts, seeds, item count, and roots missing or without items.jsonl(.zst)."""
     ids: set[str] = set()
     texts: set[str] = set()
     seeds: set[int] = set()
@@ -1029,15 +1036,12 @@ def calib_fingerprints(roots: Sequence[str | Path]) -> tuple[set[str], set[str],
         if not base.is_dir():
             problems.append(label)
             continue
-        item_files = list(base.rglob("items.jsonl"))
+        item_files = sorted({*base.rglob("items.jsonl"), *base.rglob("items.jsonl.zst")})
         if not item_files:
             problems.append(label)
             continue
         for path in item_files:
-            for line in path.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
-                row = json.loads(line)
+            for row in _calib_item_rows(path):
                 item = row.get("item") or row
                 ids.add(str(item["item_id"]))
                 texts.add(str(item["program"]["text"]))

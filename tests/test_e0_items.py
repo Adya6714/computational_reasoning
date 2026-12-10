@@ -290,6 +290,39 @@ def test_round1_v2_pooled_cells_note_mix_and_family_keys():
     assert "3,000 dev items" in gates["gates"]["G0"]["description"]
 
 
+def test_calib_fingerprints_reads_items_jsonl_zst(tmp_path):
+    from rc.gen.e0_items import calib_fingerprints
+    from rc.gen.splits import zstd_jsonl
+
+    root = tmp_path / "calib_zst"
+    (root / "run").mkdir(parents=True)
+    rows = [
+        {"item": {"item_id": "cal-zst-1", "program": {"text": "z = 3\nprint(z)\n"}}},
+        {"item_id": "cal-zst-2", "program": {"text": "w = 4\nprint(w)\n"}},
+    ]
+    (root / "run" / "items.jsonl.zst").write_bytes(zstd_jsonl(rows))
+    ids, texts, _seeds, n_items, problems = calib_fingerprints([root])
+    assert problems == []
+    assert n_items == 2
+    assert ids == {"cal-zst-1", "cal-zst-2"}
+    assert texts == {"z = 3\nprint(z)\n", "w = 4\nprint(w)\n"}
+
+    mixed = tmp_path / "calib_mixed"
+    (mixed / "plain").mkdir(parents=True)
+    (mixed / "plain" / "items.jsonl").write_text(
+        json.dumps({"item": {"item_id": "cal-plain", "program": {"text": "y = 2\nprint(y)\n"}}}) + "\n",
+        encoding="utf-8",
+    )
+    (mixed / "packed").mkdir()
+    (mixed / "packed" / "items.jsonl.zst").write_bytes(
+        zstd_jsonl([{"item": {"item_id": "cal-packed", "program": {"text": "x = 1\nprint(x)\n"}}}])
+    )
+    ids, texts, _seeds, n_items, problems = calib_fingerprints([mixed])
+    assert problems == []
+    assert n_items == 2
+    assert ids == {"cal-plain", "cal-packed"}
+
+
 def test_assert_disjoint_from_calib_missing_overlap_and_pass(tmp_path, capsys):
     from rc.gen.e0_items import assert_disjoint_from_calib
 

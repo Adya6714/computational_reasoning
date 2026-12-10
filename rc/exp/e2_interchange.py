@@ -271,13 +271,39 @@ def _item_from_row(row: dict[str, Any]):
     return Item.model_validate({k: row[k] for k in fields if k in row})
 
 
+def _sibling_items_names(triads_name: str) -> tuple[str, ...]:
+    """Item filenames that sit beside a generated triads file, derived from that file's prefix.
+
+    ``triads.jsonl.zst`` pairs with ``items.jsonl.zst`` / ``items.jsonl``. A sealed prefix such as
+    ``short_v2_triads.jsonl.zst`` pairs only with ``short_v2_items.jsonl.zst`` / ``short_v2_items.jsonl``.
+    An unprefixed items file is never a fallback for a prefixed triads file.
+    """
+    name = Path(triads_name).name
+    if name.endswith(".jsonl.zst"):
+        stem, suffixes = name[: -len(".jsonl.zst")], (".jsonl.zst", ".jsonl")
+    elif name.endswith(".jsonl"):
+        stem, suffixes = name[: -len(".jsonl")], (".jsonl", ".jsonl.zst")
+    else:
+        raise ValueError(f"{triads_name}: generated triads need a .jsonl or .jsonl.zst name")
+    if "triads" not in stem:
+        raise ValueError(f"{triads_name}: cannot derive the sibling items name from {stem!r}")
+    items_stem = stem.replace("triads", "items")
+    return tuple(f"{items_stem}{suffix}" for suffix in suffixes)
+
+
+def _sibling_items_path(path: Path) -> Path:
+    """Return the prefixed sibling items file, never an unprefixed items file as a fallback."""
+    expected = _sibling_items_names(path.name)
+    for name in expected:
+        candidate = path.parent / name
+        if candidate.is_file():
+            return candidate
+    raise ValueError(f"{path}: generated triads need {expected[0]} beside them")
+
+
 def _triads_from_generated(path: Path, rows: list[dict[str, Any]]) -> list[Triad]:
     """Rebuild full Triads from ``rc gen items`` output (triad rows plus sibling items)."""
-    items_path = path.parent / "items.jsonl.zst"
-    if not items_path.is_file():
-        items_path = path.parent / "items.jsonl"
-    if not items_path.is_file():
-        raise ValueError(f"{path}: generated triads need items.jsonl(.zst) beside them")
+    items_path = _sibling_items_path(path)
     if items_path.suffix == ".zst":
         from rc.gen.splits import read_zstd_jsonl
 
@@ -1908,6 +1934,15 @@ def _dry_run(cfg: dict[str, Any], only: str) -> None:
     if cfg.get("adapter"):
         typer.echo(f"adapter: {cfg['adapter']} (one E4 checkpoint; site and triads are unchanged; "
                    "multiply gpu_hours by the number of checkpoints)")
+    if only == "test" and "per_family" in cfg and "pick" in cfg:
+        per_family, pick = int(cfg["per_family"]), int(cfg["pick"])
+        n_test = int(cfg["cost"]["n_test_units"])
+        typer.echo(
+            f"test units: select_triads split=test per_family={per_family} pick={pick} "
+            f"operators=heldout seed={int(cfg.get('seed', 0))}; "
+            f"40 families x {per_family} x {pick} = {40 * per_family * pick}; "
+            f"cost.n_test_units={n_test}"
+        )
     _print_estimate(estimate(cfg, _model_layers(cfg)), only)
 
 
@@ -1927,8 +1962,20 @@ def _frozen_test_inputs(cfg: dict[str, Any], freeze: str, purpose: str) -> tuple
             f"expected one {want} in the sealed split, found {len(paths)}; "
             "refusing to fall back to the old long-program test file"
         )
-    units = [t for t in read_triads(paths[0]) if t.operator in HELDOUT_OPERATORS]
+    units, _report = select_test_units(read_triads(paths[0]), cfg)
     return units, iv
+
+
+def select_test_units(triads: Sequence[Triad], cfg: dict[str, Any]) -> tuple[list[Triad], dict[str, Any]]:
+    """Select sealed test units the same way ``rc e2 units`` selects dev units."""
+    return select_triads(
+        triads,
+        split="test",
+        per_family=int(cfg["per_family"]),
+        pick=int(cfg["pick"]),
+        operators=HELDOUT_OPERATORS,
+        seed=int(cfg.get("seed", 0)),
+    )
 
 
 @app.command("units")

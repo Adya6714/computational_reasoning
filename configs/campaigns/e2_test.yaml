@@ -4,7 +4,7 @@
 # PI creates them (writes sealed files and ledger hashes; do not run from an agent lane):
 #
 #   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split test \
-#       --families 40 --per-family 3 --seed 0 --out store/test_v2 --no-traces
+#       --families 40 --per-family 5 --seed 0 --out store/test_v2 --no-traces
 #
 # That writes short_v2_triads.jsonl.zst (sealed_prefix short_v2_ on the v2 generator). e2 test
 # refuses any other name, including the old long-program triads_e2.jsonl.zst.
@@ -19,6 +19,8 @@ gen_config: configs/gen/tier1_short_v2.yaml
 device: cuda
 seed: 0
 filter_recipients: true
+per_family: 3
+pick: 2
 
 triads_file: short_v2_triads.jsonl.zst
 random_seeds: 20

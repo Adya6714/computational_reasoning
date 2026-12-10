@@ -152,6 +152,80 @@ def test_units_reads_generated_triads_beside_items(tmp_path):
     assert chosen and all(t["operator"] in e2.TRAIN_OPERATORS for t in chosen)
 
 
+def _write_generated(folder, triads, items_name, triads_name):
+    import zstandard
+
+    from rc.gen.items import item_rows, triad_row
+
+    items = [row for t in triads for row in item_rows(t)]
+    raw_items = "".join(json.dumps(r) + "\n" for r in items).encode()
+    raw_triads = "".join(json.dumps(triad_row(t)) + "\n" for t in triads).encode()
+    (folder / items_name).write_bytes(zstandard.ZstdCompressor().compress(raw_items))
+    (folder / triads_name).write_bytes(zstandard.ZstdCompressor().compress(raw_triads))
+    return items
+
+
+def test_generated_triads_use_prefixed_sibling_items_not_unprefixed(tmp_path):
+    triads = fx.train_triads()[:4]
+    folder = tmp_path / "sealed_style"
+    folder.mkdir()
+    _write_generated(folder, triads, "short_v2_items.jsonl.zst", "short_v2_triads.jsonl.zst")
+    decoy = fx.train_triads()[:2]
+    decoy_items = []
+    import zstandard
+
+    from rc.gen.items import item_rows
+
+    for t in decoy:
+        for row in item_rows(t):
+            row = dict(row)
+            row["item_id"] = "decoy-" + str(row["item_id"])
+            decoy_items.append(row)
+
+    (folder / "items.jsonl.zst").write_bytes(
+        zstandard.ZstdCompressor().compress("".join(json.dumps(r) + "\n" for r in decoy_items).encode())
+    )
+    (folder / "items.jsonl").write_text("".join(json.dumps(r) + "\n" for r in decoy_items), encoding="utf-8")
+    loaded = e2.read_triads(folder / "short_v2_triads.jsonl.zst")
+    assert [t.triad_id for t in loaded] == [t.triad_id for t in triads]
+    assert [t.recipient.item_id for t in loaded] == [t.recipient.item_id for t in triads]
+    assert all(not t.recipient.item_id.startswith("decoy-") for t in loaded)
+
+    missing = tmp_path / "missing_prefixed"
+    missing.mkdir()
+    _write_generated(missing, triads, "items.jsonl.zst", "short_v2_triads.jsonl.zst")
+    with pytest.raises(ValueError, match="short_v2_items"):
+        e2.read_triads(missing / "short_v2_triads.jsonl.zst")
+
+
+def _test_pool(n_families: int, n_triads: int, split: str = "test"):
+    pool = []
+    for f in range(n_families):
+        base = fx.triad(1, "v*3", split)
+        for k in range(n_triads):
+            pool.append(base.model_copy(update={"triad_id": f"t{f:02d}_{k}", "family_id": f"fam{f:02d}"}))
+    return pool
+
+
+def test_select_test_units_matches_dev_selection_count_and_families():
+    cfg = yaml.safe_load((e2.ROOT / "configs/campaigns/e2_test.yaml").read_text(encoding="utf-8"))
+    assert cfg["per_family"] == 3 and cfg["pick"] == 2
+    pool = _test_pool(40, 5)
+    chosen, report = e2.select_test_units(pool, {**cfg, "seed": cfg.get("seed", 0)})
+    assert report["n_units"] == len(chosen) == 240
+    assert report["n_families"] == 40
+    assert report["families_short"] == []
+    assert {t.family_id for t in chosen} == {f"fam{f:02d}" for f in range(40)}
+    assert all(t.split == "test" and t.operator in e2.HELDOUT_OPERATORS for t in chosen)
+    per_family = pd.Series([t.family_id for t in chosen]).value_counts()
+    assert set(per_family) == {cfg["per_family"] * cfg["pick"]}
+    small, small_report = e2.select_test_units(_test_pool(4, 5), cfg)
+    assert small_report["n_units"] == len(small) == 4 * 3 * 2
+    assert small_report["n_families"] == 4
+    header = (e2.ROOT / "configs/campaigns/e2_test.yaml").read_text(encoding="utf-8")
+    assert "--families 40 --per-family 5" in header
+
+
 def test_select_triads_takes_per_family_triads_with_pick_passing_heldout_operators():
     pool = [fx.triad(f, op, "dev") for f in range(12) for op in e2.HELDOUT_OPERATORS + e2.TRAIN_OPERATORS]
     pool += [fx.triad(f, "v*3", "train") for f in range(3)]
