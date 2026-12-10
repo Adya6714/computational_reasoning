@@ -5,6 +5,9 @@
 #   uv run rc e2 sweep    --config configs/campaigns/e2_dev_sweep.yaml --shard 2/3 --out store/runs/e2_dev_s2
 #   uv run rc e2 localize --config configs/campaigns/e2_dev_sweep.yaml \
 #       --sweep store/runs/e2_dev_s0 --sweep store/runs/e2_dev_s1 --sweep store/runs/e2_dev_s2 --out store/runs/e2_dev_loc
+#   uv run rc e2 localize --config configs/campaigns/e2_dev_sweep.yaml \
+#       --sweep store/runs/e2_dev_s0 --sweep store/runs/e2_dev_s1 --sweep store/runs/e2_dev_s2 \
+#       --das-from store/runs/e2_dev_loc/das --out store/runs/e2_dev_loc_reuse
 #   uv run rc e2 write-sites --run store/runs/e2_dev_loc
 #
 # Add --dry-run to any stage to print its cost estimate without loading the model.
@@ -43,6 +46,7 @@ das:
   steps: 200
 
 cost:
+  # Dry-run default when the dev units file is absent. The live pool size is the units file length.
   n_units: 120
   n_test_units: 120
   n_train_units: 180

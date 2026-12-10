@@ -330,6 +330,30 @@ def _triads_from_generated(path: Path, rows: list[dict[str, Any]]) -> list[Triad
     return out
 
 
+def resolve_units_path(path: str | Path) -> Path:
+    """Units path as given, or the same path under the repository root when the relative file is absent."""
+    p = Path(path)
+    if p.is_file():
+        return p
+    alt = ROOT / p
+    return alt if alt.is_file() else p
+
+
+def load_dev_units(cfg: dict[str, Any]) -> list[Triad]:
+    """Every unit in ``cfg["dev_units"]``. ``cost.n_units`` is a dry-run default and never caps the pool."""
+    return read_triads(resolve_units_path(cfg["dev_units"]))
+
+
+def units_file_count(path: str | Path | None) -> int | None:
+    """Number of units in a units file, or None when the path is unset or the file is absent."""
+    if not path:
+        return None
+    resolved = resolve_units_path(path)
+    if not resolved.is_file():
+        return None
+    return len(read_triads(resolved))
+
+
 def read_triads(path: str | Path) -> list[Triad]:
     """Triads from a JSONL file, zstd-compressed when the name ends in .zst.
 
@@ -1307,6 +1331,129 @@ def das_epochs(cfg: dict[str, Any], n_examples: int) -> int:
     return max(1, math.ceil(int(cfg["steps"]) * int(cfg["batch_size"]) / max(1, n_examples)))
 
 
+DAS_META_NAME = "fit_meta.json"
+
+
+def das_config_record(cfg: dict[str, Any]) -> dict[str, Any]:
+    """DAS settings that must match before a later localize may reuse fitted bases."""
+    das = dict(cfg.get("das") or {})
+    return {
+        "top_sites": int(das.get("top_sites", 5)),
+        "ranks": [int(r) for r in das.get("ranks", [1, 4, 16])],
+        "lr": float(das.get("lr", 1e-3)),
+        "batch_size": int(das.get("batch_size", 32)),
+        "steps": int(das.get("steps", 200)),
+        "epochs": None if das.get("epochs") is None else int(das["epochs"]),
+        "seed": int(cfg.get("seed", 0)),
+        "prompt_id": cfg_prompt_id(cfg),
+    }
+
+
+def das_candidate_sites(pairs: Sequence[tuple[int, str]], ranks: Sequence[int]) -> list[dict[str, Any]]:
+    return [{"layer": int(layer), "position": str(position), "ranks": [int(r) for r in ranks]}
+            for layer, position in pairs]
+
+
+def train_units_sha256(cfg: dict[str, Any]) -> str:
+    if not cfg.get("train_units"):
+        raise ValueError("train units file is missing: train_units is unset")
+    path = resolve_units_path(cfg["train_units"])
+    if not path.is_file():
+        raise ValueError(f"train units file is missing: {cfg['train_units']}")
+    return sha256_file(path)
+
+
+def model_revision_of(loaded, cfg: dict[str, Any]) -> str:
+    rev = getattr(getattr(loaded, "cfg", None), "revision", None)
+    if rev:
+        return str(rev)
+    from rc.run.model import load_cfg
+
+    return str(load_cfg(cfg["model"]).revision)
+
+
+def resolve_das_dir(path: str | Path) -> Path:
+    """Accept either a localize directory or its ``das`` folder."""
+    p = Path(path)
+    if (p / "das").is_dir() and not list(p.glob("*.npy")):
+        return p / "das"
+    return p
+
+
+def write_das_fit_meta(
+    das_dir: Path, cfg: dict[str, Any], revision: str, pairs: Sequence[tuple[int, str]],
+) -> dict[str, Any]:
+    files = {p.name: sha256_file(p) for p in sorted(das_dir.glob("*.npy"))}
+    try:
+        train_hash = train_units_sha256(cfg)
+    except ValueError:
+        train_hash = None
+    meta = {
+        "train_units_sha256": train_hash,
+        "model_revision": revision,
+        "das_config": das_config_record(cfg),
+        "candidate_sites": das_candidate_sites(pairs, cfg["das"]["ranks"]),
+        "files": files,
+    }
+    (das_dir / DAS_META_NAME).write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return meta
+
+
+def load_reusable_das(
+    source: str | Path, cfg: dict[str, Any], revision: str, pairs: Sequence[tuple[int, str]],
+) -> dict[str, Any]:
+    """Return reusable DAS files when train units, model revision, DAS config and candidate sites match."""
+    das_dir = resolve_das_dir(source)
+    meta_path = das_dir / DAS_META_NAME
+    if not meta_path.is_file():
+        raise ValueError(f"DAS reuse refused: {meta_path} is missing")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    want_sites = das_candidate_sites(pairs, cfg["das"]["ranks"])
+    checks = {
+        "train_units_sha256": train_units_sha256(cfg),
+        "model_revision": revision,
+        "das_config": das_config_record(cfg),
+        "candidate_sites": want_sites,
+    }
+    for key, want in checks.items():
+        got = meta.get(key)
+        if got != want:
+            raise ValueError(f"DAS reuse refused: {key} does not match ({got!r} != {want!r})")
+    files: dict[str, Path] = {}
+    hashes: dict[str, str] = {}
+    recorded = meta.get("files") or {}
+    for site in want_sites:
+        for rank in site["ranks"]:
+            name = f"L{site['layer']}.{site['position']}.das{rank}.npy"
+            path = das_dir / name
+            if not path.is_file():
+                raise ValueError(f"DAS reuse refused: missing fit {name}")
+            digest = sha256_file(path)
+            if name in recorded and recorded[name] != digest:
+                raise ValueError(f"DAS reuse refused: {name} sha256 does not match the recorded hash")
+            files[name] = path
+            hashes[name] = digest
+    return {
+        "source": Path(source).as_posix(),
+        "train_units_sha256": checks["train_units_sha256"],
+        "model_revision": revision,
+        "das_config": checks["das_config"],
+        "candidate_sites": want_sites,
+        "files": files,
+        "hashes": hashes,
+    }
+
+
+def record_manifest_fields(out: Path, **fields: Any) -> None:
+    """Add fields to this run's manifest without changing earlier provenance."""
+    path = out / MANIFEST_NAME
+    if not path.is_file():
+        return
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest.update(fields)
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
 def train_das(loaded, train_units: Sequence[Triad], layer: int, position: str, rank: int, cfg: dict[str, Any],
               seed: int = 0):
     from rc.run import das
@@ -1640,6 +1787,7 @@ def _thresholds(path: str | Path | None = None) -> dict[str, Any]:
 def run_localize(
     loaded, cfg: dict[str, Any], triads: Sequence[Triad], train_triads: Sequence[Triad],
     sweep_dirs: Sequence[Path], out: Path, log: Callable[[str], None] = print,
+    das_from: str | Path | None = None,
 ) -> dict[str, Any]:
     """S7.3 (top sites with every control), S7.4 (DAS) and S7.5 (site rule) on dev units."""
     import torch
@@ -1658,12 +1806,30 @@ def run_localize(
     das_dir = out / "das"
     das_dir.mkdir(exist_ok=True)
     pairs = list(dict.fromkeys((s["layer"], s["position"]) for s in top))[: int(das_cfg["top_sites"])]
+    revision = model_revision_of(loaded, cfg)
+    reused = None
+    if das_from is not None:
+        reused = load_reusable_das(das_from, cfg, revision, pairs)
+        log(f"DAS reuse from {reused['source']}: {len(reused['files'])} fits")
     das_log: list[dict[str, Any]] = []
+    reused_fits: list[dict[str, Any]] = []
     for layer, position in pairs:
         for rank in das_cfg["ranks"]:
             iv = Intervention("das", layer, position, int(rank))
             path = das_dir / f"{iv.id}.npy"
-            if path.exists():
+            if reused is not None:
+                src = reused["files"][path.name]
+                if path.exists():
+                    if sha256_file(path) != reused["hashes"][path.name]:
+                        raise ValueError(f"DAS reuse refused: existing {path.name} differs from the source fit")
+                else:
+                    shutil.copyfile(src, path)
+                if sha256_file(path) != reused["hashes"][path.name]:
+                    raise ValueError(f"DAS reuse refused: copied {path.name} does not match the source hash")
+                R = np.load(path)
+                reused_fits.append(dict(file=path.name, sha256=reused["hashes"][path.name],
+                                        source=src.as_posix(), source_sha256=reused["hashes"][path.name]))
+            elif path.exists():
                 R = np.load(path)
             else:
                 log(f"DAS {iv.id}")
@@ -1672,6 +1838,20 @@ def run_localize(
                 np.save(path, R)
                 das_log.append(dict(intervention=iv.id, losses=res.losses))
             ivs.append(replace(iv, R=torch.from_numpy(np.asarray(R, dtype=np.float32))))
+    write_das_fit_meta(das_dir, cfg, revision, pairs)
+    record_manifest_fields(
+        out,
+        n_dev_units=len(triads),
+        das_reuse=None if reused is None else {
+            "source": reused["source"],
+            "train_units_sha256": reused["train_units_sha256"],
+            "model_revision": reused["model_revision"],
+            "das_config": reused["das_config"],
+            "candidate_sites": reused["candidate_sites"],
+            "fits": reused_fits,
+            "hashes": reused["hashes"],
+        },
+    )
     plan = dict(top_sites=top, interventions=[iv.id for iv in ivs])
     plan_path = out / "plan.yaml"
     if plan_path.exists() and yaml.safe_load(plan_path.read_text(encoding="utf-8")) != plan:
@@ -2051,10 +2231,20 @@ def _print_estimate(est: dict[str, Any], only: str | None = None) -> None:
                    f"Rs {est['rupees_before_gst']:.0f} before GST, Rs {est['rupees_with_gst']:.0f} with GST")
 
 
-def _dry_run(cfg: dict[str, Any], only: str) -> None:
+def _dry_run(cfg: dict[str, Any], only: str, das_from: Path | None = None) -> None:
     if cfg.get("adapter"):
         typer.echo(f"adapter: {cfg['adapter']} (one E4 checkpoint; site and triads are unchanged; "
                    "multiply gpu_hours by the number of checkpoints)")
+    n_units = units_file_count(cfg.get("dev_units"))
+    n_train = units_file_count(cfg.get("train_units"))
+    if n_units is None:
+        typer.echo(f"dev units: file absent; dry-run default cost.n_units={int(cfg['cost']['n_units'])}")
+    else:
+        typer.echo(f"dev units: {n_units} from {cfg.get('dev_units')}")
+    if n_train is not None:
+        typer.echo(f"train units: {n_train} from {cfg.get('train_units')}")
+    if das_from is not None:
+        typer.echo(f"das-from: {das_from} (reuse is checked when localize runs; dry-run loads no model)")
     if only == "test" and "per_family" in cfg:
         per_family = int(cfg["per_family"])
         n_test = int(cfg["cost"]["n_test_units"])
@@ -2064,7 +2254,7 @@ def _dry_run(cfg: dict[str, Any], only: str) -> None:
             f"40 families x {per_family} = {40 * per_family}; "
             f"cost.n_test_units={n_test}"
         )
-    _print_estimate(estimate(cfg, _model_layers(cfg)), only)
+    _print_estimate(estimate(cfg, _model_layers(cfg), n_units=n_units, n_train_units=n_train), only)
 
 
 def _frozen_test_inputs(cfg: dict[str, Any], freeze: str, purpose: str) -> tuple[list[Triad], Intervention]:
@@ -2139,7 +2329,8 @@ def sweep_cmd(config: ConfigOpt, out: OutOpt,
     t0 = time.time()
     manifest = _start(out, {**cfg, "stage": "sweep", "shard": shard})
     loaded = load_model(cfg)
-    triads = read_triads(cfg["dev_units"])
+    triads = load_dev_units(cfg)
+    record_manifest_fields(out, n_dev_units=len(triads))
     run_sweep(loaded, cfg, triads, out, parse_shard(shard), log=typer.echo)
     _finish(manifest, cfg, t0)
     typer.echo(f"wrote {write_sums(out)}")
@@ -2150,16 +2341,28 @@ def localize_cmd(
     config: ConfigOpt, out: OutOpt,
     sweep: Annotated[list[Path], typer.Option("--sweep", exists=True, file_okay=False, help="Sweep output dirs.")],
     dry_run: DryOpt = False, adapter: AdapterOpt = None,
+    das_from: Annotated[
+        Path | None,
+        typer.Option("--das-from", exists=True, file_okay=False,
+                     help="Reuse DAS fits from an earlier localize directory or its das folder."),
+    ] = None,
 ) -> None:
     """S7.3 to S7.5: top sites and DAS with every control, then the pre-specified site rule (proposal)."""
     cfg = _with_adapter(_load_cfg(config), adapter)
     if dry_run:
-        return _dry_run(cfg, "")
+        return _dry_run(cfg, "", das_from=das_from)
     t0 = time.time()
-    manifest = _start(out, {**cfg, "stage": "localize", "sweep": [str(s) for s in sweep]})
+    manifest = _start(out, {**cfg, "stage": "localize", "sweep": [str(s) for s in sweep],
+                            "das_from": None if das_from is None else str(das_from)})
     loaded = load_model(cfg)
-    sites = run_localize(loaded, cfg, read_triads(cfg["dev_units"]), read_triads(cfg["train_units"]), sweep, out,
-                         log=typer.echo)
+    try:
+        sites = run_localize(
+            loaded, cfg, load_dev_units(cfg), read_triads(resolve_units_path(cfg["train_units"])), sweep, out,
+            log=typer.echo, das_from=das_from,
+        )
+    except ValueError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
     _finish(manifest, cfg, t0)
     typer.echo(yaml.safe_dump({"outcome": sites["outcome"], "primary": sites["primary"]}, sort_keys=False))
     typer.echo(f"wrote {out / SITES_NAME} and {write_sums(out)}")
@@ -2264,8 +2467,8 @@ def estimate_cmd(
     stats, n_units, n_train = None, None, None
     n_layers = _model_layers(cfg)
     if from_units or measure:
-        units = read_triads(cfg["dev_units"])
-        train = read_triads(cfg["train_units"]) if cfg.get("train_units") else []
+        units = load_dev_units(cfg)
+        train = read_triads(resolve_units_path(cfg["train_units"])) if cfg.get("train_units") else []
         n_units, n_train = len(units), len(train)
         if measure:
             loaded = load_model(cfg)
