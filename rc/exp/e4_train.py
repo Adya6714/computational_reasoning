@@ -32,10 +32,12 @@ Must not import torch, transformers or peft at module top level.
 """
 from __future__ import annotations
 
+import gc
 import json
 import math
 import random
 import re
+import shutil
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Callable
@@ -43,8 +45,9 @@ from typing import Annotated, Any, Callable
 import typer
 import yaml
 
+from rc.common.config import config_hash
 from rc.common.hashing import sha256_file
-from rc.common.manifest import finish_manifest, write_manifest
+from rc.common.manifest import MANIFEST_NAME, finish_manifest, write_manifest
 from rc.common.resume import e4_latest_checkpoint, e4_run_complete, write_e4_metrics
 
 DATA_ARMS = ("BIND", "SHUF", "NEUTRAL")
@@ -778,6 +781,19 @@ def train_run(loaded, rows: list[dict[str, Any]], plan: ArmPlan, train_cfg: dict
         "resumed_from_step": start_step if start_step > 0 else None,
     }
     (out_dir / "checkpoints.json").write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
+    # Drop optimizer, scheduler, dataloaders and cached batch tensors. The PEFT model stays
+    # alive for the caller's gate evaluation and is released by the campaign afterwards.
+    try:
+        opt.zero_grad(set_to_none=True)
+    except Exception:
+        pass
+    state = getattr(opt, "state", None)
+    if state is not None:
+        state.clear()
+    holders: list[Any] = [opt, sched, gen, params, examples, resume_state]
+    holders.clear()
+    gc.collect()
+    torch.cuda.empty_cache()
     return model, record
 
 
@@ -950,8 +966,71 @@ def dry_run_campaign(
     return {"runs": runs, "n_runs": len(runs), "estimate": est}
 
 
+def release_run_memory() -> None:
+    """Collect released run objects and drop cached CUDA blocks."""
+    import torch
+
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def cuda_max_memory_allocated() -> int:
+    """Peak bytes allocated by PyTorch since the last reset, or 0 when CUDA is unused."""
+    import torch
+
+    return int(torch.cuda.max_memory_allocated())
+
+
+def reset_cuda_peak_memory() -> None:
+    """Reset the CUDA peak-memory counter so the next reading is per run."""
+    import torch
+
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+
+
+def run_outputs_complete(run_dir: Path) -> bool:
+    """True when a run has its expected files and a written final checkpoint."""
+    run_dir = Path(run_dir)
+    if not run_dir.is_dir():
+        return False
+    if not (run_dir / "metrics.json").is_file() or not (run_dir / "checkpoints.json").is_file():
+        return False
+    if not e4_run_complete(run_dir):
+        return False
+    try:
+        saved = json.loads((run_dir / "checkpoints.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(saved, list) or not saved:
+        return False
+    final = saved[-1]
+    step = final.get("step")
+    if step is None:
+        return False
+    ckpt = run_dir / "checkpoints" / f"step_{int(step):05d}"
+    if not ckpt.is_dir():
+        recorded = Path(final.get("path") or "")
+        ckpt = recorded if recorded.is_dir() else ckpt
+    if not ckpt.is_dir():
+        return False
+    weights = ckpt / "adapter_model.safetensors"
+    alt = ckpt / "adapter_model.bin"
+    return weights.is_file() or alt.is_file()
+
+
+def _snapshot_run_files(run_dir: Path) -> dict[str, str]:
+    files: dict[str, str] = {}
+    if not run_dir.is_dir():
+        return files
+    for path in sorted(run_dir.rglob("*")):
+        if path.is_file():
+            files[str(path.relative_to(run_dir))] = sha256_file(path)
+    return files
+
+
 def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
-                 echo: Callable[[str], None] = print) -> dict[str, Any]:
+                 echo: Callable[[str], None] = print, resume: bool = False) -> dict[str, Any]:
     """Train every grid run (or the cartesian product when no grid), gate-check each final adapter."""
     cfg = resolve_config(cfg)
     items = _items(cfg, "items", base_dir)
@@ -997,32 +1076,55 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
         rows = row_cache[key]
         name = f"{data_arm}-{module_arm}-s{seed}"
         run_dir = out / "runs" / name
-        if e4_run_complete(run_dir):
-            echo(f"run {name}: SKIP (complete; metrics + final checkpoint sha256 verified)")
+        complete = run_outputs_complete(run_dir) if resume else e4_run_complete(run_dir)
+        if complete:
+            if resume:
+                echo(f"skip {name} (complete)")
+            else:
+                echo(f"run {name}: SKIP (complete; metrics + final checkpoint sha256 verified)")
+            before = _snapshot_run_files(run_dir)
             meta = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
             ckpts = json.loads((run_dir / "checkpoints.json").read_text(encoding="utf-8"))
             rec = {
                 "name": name, "data_arm": data_arm, "module_arm": module_arm, "seed": seed,
                 "skipped": True, "checkpoints": ckpts, "gate": meta.get("gate"), "eval": meta.get("eval"),
                 "losses": [], "steps": meta.get("steps"),
+                "max_memory_allocated": meta.get("max_memory_allocated"),
             }
             runs.append(rec)
             skipped += 1
+            after = _snapshot_run_files(run_dir)
+            if after != before:
+                raise RuntimeError(f"completed run {name} was modified while skipping")
             continue
+        if resume and run_dir.exists():
+            shutil.rmtree(run_dir)
         echo(f"run {name}: rank {plans[module_arm].rank}, {plans[module_arm].trainable:,} trainable params")
+        reset_cuda_peak_memory()
         loaded = _load_base(cfg)
         fractions = fractions_for_run(cfg, data_arm, module_arm, seed)
-        model, rec = train_run(loaded, rows, plans[module_arm], cfg["train"], fractions,
-                               run_dir, seed, float(cfg["lora"]["dropout"]), echo, resume=True)
+        model, rec = train_run(
+            loaded, rows, plans[module_arm], cfg["train"], fractions,
+            run_dir, seed, float(cfg["lora"]["dropout"]), echo, resume=not resume,
+        )
         ev = evaluate_clean(
             model, loaded.tok, eval_items, int(gc["max_new_tokens"]), loaded.cfg.device, prompt_id=prompt_id,
         )
         gate = gate_check(ev, base_eval, float(gc["min_parse_rate"]), float(gc["max_clean_acc_delta_points"]))
         echo(f"  gate {'PASS' if gate['passed'] else 'FAIL'}: parse rate {gate['parse_rate']:.3f}, "
              f"clean accuracy {gate['clean_accuracy']:.3f} ({gate['delta_points']:+.1f} points vs base)")
-        rec.update(name=name, data_arm=data_arm, module_arm=module_arm, seed=seed, eval=ev, gate=gate)
+        peak = cuda_max_memory_allocated()
+        rec.update(
+            name=name, data_arm=data_arm, module_arm=module_arm, seed=seed, eval=ev, gate=gate,
+            max_memory_allocated=peak,
+        )
+        echo(f"  max_memory_allocated {peak}")
         write_e4_metrics(run_dir, rec)
         runs.append(rec)
+        # Release this run's model, PEFT wrappers, optimizer leftovers, and cached tensors
+        # before the next run starts.
+        del model, loaded, ev, gate
+        release_run_memory()
 
     summary = {
         "plans": {a: asdict(p) for a, p in plans.items()},
@@ -1102,12 +1204,28 @@ def params_cmd(config: ConfigOpt, out: OutOpt) -> None:
     finish_manifest(manifest)
 
 
+def prepare_resume_manifest(out: Path, cfg: dict[str, Any]) -> Path:
+    """Keep an existing manifest when ``--resume`` matches its config hash; refuse a mismatch."""
+    path = Path(out) / MANIFEST_NAME
+    if not path.is_file():
+        return write_manifest(out, cfg)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    got = manifest.get("config_sha256")
+    want = config_hash(cfg)
+    if got != want:
+        raise ValueError(
+            f"resume refused: config hash {want} differs from manifest hash {got}"
+        )
+    return path
+
+
 @app.command("train")
 def train_cmd(
     config: ConfigOpt,
     out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Output directory.")] = None,
     require_gates: Annotated[bool, typer.Option(help="Exit 1 if any arm fails its gate check.")] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the grid run list and cost; load nothing.")] = False,
+    resume: Annotated[bool, typer.Option("--resume", help="Resume a matching campaign in --out.")] = False,
 ) -> None:
     """Train the campaign grid (not the cartesian product), save checkpoints, gate-check each arm."""
     cfg = _read_config(config)
@@ -1116,8 +1234,15 @@ def train_cmd(
         return
     if out is None:
         raise typer.BadParameter("--out is required unless --dry-run")
-    manifest = write_manifest(out, cfg)
-    summary = run_campaign(cfg, out, base_dir=config.parent, echo=typer.echo)
+    if resume:
+        try:
+            manifest = prepare_resume_manifest(out, cfg)
+        except ValueError as exc:
+            typer.echo(str(exc))
+            raise typer.Exit(code=1) from exc
+    else:
+        manifest = write_manifest(out, cfg)
+    summary = run_campaign(cfg, out, base_dir=config.parent, echo=typer.echo, resume=resume)
     finish_manifest(manifest)
     if require_gates and summary["gates_passed"] < summary["gates_total"]:
         raise typer.Exit(code=1)

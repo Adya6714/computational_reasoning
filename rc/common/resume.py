@@ -136,6 +136,7 @@ def write_e4_metrics(run_dir: Path, record: Mapping[str, Any]) -> Path:
         "eval": {k: record.get("eval", {}).get(k) for k in ("n", "parse_rate", "accuracy")}
         if isinstance(record.get("eval"), dict)
         else None,
+        "max_memory_allocated": record.get("max_memory_allocated"),
     }
     path = run_dir / "metrics.json"
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
