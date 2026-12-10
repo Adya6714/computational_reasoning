@@ -32,6 +32,29 @@ OutOpt = Annotated[Path, typer.Option("--out", file_okay=False, help="Output dir
 DryOpt = Annotated[bool, typer.Option("--dry-run", help="Print hours/rupees; write nothing; load no GPU weights.")]
 
 
+def _repr_measured_prompt_tokens(cfg: dict[str, Any]) -> float | None:
+    """Mean P1b prompt length on v2 E2 units or frozen E0-v2 items, Qwen3-4B tokenizer."""
+    try:
+        from rc.gen.align import load_tokenizer
+
+        tok = load_tokenizer(local_only=True)
+    except Exception:
+        return None
+    units = ROOT / "store" / "dev_v2" / "e2_units" / "triads_e2.jsonl.zst"
+    if units.is_file():
+        try:
+            from rc.exp.e2_interchange import program_positions, read_triads
+
+            triads = read_triads(units)
+            pid = str(cfg.get("prompt_id", "P1b"))
+            lengths = [len(program_positions(tok, t.recipient.program, prompt_id=pid)[0]) for t in triads]
+            if lengths:
+                return float(sum(lengths) / len(lengths))
+        except Exception:
+            pass
+    return None
+
+
 def _load_cfg(path: Path) -> dict[str, Any]:
     cfg = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(cfg, dict):
@@ -598,28 +621,41 @@ def dry_run_all_cmd(config: ConfigOpt = DEFAULT_REPR) -> None:
     """Print the Qwen3-4B dry-run hours/rupees table for every repr command."""
     cfg = _load_cfg(config)
     n_layers = int(cfg.get("n_layers", 36))
-    lb = lookback.dry_run_cost(n_triads=int((cfg.get("lookback") or {}).get("n_triads", 200)))
+    measured = _repr_measured_prompt_tokens(cfg)
+    scale = (measured / 600.0) if measured else 1.0
+    setup = 0.17
+    lb = lookback.dry_run_cost(
+        n_triads=int((cfg.get("lookback") or {}).get("n_triads", 200)),
+        tokens_per_prompt=float(measured or 220.0),
+        setup_hours=setup,
+    )
+    j_cost = jlens.dry_run_cost(n_layers=n_layers, prompt_tokens=int(round(measured or 64)))
+    h_cost = helix.dry_run_cost(n_layers=n_layers)
+    n_cost = neurons.dry_run_cost(n_layers=n_layers)
     rows = [
-        {"command": "jlens-fit", **jlens.dry_run_cost(n_layers=n_layers)},
+        {"command": "jlens-fit", **{**j_cost, "gpu_hours": j_cost["gpu_hours"] - 0.25 + setup,
+                                    "rupees_with_gst": (j_cost["gpu_hours"] - 0.25 + setup) * 84 * 1.18}},
         {"command": "race", "gpu_hours": 0.05, "rupees_with_gst": 0.05 * 84 * 1.18,
          "note": "offline on cache"},
         {"command": "helix-fit", "gpu_hours": 0.0, "rupees_with_gst": 0.0, "note": "CPU on cache"},
         {"command": "helix-patch", **{
-            "gpu_hours": helix.dry_run_cost(n_layers=n_layers)["gpu_hours"],
-            "rupees_with_gst": helix.dry_run_cost(n_layers=n_layers)["rupees_with_gst"],
+            "gpu_hours": h_cost["gpu_hours"] * scale + setup,
+            "rupees_with_gst": (h_cost["gpu_hours"] * scale + setup) * 84 * 1.18,
             "note": "E2 triad patches",
         }},
         {"command": "neurons-rank", **{
-            "gpu_hours": neurons.dry_run_cost(n_layers=n_layers)["gpu_hours"] * 0.4,
-            "rupees_with_gst": neurons.dry_run_cost(n_layers=n_layers)["rupees_with_gst"] * 0.4,
+            "gpu_hours": n_cost["gpu_hours"] * 0.4 * scale + setup,
+            "rupees_with_gst": (n_cost["gpu_hours"] * 0.4 * scale + setup) * 84 * 1.18,
             "note": "grad passes",
         }},
         {"command": "neurons-ablate", **{
-            "gpu_hours": neurons.dry_run_cost(n_layers=n_layers)["gpu_hours"],
-            "rupees_with_gst": neurons.dry_run_cost(n_layers=n_layers)["rupees_with_gst"],
-            "note": neurons.dry_run_cost(n_layers=n_layers)["note"],
+            "gpu_hours": n_cost["gpu_hours"] * scale + setup,
+            "rupees_with_gst": (n_cost["gpu_hours"] * scale + setup) * 84 * 1.18,
+            "note": n_cost["note"],
         }},
         {"command": "address-payload", **lb},
     ]
+    if measured:
+        typer.echo(f"measured prompt tokens (Qwen3-4B): {measured:.1f}")
     typer.echo("Qwen3-4B dry-run (no GPU spent):")
     _dry_table(rows)

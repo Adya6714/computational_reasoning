@@ -76,4 +76,4 @@ budget:
   default_prompt_tokens: 220
   answer_tokens: 4
   default_rivals: 4
-  setup_hours: 0.5
+  setup_hours: 0.17

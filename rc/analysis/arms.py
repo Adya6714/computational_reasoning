@@ -461,7 +461,7 @@ def validate_items_source(cfg: Mapping[str, Any], base_dir: Path) -> Path:
         raise ValueError("item_split must be 'train' (training items never come from dev or test)")
     path = resolved_items_path(cfg, base_dir)
     parts = set(path.parts)
-    if "train" not in parts:
+    if not any(p == "train" or str(p).startswith("train_") for p in parts):
         raise ValueError(f"training items path {path} is not inside a train directory")
     banned = [name for name in FORBIDDEN_SPLITS if name in parts]
     if banned:
@@ -540,6 +540,35 @@ def _steps(cfg: Mapping[str, Any], n_items: int, batch: int, epochs: int) -> int
     return math.ceil(n_items / batch) * epochs
 
 
+def measure_tokens_per_item(cfg: Mapping[str, Any], items_path: Path) -> float | None:
+    """Mean P1b prompt+answer tokens on real E4 items with the Qwen3-4B tokenizer.
+
+    Returns None when the items file is absent or the tokenizer is not cached, so the
+    configured ``tokens_per_item`` stays the estimate.
+    """
+    if not items_path.is_file():
+        return None
+    try:
+        from rc.exp import e4_train as e4
+        from rc.gen.align import load_tokenizer
+
+        tok = load_tokenizer(local_only=True)
+    except Exception:
+        return None
+    prompt_id = str(cfg.get("prompt_id") or "P1")
+    lengths: list[int] = []
+    with open(items_path, encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            text = e4.render_clean(item, tok=tok, prompt_id=prompt_id)
+            lengths.append(len(e4._encode(tok, text)) + len(e4._encode(tok, str(item.get("answer", "")))))
+    if not lengths:
+        return None
+    return float(sum(lengths) / len(lengths))
+
+
 def estimate(cfg: Mapping[str, Any], base_dir: Path | None = None) -> dict[str, Any]:
     """GPU hours and rupees for the intended grid. Loads no model and reads no items.
 
@@ -566,7 +595,11 @@ def estimate(cfg: Mapping[str, Any], base_dir: Path | None = None) -> dict[str, 
     batch = int(dry["batch_size"] if "batch_size" in dry else train["batch_size"])
     epochs = int(dry["epochs"] if "epochs" in dry else train["epochs"])
     steps = _steps(cfg, n_items, batch, epochs)
-    tokens = steps * batch * float(cost["tokens_per_item"])
+    tokens_per_item = float(cost["tokens_per_item"])
+    measured = measure_tokens_per_item(cfg, items_path)
+    if measured is not None:
+        tokens_per_item = measured
+    tokens = steps * batch * tokens_per_item
     flops = tokens * float(cost["flops_per_token_factor"]) * float(cost["n_params"])
     throughput = float(cost["peak_tflops"]) * 1e12 * float(cost["mfu"])
     hours_one = flops / throughput / 3600.0
@@ -612,7 +645,9 @@ def estimate(cfg: Mapping[str, Any], base_dir: Path | None = None) -> dict[str, 
         "cartesian_runs": cartesian,
         "reference": cfg.get("reference"),
         "assumptions": {
-            "tokens_per_item": float(cost["tokens_per_item"]),
+            "tokens_per_item": tokens_per_item,
+            "tokens_per_item_config": float(cost["tokens_per_item"]),
+            "tokens_measured": measured is not None,
             "flops_per_token_factor": float(cost["flops_per_token_factor"]),
             "n_params": float(cost["n_params"]),
             "peak_tflops": float(cost["peak_tflops"]),

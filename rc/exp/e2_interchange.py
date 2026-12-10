@@ -366,6 +366,29 @@ def cfg_prompt_id(cfg: dict[str, Any] | None = None) -> str:
     return str(cfg.get("prompt_id", PROMPT_ID))
 
 
+def cfg_thresholds_path(cfg: dict[str, Any] | None = None) -> str | None:
+    """Optional campaign ``thresholds_file`` (repo-relative). None keeps the frozen default."""
+    if not cfg:
+        return None
+    path = cfg.get("thresholds_file")
+    return str(path) if path else None
+
+
+LEGACY_TEST_TRIADS = frozenset({"triads_e2.jsonl.zst", "triads.jsonl.zst"})
+V2_TEST_TRIADS = "short_v2_triads.jsonl.zst"
+
+
+def require_v2_test_file(cfg: dict[str, Any]) -> str:
+    """E2 test must open the sealed G0-v2 triad file, never the old long-program names."""
+    name = str(cfg.get("triads_file") or "")
+    if name in LEGACY_TEST_TRIADS or name != V2_TEST_TRIADS:
+        raise ValueError(
+            f"e2 test refuses {name!r}; expected sealed v2 file {V2_TEST_TRIADS!r} "
+            "(never the old long-program test triads)"
+        )
+    return name
+
+
 def program_positions(
     tok, prog: Program, prompt_id: str = PROMPT_ID,
 ) -> tuple[list[int], dict[str, int]]:
@@ -1385,9 +1408,11 @@ def run_sweep(loaded, cfg: dict[str, Any], triads: Sequence[Triad], out: Path, s
     return written
 
 
-def _thresholds() -> dict[str, Any]:
-    path = ROOT / "prereg" / "thresholds.yaml"
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+def _thresholds(path: str | Path | None = None) -> dict[str, Any]:
+    thresholds_path = Path(path) if path else ROOT / "prereg" / "thresholds.yaml"
+    if not thresholds_path.is_absolute():
+        thresholds_path = ROOT / thresholds_path
+    data = yaml.safe_load(thresholds_path.read_text(encoding="utf-8")) if thresholds_path.exists() else {}
     stats = (data or {}).get("stats") or {}
     rule = (data or {}).get("triad_rule") or {}
     return dict(n_boot=int(stats.get("n_boot", 10000)), alpha=float(stats.get("alpha", 0.05)),
@@ -1588,7 +1613,7 @@ def summarize_test(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad]) -> d
     rows = _concat(sorted((out / "rows").glob("*.parquet")))
     labels = label_table(rows, by_id)
     labels.to_parquet(out / "labels.parquet")
-    th = _thresholds()
+    th = _thresholds(cfg_thresholds_path(cfg))
     seed = int(cfg["seed"])
     evals = evaluate(labels, th["n_boot"], th["alpha"], th["min_families"], th["min_margin"], seed)
     evals.to_parquet(out / "evaluations.parquet")
@@ -1614,7 +1639,9 @@ def summarize_test(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad]) -> d
         e = evaluate(g, th["n_boot"], th["alpha"], th["min_families"], th["min_margin"], seed)
         summary["by_value_form"][str(vf)] = [{k: _plain(v) for k, v in r.items()} for r in e.to_dict("records")]
     try:
-        thresholds = triad_rule.load_thresholds()
+        tpath = cfg_thresholds_path(cfg)
+        thresholds = triad_rule.load_thresholds(path=tpath) if tpath else triad_rule.load_thresholds()
+        summary["thresholds_file"] = tpath or "prereg/thresholds.yaml"
     except ValueError as e:
         summary["decide"] = f"not applied: {e}"
     else:
@@ -1818,9 +1845,13 @@ def _frozen_test_inputs(cfg: dict[str, Any], freeze: str, purpose: str) -> tuple
         raise typer.BadParameter(f"freeze {freeze!r} must exist and cover {PREREG_SITES}")
     sites = yaml.safe_load((ROOT / PREREG_SITES).read_text(encoding="utf-8"))
     iv = frozen_intervention(sites)
-    paths = [p for p in open_test(freeze, purpose=purpose) if p.name == cfg["triads_file"]]
+    want = require_v2_test_file(cfg)
+    paths = [p for p in open_test(freeze, purpose=purpose) if p.name == want]
     if len(paths) != 1:
-        raise typer.BadParameter(f"expected one {cfg['triads_file']} in the sealed split, found {len(paths)}")
+        raise typer.BadParameter(
+            f"expected one {want} in the sealed split, found {len(paths)}; "
+            "refusing to fall back to the old long-program test file"
+        )
     units = [t for t in read_triads(paths[0]) if t.operator in HELDOUT_OPERATORS]
     return units, iv
 

@@ -1,16 +1,26 @@
 # E2 test run on Qwen3-4B at the frozen site (runbook S7.7). Needs the G1 freeze covering prereg/sites.yaml.
 # The sealed units are opened only through rc.analysis.sealed.open_test; triads_file names the file inside it.
+# G0-v2 test triads use a distinct sealed name so this run cannot open the old long-program file.
+# PI creates them (writes sealed files and ledger hashes; do not run from an agent lane):
+#
+#   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split test \
+#       --families 40 --per-family 3 --seed 0 --out store/test_v2 --no-traces
+#
+# That writes short_v2_triads.jsonl.zst (sealed_prefix short_v2_ on the v2 generator). e2 test
+# refuses any other name, including the old long-program triads_e2.jsonl.zst.
 #
 #   uv run rc e2 test --config configs/campaigns/e2_test.yaml --freeze G1 --out store/runs/e2_test
 
 experiment: e2
 model: qwen3-4b
 prompt_id: P1b
+thresholds_file: prereg/thresholds_v2_proposed.yaml
+gen_config: configs/gen/tier1_short_v2.yaml
 device: cuda
 seed: 0
 filter_recipients: true
 
-triads_file: triads_e2.jsonl.zst
+triads_file: short_v2_triads.jsonl.zst
 random_seeds: 20
 non_candidate_lines: [note_1, snap]
 max_rows: 64
@@ -19,4 +29,5 @@ max_new_tokens: 8
 cost:
   n_test_units: 240
   instances: 1
+  setup_hours_per_instance: 0.17
   rupees_per_gpu_hour: 84.0

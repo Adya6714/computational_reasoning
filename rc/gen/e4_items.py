@@ -160,12 +160,17 @@ def _e4_payload(it: Mapping[str, Any]) -> dict[str, Any]:
 def convert_rows(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Convert and validate every kept row. Raises if any family is not train."""
     out: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for row in rows:
         converted = convert_row(row)
         if converted is None:
             continue
         if split_of_family(str(converted["match_key"])) != "train":
             raise ValueError(f"family {converted['match_key']!r} is not in the train split")
+        item_id = str(converted["id"])
+        if item_id in seen:
+            continue
+        seen.add(item_id)
         out.append(converted)
     validate_items([_e4_payload(it) for it in out])
     return out

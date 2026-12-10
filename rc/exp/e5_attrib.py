@@ -714,6 +714,29 @@ def _n_layers(cfg: dict[str, Any]) -> int | None:
         return None
 
 
+def _measured_prompt_tokens(cfg: dict[str, Any], base_dir: Path | None) -> float | None:
+    """Mean recipient prompt length on the campaign triads, Qwen3-4B tokenizer. None if unavailable."""
+    triads = cfg.get("triads")
+    if not triads:
+        return None
+    path = _path(triads, base_dir)
+    if not path.exists():
+        return None
+    try:
+        from rc.exp.e2_interchange import program_positions, read_triads
+        from rc.gen.align import load_tokenizer
+
+        tok = load_tokenizer(local_only=True)
+        units = read_triads(path)
+        if not units:
+            return None
+        pid = str(cfg.get("prompt_id", "P1"))
+        lengths = [len(program_positions(tok, t.recipient.program, prompt_id=pid)[0]) for t in units]
+        return float(sum(lengths) / len(lengths))
+    except Exception:
+        return None
+
+
 def estimate(cfg: dict[str, Any], base_dir: Path | None = None) -> dict[str, Any]:
     """Cost of a run without loading weights. Counts come from the E4 outputs and triads when present,
     else from ``dry_run``; seconds per sequence from ``cost.sec_per_seq`` (replace with S3.12 timing)."""
@@ -750,6 +773,9 @@ def estimate(cfg: dict[str, Any], base_dir: Path | None = None) -> dict[str, Any
     rows = {"base (once)": 1, "tuned_check": per_ckpt["tuned_check"] * n_ckpt,
             "group_subsets": per_ckpt["group_subsets"] * n_ckpt, "stitching": per_ckpt["stitching"] * n_stitch}
     sps, spd = cost["sec_per_seq"], cost["sec_per_decode_step"] or 0.0
+    measured_tokens = _measured_prompt_tokens(cfg, base_dir)
+    if measured_tokens and sps:
+        sps = float(sps) * (float(measured_tokens) / 600.0)
     table: dict[str, dict[str, Any]] = {}
     for name, evals in rows.items():
         triad_evals = evals * n_triads
@@ -764,6 +790,7 @@ def estimate(cfg: dict[str, Any], base_dir: Path | None = None) -> dict[str, Any
         **counts, "seqs_per_triad": spt,
         "decode_steps_per_triad": dpt, "evals_per_checkpoint": per_ckpt, "sec_per_seq": sps,
         "sec_per_decode_step": cost["sec_per_decode_step"], "source": source, "table": table, "total": total,
+        "measured_prompt_tokens": measured_tokens,
     }
     budget = cost["budget_rupees"]
     if budget and total["rupees_with_gst"] is not None:

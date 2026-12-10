@@ -17,6 +17,7 @@ dose: [1, 1]
 value_form: {computed: 1.0}
 balanced_value_forms: false
 prompt_id: P1b
+sealed_prefix: short_v2_computed_
 operators:
   train: ["v-c", "v+c"]
   heldout: ["v*3", "v+100", "v//5", "max(v,c)"]

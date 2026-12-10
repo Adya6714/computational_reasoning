@@ -128,12 +128,21 @@ def generate_items(
 
     rows = [row for b in built for row in item_rows(b.triad)]
     files: dict[str, Path] = {}
-    files["items"] = write_split_file(split, out_dir, "items.jsonl.zst", zstd_jsonl(rows), root)
-    files["triads"] = write_split_file(split, out_dir, "triads.jsonl.zst", zstd_jsonl(triad_row(b.triad) for b in built), root)
+    prefix = str(cfg.get("sealed_prefix") or "") if split == "test" else ""
+
+    def split_name(name: str) -> str:
+        return f"{prefix}{name}" if prefix else name
+
+    files["items"] = write_split_file(split, out_dir, split_name("items.jsonl.zst"), zstd_jsonl(rows), root)
+    files["triads"] = write_split_file(
+        split, out_dir, split_name("triads.jsonl.zst"), zstd_jsonl(triad_row(b.triad) for b in built), root,
+    )
     log = "".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n" for r in rejections)
-    files["rejections"] = write_split_file(split, out_dir, "rejections.jsonl", log.encode("utf-8"), root)
+    files["rejections"] = write_split_file(split, out_dir, split_name("rejections.jsonl"), log.encode("utf-8"), root)
     table = {"split": split, "screen_redraws": screen_redraws, "templates": stats.table()}
-    files["rates"] = write_split_file(split, out_dir, "rejection_rates.json", (json.dumps(table, indent=2) + "\n").encode(), root)
+    files["rates"] = write_split_file(
+        split, out_dir, split_name("rejection_rates.json"), (json.dumps(table, indent=2) + "\n").encode(), root,
+    )
     if traces and built:
         import pandas as pd
 

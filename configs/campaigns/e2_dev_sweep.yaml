@@ -12,6 +12,7 @@
 experiment: e2
 model: qwen3-4b
 prompt_id: P1b
+thresholds_file: prereg/thresholds_v2_proposed.yaml
 gen_config: configs/gen/tier1_short_v2.yaml
 value_form_arm: written
 device: cuda
@@ -43,4 +44,5 @@ cost:
   n_test_units: 240
   n_train_units: 240
   instances: 3
+  setup_hours_per_instance: 0.17
   rupees_per_gpu_hour: 84.0

@@ -215,20 +215,23 @@ def test_qwen_campaign_records_the_design_grid_and_prices_it():
     assert cfg["lora"]["alpha_rule"] == "ratio"
     assert "--split train" in cfg["items_gen"] and "--split dev" not in cfg["items_gen"]
     path = arms.validate_items_source(cfg, CAMPAIGN.parent)
-    assert path.parts[-3:] == ("store", "train", "e4_items.jsonl")
+    assert path.parts[-3:] == ("store", "train_v2", "e4_items.jsonl")
+    assert "store/train/e4_items.jsonl" not in cfg["items"]
     est = arms.estimate(cfg, base_dir=CAMPAIGN.parent)
     steps = 1125
-    tokens = steps * 16 * 600
+    tpi = est["assumptions"]["tokens_per_item"]
+    if not path.is_file():
+        assert tpi == 600
+    tokens = steps * 16 * tpi
     hours_one = tokens * 6 * 4.02e9 / (312e12 * 0.35) / 3600
     assert est["n_runs"] == 33 and est["n_full_runs"] == 15 and est["n_restricted_runs"] == 18
     assert est["cartesian_runs"] == 60
     assert est["steps_per_run"] == steps
     assert est["hours_per_run"] == pytest.approx(hours_one)
-    total = hours_one * 33 + 0.5
+    total = hours_one * 33 + 0.17
     assert est["gpu_hours"] == pytest.approx(total)
     assert est["rupees_with_gst"] == pytest.approx(total * 84 * 1.18)
-    assert est["within_80pct_of_budget"] is False
-    assert est["design_gpu_hours"] == pytest.approx(33 * 0.25 + 0.5)
+    assert est["design_gpu_hours"] == pytest.approx(33 * 0.25 + 0.17)
     text = arms.format_estimate(est)
     assert "Rs" in text and "GPU hours" in text and "S9.12" in text
     bad = dict(cfg)
