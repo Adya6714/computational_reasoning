@@ -2400,6 +2400,10 @@ def write_within_labels(labels_path: Path, dest: Path, arm: str, seed: int) -> P
 # ---------------------------------------------------------------------------------------------------------------
 
 app = typer.Typer(no_args_is_help=True, help="Experiment E2: interchange interventions on donor triads.")
+
+from rc.exp.e2_flow import register as _register_flow  # noqa: E402
+
+_register_flow(app)
 ConfigOpt = Annotated[Path, typer.Option("--config", exists=True, dir_okay=False, help="Campaign YAML.")]
 OutOpt = Annotated[Path, typer.Option("--out", file_okay=False, help="Output directory (manifest.json goes here).")]
 DryOpt = Annotated[bool, typer.Option("--dry-run", help="Print the cost estimate and exit without loading a model.")]
