@@ -515,7 +515,7 @@ def apply_row_masks(peft_model, plan: ArmPlan, family: str, n_heads: int) -> int
         for adapter in mod.lora_B:
             w = mod.lora_B[adapter].weight
             rows = fused_row_mask(family, suffix, w.shape[0], n_heads, plan.kept_parts[suffix])
-            gmask = rows.to(w.dtype).unsqueeze(1)
+            gmask = rows.to(device=w.device, dtype=w.dtype).unsqueeze(1)
             with torch.no_grad():
                 w.mul_(gmask)
             w.register_hook(lambda g, m=gmask: g * m)
@@ -588,6 +588,17 @@ def _collate(batch, pad_id: int):
         mask.append([1] * len(seq) + [0] * pad)
         labels.append([-100] * len(p) + a + [-100] * pad)
     return torch.tensor(ids), torch.tensor(mask), torch.tensor(labels)
+
+
+def model_device(model):
+    """Device of the model's parameters (``next(model.parameters()).device``)."""
+    return next(model.parameters()).device
+
+
+def batch_on_model_device(ids, mask, labels, model):
+    """Move collated ids, mask and labels onto the model's device before a forward pass."""
+    device = model_device(model)
+    return ids.to(device), mask.to(device), labels.to(device)
 
 
 def save_checkpoint(peft_model, path: Path, plan: ArmPlan | None = None) -> dict[str, Any]:
@@ -734,6 +745,7 @@ def train_run(loaded, rows: list[dict[str, Any]], plan: ArmPlan, train_cfg: dict
             if step >= total:
                 break
             ids, mask, labels = _collate([examples[i] for i in order[start:start + bs]], pad_id)
+            ids, mask, labels = batch_on_model_device(ids, mask, labels, model)
             logits = model(input_ids=ids, attention_mask=mask).logits.float()
             loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.shape[-1]), labels[:, 1:].reshape(-1),
                                    ignore_index=-100)
@@ -780,26 +792,46 @@ def parse_answer(text: str, options) -> str | None:
     return m.group(1) if m.group(1) in options else None
 
 
+def first_integer(text: str) -> str | None:
+    """First token of ``text`` when that token is an integer, else None (format parse)."""
+    m = re.match(r"\s*(-?\d+)(?![A-Za-z0-9])", text or "")
+    return None if m is None else m.group(1)
+
+
 def evaluate_clean(model, tok, items: list[dict[str, Any]], max_new_tokens: int = 4,
                    device: str = "cpu", prompt_id: str = "P1") -> dict[str, Any]:
-    """Greedy-generate on cue-free prompts; return parse rate, accuracy and per-item outputs."""
+    """Greedy-generate on cue-free prompts; return parse rate, accuracy and per-item outputs.
+
+    ``parse_rate`` is the share of replies whose first token is an integer. ``accuracy`` is the
+    share whose first integer equals the answer. ``in_options_rate`` is the share whose first
+    integer is one of the item options; the gate does not use it.
+    """
     import torch
 
     pad_id = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
+    target = model_device(model)
     outputs = []
     for it in items:
-        ids = torch.tensor([_encode(tok, render_clean(it, tok=tok, prompt_id=prompt_id))], device=device)
+        ids = torch.tensor([_encode(tok, render_clean(it, tok=tok, prompt_id=prompt_id))], device=target)
         with torch.no_grad():
             gen = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new_tokens,
                                  do_sample=False, pad_token_id=pad_id)
         text = tok.decode(gen[0, ids.shape[1]:], skip_special_tokens=True)
-        parsed = parse_answer(text, it["options"])
-        outputs.append({"id": it["id"], "text": text, "parsed": parsed, "correct": parsed == it["answer"].strip()})
+        parsed = first_integer(text)
+        options = {str(o) for o in it["options"]}
+        outputs.append({
+            "id": it["id"],
+            "text": text,
+            "parsed": parsed,
+            "correct": parsed is not None and parsed == str(it["answer"]).strip(),
+            "in_options": parsed is not None and parsed in options,
+        })
     n = len(outputs)
     return {
         "n": n,
         "parse_rate": sum(o["parsed"] is not None for o in outputs) / n,
         "accuracy": sum(o["correct"] for o in outputs) / n,
+        "in_options_rate": sum(o["in_options"] for o in outputs) / n,
         "outputs": outputs,
     }
 

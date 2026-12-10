@@ -87,6 +87,93 @@ def test_parse_answer():
     assert e4.parse_answer("", opts) is None
 
 
+def test_collated_batch_lands_on_model_device():
+    import torch
+
+    ids, mask, labels = e4._collate([([1, 2, 3], [4]), ([5], [6, 7])], pad_id=0)
+    assert ids.device.type == "cpu"
+    cpu_model = torch.nn.Linear(2, 2)
+    moved = e4.batch_on_model_device(ids, mask, labels, cpu_model)
+    want = next(cpu_model.parameters()).device
+    assert all(t.device == want for t in moved)
+
+    meta_model = torch.nn.Linear(2, 2).to("meta")
+    meta_batch = e4.batch_on_model_device(*e4._collate([([1, 2], [3])], pad_id=0), meta_model)
+    meta_dev = next(meta_model.parameters()).device
+    assert meta_dev.type == "meta"
+    assert all(t.device == meta_dev for t in meta_batch)
+
+    class _Param:
+        device = torch.device("meta")
+
+    class _Mock:
+        def parameters(self):
+            yield _Param()
+
+    mocked = e4.batch_on_model_device(*e4._collate([([8], [9])], pad_id=0), _Mock())
+    assert all(t.device.type == "meta" for t in mocked)
+
+
+def test_evaluate_clean_parse_rate_is_integer_format():
+    import torch
+
+    class Tok:
+        pad_token_id = 0
+        eos_token_id = 0
+
+        def __call__(self, text, add_special_tokens=False):
+            return type("E", (), {"input_ids": [1, 2, 3]})()
+
+        def decode(self, ids, skip_special_tokens=True):
+            return self._reply
+
+    class Model(torch.nn.Linear):
+        def __init__(self, reply):
+            super().__init__(2, 2)
+            self.reply = reply
+
+        def generate(self, input_ids, attention_mask, max_new_tokens, do_sample, pad_token_id):
+            assert input_ids.device == next(self.parameters()).device
+            assert attention_mask.device == input_ids.device
+            extra = torch.zeros((1, 1), dtype=input_ids.dtype, device=input_ids.device)
+            return torch.cat([input_ids, extra], dim=1)
+
+    items = [{
+        "id": "g1",
+        "context": "a = 1",
+        "question": "What does this program print?",
+        "answer": " 40",
+        "options": ["40", "41", "42"],
+        "entity": "A",
+        "entities": ["A", "B", "C"],
+    }]
+
+    def run(reply):
+        tok = Tok()
+        tok._reply = reply
+        model = Model(reply)
+        return e4.evaluate_clean(model, tok, items, prompt_id="P1")
+
+    outside = run("137")
+    assert outside["outputs"][0]["parsed"] == "137"
+    assert outside["parse_rate"] == 1.0
+    assert outside["outputs"][0]["correct"] is False
+    assert outside["accuracy"] == 0.0
+    assert outside["outputs"][0]["in_options"] is False
+    assert outside["in_options_rate"] == 0.0
+
+    prose = run("Let's walk")
+    assert prose["outputs"][0]["parsed"] is None
+    assert prose["parse_rate"] == 0.0
+    assert prose["accuracy"] == 0.0
+
+    hit = run(" 40")
+    assert hit["parse_rate"] == 1.0
+    assert hit["accuracy"] == 1.0
+    assert hit["in_options_rate"] == 1.0
+    assert hit["outputs"][0]["correct"] is True
+
+
 @pytest.mark.parametrize(
     "parse,acc,base,passed",
     [
