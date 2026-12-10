@@ -264,15 +264,64 @@ def rejection_reason(predictions: Mapping[str, Sequence[int]]) -> str | None:
     return None
 
 
+def _item_from_row(row: dict[str, Any]):
+    from rc.gen.schema import Item
+
+    fields = ("item_id", "split", "family_id", "cell", "program", "generator_commit", "trace_path")
+    return Item.model_validate({k: row[k] for k in fields if k in row})
+
+
+def _triads_from_generated(path: Path, rows: list[dict[str, Any]]) -> list[Triad]:
+    """Rebuild full Triads from ``rc gen items`` output (triad rows plus sibling items)."""
+    items_path = path.parent / "items.jsonl.zst"
+    if not items_path.is_file():
+        items_path = path.parent / "items.jsonl"
+    if not items_path.is_file():
+        raise ValueError(f"{path}: generated triads need items.jsonl(.zst) beside them")
+    if items_path.suffix == ".zst":
+        from rc.gen.splits import read_zstd_jsonl
+
+        item_rows = read_zstd_jsonl(items_path)
+    else:
+        item_rows = [json.loads(line) for line in items_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    by_id: dict[str, Any] = {}
+    for row in item_rows:
+        by_id[str(row["item_id"])] = _item_from_row(row)
+    out = []
+    for row in rows:
+        tid = str(row["triad_id"])
+        try:
+            recipient = by_id[str(row["recipient_id"])]
+            donors = {d: by_id[str(row["donor_ids"][d])] for d in DONORS}
+        except KeyError as exc:
+            raise ValueError(f"{path}: missing item for triad {tid}: {exc}") from exc
+        out.append(Triad(
+            triad_id=tid, split=row["split"], family_id=row["family_id"], operator=row["operator"],
+            recipient=recipient, donors=donors, rivals=row["rivals"], valid_operators=row["valid_operators"],
+            token_aligned=row["token_aligned"], tokenizer_revision=row["tokenizer_revision"],
+            positions=row["positions"], generator_commit=row["generator_commit"],
+        ))
+    return out
+
+
 def read_triads(path: str | Path) -> list[Triad]:
-    """Triads from a JSONL file, zstd-compressed when the name ends in .zst."""
+    """Triads from a JSONL file, zstd-compressed when the name ends in .zst.
+
+    Full E2 unit files store recipient and donors. ``rc gen items`` writes triad rows without them;
+    those are rejoined with the sibling items file.
+    """
     p = Path(path)
     raw = p.read_bytes()
     if p.suffix == ".zst":
         import zstandard
 
         raw = zstandard.ZstdDecompressor().decompress(raw, max_output_size=1 << 31)
-    triads = [Triad.model_validate_json(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+    lines = [line for line in raw.decode("utf-8").splitlines() if line.strip()]
+    parsed = [json.loads(line) for line in lines]
+    if parsed and "recipient" not in parsed[0]:
+        triads = _triads_from_generated(p, parsed)
+    else:
+        triads = [Triad.model_validate(row) for row in parsed]
     keys = [(t.triad_id, t.operator) for t in triads]
     if len(set(keys)) != len(keys):
         raise ValueError(f"{p}: duplicate (triad_id, operator) pairs")
@@ -295,6 +344,29 @@ def write_triads(triads: Iterable[Triad], path: str | Path) -> Path:
 
 def _rank(*parts: object) -> str:
     return hashlib.sha256(":".join(str(x) for x in parts).encode("utf-8")).hexdigest()
+
+
+def resolve_unit_operators(spec: str) -> tuple[str, ...]:
+    """``heldout`` (default), ``train``, or a comma-separated operator list."""
+    key = spec.strip().lower()
+    if key in ("heldout", "held-out", "held_out", ""):
+        return HELDOUT_OPERATORS
+    if key == "train":
+        return TRAIN_OPERATORS
+    parts = tuple(p.strip() for p in spec.split(",") if p.strip())
+    known = set(TRAIN_OPERATORS) | set(HELDOUT_OPERATORS)
+    unknown = [p for p in parts if p not in known]
+    if not parts or unknown:
+        raise ValueError(f"unknown --operators {spec!r}; use train, heldout, or known operator names")
+    return parts
+
+
+def units_output_name(name: str | None, operators: str) -> str:
+    """Output filename under --out. Training-operator DAS units default to triads_e2_train.jsonl.zst."""
+    chosen = name if name else ("triads_e2_train.jsonl.zst" if operators.strip().lower() == "train" else UNITS_NAME)
+    if Path(chosen).name != chosen or chosen in (".", "..") or "/" in chosen or "\\" in chosen:
+        raise ValueError(f"--name must be a plain filename, got {chosen!r}")
+    return chosen
 
 
 def select_triads(
@@ -329,7 +401,10 @@ def select_triads(
     for fam in sorted(passing):
         by_form: dict[str, list[str]] = defaultdict(list)
         for tid in sorted(passing[fam], key=lambda t: _rank(seed, t)):
-            if len(passing[fam][tid]) < pick:
+            # DAS train units keep a triad when at least one training operator passes; held-out
+            # selection still requires ``pick`` distinct held-out operators.
+            need = 1 if operators and all(op in TRAIN_OPERATORS for op in operators) else pick
+            if len(passing[fam][tid]) < need:
                 continue
             form = str(passing[fam][tid][0].recipient.cell.value_form)
             by_form[form].append(tid)
@@ -1862,16 +1937,23 @@ def units_cmd(
     out: OutOpt,
     split: Annotated[str, typer.Option(help="Split to draw from.")] = "dev",
     per_family: Annotated[int, typer.Option(help="Triads per family.")] = 3,
-    pick: Annotated[int, typer.Option(help="Held-out operators per triad.")] = 2,
+    pick: Annotated[int, typer.Option(help="Operators per triad.")] = 2,
     seed: Annotated[int, typer.Option(help="Seed for the reproducible draw.")] = 0,
+    operators: Annotated[str, typer.Option("--operators", help="heldout (default) or train for DAS units.")] = "heldout",
+    name: Annotated[str | None, typer.Option("--name", help="Output filename under --out.")] = None,
     adapter: AdapterOpt = None,
 ) -> None:
-    """S7.2: select dev units (per_family triads x pick held-out operators that pass distinctness)."""
+    """S7.2: select units (per_family triads x pick operators that pass distinctness)."""
+    try:
+        ops = resolve_unit_operators(operators)
+        out_name = units_output_name(name, operators)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     cfg = dict(experiment="e2", stage="units", triads=str(triads), split=split, per_family=per_family, pick=pick,
-               seed=seed, adapter=str(adapter) if adapter else None)
+               seed=seed, operators=operators, name=out_name, adapter=str(adapter) if adapter else None)
     manifest = write_manifest(out, cfg)
-    chosen, report = select_triads(read_triads(triads), split, per_family, pick, HELDOUT_OPERATORS, seed)
-    path = write_triads(chosen, out / UNITS_NAME)
+    chosen, report = select_triads(read_triads(triads), split, per_family, pick, ops, seed)
+    path = write_triads(chosen, out / out_name)
     (out / "selection.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     typer.echo(f"wrote {path}: {report['n_units']} units over {report['n_families']} families; "
                f"short families {len(report['families_short'])}; rejections {report['rejections']}")

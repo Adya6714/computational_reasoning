@@ -93,6 +93,65 @@ def test_triads_round_trip_and_never_overwrite(tmp_path, name):
         e2.write_triads(triads, path)
 
 
+def test_units_train_operators_write_named_das_file(tmp_path):
+    from typer.testing import CliRunner
+
+    from rc.cli import app
+
+    src = tmp_path / "train_triads.jsonl"
+    src.write_text("".join(t.model_dump_json() + "\n" for t in fx.train_triads()), encoding="utf-8")
+    out = tmp_path / "e2_units"
+    res = CliRunner().invoke(app, [
+        "e2", "units", "--triads", str(src), "--split", "train", "--per-family", "1", "--pick", "2",
+        "--operators", "train", "--name", "triads_e2_train.jsonl.zst", "--out", str(out),
+    ])
+    assert res.exit_code == 0, res.output
+    path = out / "triads_e2_train.jsonl.zst"
+    assert path.is_file()
+    assert not (out / "triads_e2.jsonl.zst").exists()
+    import zstandard
+
+    raw = zstandard.ZstdDecompressor().decompress(path.read_bytes()).decode("utf-8")
+    chosen = [json.loads(line) for line in raw.splitlines() if line.strip()]
+    assert chosen
+    assert all(t["split"] == "train" and t["operator"] in e2.TRAIN_OPERATORS for t in chosen)
+    assert e2.resolve_unit_operators("train") == e2.TRAIN_OPERATORS
+    assert e2.units_output_name(None, "train") == "triads_e2_train.jsonl.zst"
+    assert e2.units_output_name(None, "heldout") == e2.UNITS_NAME
+
+
+def test_units_reads_generated_triads_beside_items(tmp_path):
+    import json
+
+    import zstandard
+    from typer.testing import CliRunner
+
+    from rc.cli import app
+    from rc.gen.items import item_rows, triad_row
+
+    triads = fx.train_triads()[:4]
+    items = [row for t in triads for row in item_rows(t)]
+    raw_items = "".join(json.dumps(r) + "\n" for r in items).encode()
+    raw_triads = "".join(json.dumps(triad_row(t)) + "\n" for t in triads).encode()
+    (tmp_path / "items.jsonl.zst").write_bytes(zstandard.ZstdCompressor().compress(raw_items))
+    (tmp_path / "triads.jsonl.zst").write_bytes(zstandard.ZstdCompressor().compress(raw_triads))
+    loaded = e2.read_triads(tmp_path / "triads.jsonl.zst")
+    assert [t.triad_id for t in loaded] == [t.triad_id for t in triads]
+    assert loaded[0].recipient.item_id == triads[0].recipient.item_id
+    out = tmp_path / "units"
+    res = CliRunner().invoke(app, [
+        "e2", "units", "--triads", str(tmp_path / "triads.jsonl.zst"), "--split", "train",
+        "--per-family", "1", "--pick", "1", "--operators", "train",
+        "--name", "triads_e2_train.jsonl.zst", "--out", str(out),
+    ])
+    assert res.exit_code == 0, res.output
+    written = out / "triads_e2_train.jsonl.zst"
+    assert written.is_file()
+    raw_out = zstandard.ZstdDecompressor().decompress(written.read_bytes()).decode("utf-8")
+    chosen = [json.loads(line) for line in raw_out.splitlines() if line.strip()]
+    assert chosen and all(t["operator"] in e2.TRAIN_OPERATORS for t in chosen)
+
+
 def test_select_triads_takes_per_family_triads_with_pick_passing_heldout_operators():
     pool = [fx.triad(f, op, "dev") for f in range(12) for op in e2.HELDOUT_OPERATORS + e2.TRAIN_OPERATORS]
     pool += [fx.triad(f, "v*3", "train") for f in range(3)]
