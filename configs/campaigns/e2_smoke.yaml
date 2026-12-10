@@ -9,6 +9,7 @@
 
 experiment: e2_preflight_test
 model: pythia-70m-deduped
+prompt_id: P1b
 device: cpu
 local_files_only: true
 seed: 0

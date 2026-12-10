@@ -1,0 +1,26 @@
+# G0-v2 regime triad grid (written-only, dose 1, short pooled cells).
+# program_lines match the G0-v2 E0 cells; distractors {0,1}; balanced_value_forms off.
+#
+#   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split dev \
+#       --families 40 --per-family 3 --out store/dev_v2
+#   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split train \
+#       --families 60 --per-family 3 --out store/train_v2
+
+families: [R1, R2, R3]
+program_lines:
+  - [10, 15]
+  - [23, 30]
+distractors: [0, 1]
+alias_hops: [1, 2]
+via_call_rate: 0.5
+nested_rate: 0.5
+min_stale_gap_lines: null
+note: {none: 0.25, stale_wrong: 0.5, stale_correct: 0.25}
+dose: [1, 1]
+value_form: {written: 1.0}
+balanced_value_forms: false
+prompt_id: P1b
+operators:
+  train: ["v-c", "v+c"]
+  heldout: ["v*3", "v+100", "v//5", "max(v,c)"]
+values: {start: [10, 89], inc: [10, 39]}

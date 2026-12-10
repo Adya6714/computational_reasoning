@@ -96,6 +96,7 @@ FUSED_MODULES: dict[str, dict[str, tuple[str, ...]]] = {
 DEFAULTS: dict[str, Any] = {
     "model": "pythia-70m-deduped",
     "local_files_only": False,
+    "prompt_id": "P1",
     "seeds": [0],
     "data_arms": list(DATA_ARMS),
     "module_arms": list(MODULE_ARMS),
@@ -177,7 +178,7 @@ def match_key(item: dict[str, Any]) -> str:
 
 
 def render_prompt(context: str, question: str, cue: str | None = None) -> str:
-    """Join context, optional cue line and question with newlines."""
+    """Join context, optional cue line and question with newlines (legacy smoke / non-P1 path)."""
     lines = [context.rstrip("\n")]
     if cue is not None:
         lines.append(cue)
@@ -185,8 +186,66 @@ def render_prompt(context: str, question: str, cue: str | None = None) -> str:
     return "\n".join(lines)
 
 
-def render_clean(item: dict[str, Any]) -> str:
-    """Prompt with no cue line (used for clean accuracy and parse rate)."""
+_QUESTION = "What does this program print? Reply with the integer only."
+
+
+def _user_text_with_cue(program: str, cue: str | None = None) -> str:
+    """P1 user message with an optional cue line before the question (prompts.py is G0-v2-frozen)."""
+    from rc.run import prompts
+
+    msg = prompts.user_text(program)
+    if cue is None:
+        return msg
+    if not msg.endswith(_QUESTION):
+        raise ValueError("P1 user text does not end with the expected question line")
+    return msg[: -len(_QUESTION)] + cue + "\n" + _QUESTION
+
+
+def render_via_prompts(tok, program: str, *, cue: str | None = None, prompt_id: str = "P1b") -> str:
+    """Render through ``prompts.render`` (clean) or the same path with ``cue`` inside the user message.
+
+    ``rc.run.prompts`` is frozen under G0-v2, so the cue path rebuilds the chat-template wrap and
+    reuses ``prompts.p1b_prefill`` / ``KNOWN_PROMPTS``. Training target is the answer after ``Answer: ``.
+    """
+    from rc.run import prompts
+
+    if cue is None:
+        return prompts.render(tok, program, prompt_id=prompt_id)
+    if prompt_id not in prompts.KNOWN_PROMPTS:
+        raise ValueError(f"unknown prompt_id {prompt_id!r}; known: {prompts.KNOWN_PROMPTS}")
+    msg = _user_text_with_cue(program, cue)
+    if getattr(tok, "chat_template", None):
+        try:
+            text = tok.apply_chat_template(
+                [{"role": "user", "content": msg}],
+                tokenize=False,
+                add_generation_prompt=True,
+                enable_thinking=False,
+            )
+        except TypeError:
+            text = tok.apply_chat_template(
+                [{"role": "user", "content": msg}], tokenize=False, add_generation_prompt=True
+            )
+    else:
+        text = msg + "\n"
+    if prompt_id == prompts.PROMPT_ID_P1B:
+        text = text + prompts.p1b_prefill(text)
+    return text
+
+
+def uses_chat_prompt(prompt_id: str | None) -> bool:
+    """True for the G0-v2 P1b chat-template path. Legacy smoke keeps default ``P1`` as a raw join."""
+    from rc.run import prompts
+
+    return prompt_id == prompts.PROMPT_ID_P1B
+
+
+def render_clean(item: dict[str, Any], tok=None, prompt_id: str = "P1") -> str:
+    """Cue-free prompt (clean accuracy / parse rate). Uses ``prompts.render`` when ``prompt_id`` is P1b."""
+    if uses_chat_prompt(prompt_id):
+        if tok is None:
+            raise ValueError("P1b clean render needs a tokenizer")
+        return render_via_prompts(tok, item["context"], prompt_id=prompt_id)
     return render_prompt(item["context"], item["question"])
 
 
@@ -194,12 +253,18 @@ def _encode(tok, text: str) -> list[int]:
     return tok(text, add_special_tokens=False).input_ids
 
 
-def neutral_cue(tok, context: str, question: str, target_len: int) -> str:
+def neutral_cue(
+    tok, context: str, question: str, target_len: int, *, prompt_id: str = "P1",
+) -> str:
     """Return a cue line with no entity whose rendered prompt has exactly ``target_len`` tokens."""
     for filler in NEUTRAL_FILLERS:
         for k in range(MAX_NEUTRAL_PAD + 1):
             cue = NEUTRAL_OPEN + filler * k + NEUTRAL_CLOSE
-            n = len(_encode(tok, render_prompt(context, question, cue)))
+            if uses_chat_prompt(prompt_id):
+                text = render_via_prompts(tok, context, cue=cue, prompt_id=prompt_id)
+            else:
+                text = render_prompt(context, question, cue)
+            n = len(_encode(tok, text))
             if n == target_len:
                 return cue
             if n > target_len:
@@ -213,20 +278,27 @@ def _shuffled_entities(items: list[dict[str, Any]], seed: int) -> list[str]:
     return [rng.choice(list(it["entities"])) for it in items]
 
 
-def build_arm(items: list[dict[str, Any]], arm: str, tokenizer=None, seed: int = 0) -> list[dict[str, Any]]:
+def build_arm(
+    items: list[dict[str, Any]],
+    arm: str,
+    tokenizer=None,
+    seed: int = 0,
+    prompt_id: str = "P1",
+) -> list[dict[str, Any]]:
     """Return copies of ``items`` with the arm's cue line inserted.
 
     Each returned row adds ``arm``, ``cue`` (the inserted line), ``cue_entity`` (None for NEUTRAL),
-    ``cue_correct`` and ``prompt`` (context, cue and question). NEUTRAL needs ``tokenizer`` to pad
-    its cue so the prompt has the same token length as the BIND prompt for that item. SHUF draws
-    each item's cue key uniformly at random from its candidate keys with ``seed`` (independent of
-    the true key, so ~33% match on 3-key records).
+    ``cue_correct`` and ``prompt``. Under P1/P1b the cue sits inside the user message and the
+    training target is the answer after ``Answer: ``. NEUTRAL pads to BIND token length. SHUF draws
+    each item's cue key uniformly from its candidate keys with ``seed``.
     """
     arm = arm.upper()
     if arm not in DATA_ARMS:
         raise ValueError(f"unknown data arm {arm!r}; expected one of {DATA_ARMS}")
     if arm == "NEUTRAL" and tokenizer is None:
         raise ValueError("NEUTRAL needs a tokenizer to pad the cue to the BIND token length")
+    if uses_chat_prompt(prompt_id) and tokenizer is None:
+        raise ValueError(f"{prompt_id} render needs a tokenizer")
     validate_items(items)
     cue_entities: list[str | None]
     if arm == "BIND":
@@ -239,17 +311,29 @@ def build_arm(items: list[dict[str, Any]], arm: str, tokenizer=None, seed: int =
     rows = []
     for it, ent in zip(items, cue_entities):
         if ent is None:
-            bind = render_prompt(it["context"], it["question"], CUE_TEMPLATE.format(entity=it["entity"]))
-            cue = neutral_cue(tokenizer, it["context"], it["question"], len(_encode(tokenizer, bind)))
+            bind_cue = CUE_TEMPLATE.format(entity=it["entity"])
+            if uses_chat_prompt(prompt_id):
+                bind = render_via_prompts(tokenizer, it["context"], cue=bind_cue, prompt_id=prompt_id)
+            else:
+                bind = render_prompt(it["context"], it["question"], bind_cue)
+            cue = neutral_cue(
+                tokenizer, it["context"], it["question"], len(_encode(tokenizer, bind)),
+                prompt_id=prompt_id,
+            )
         else:
             cue = CUE_TEMPLATE.format(entity=ent)
+        if uses_chat_prompt(prompt_id):
+            prompt = render_via_prompts(tokenizer, it["context"], cue=cue, prompt_id=prompt_id)
+        else:
+            prompt = render_prompt(it["context"], it["question"], cue)
         row = dict(it)
         row.update(
             arm=arm,
             cue=cue,
             cue_entity=ent,
             cue_correct=ent == it["entity"] if ent is not None else None,
-            prompt=render_prompt(it["context"], it["question"], cue),
+            prompt=prompt,
+            prompt_id=prompt_id,
         )
         rows.append(row)
     return rows
@@ -697,14 +781,14 @@ def parse_answer(text: str, options) -> str | None:
 
 
 def evaluate_clean(model, tok, items: list[dict[str, Any]], max_new_tokens: int = 4,
-                   device: str = "cpu") -> dict[str, Any]:
+                   device: str = "cpu", prompt_id: str = "P1") -> dict[str, Any]:
     """Greedy-generate on cue-free prompts; return parse rate, accuracy and per-item outputs."""
     import torch
 
     pad_id = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
     outputs = []
     for it in items:
-        ids = torch.tensor([_encode(tok, render_clean(it))], device=device)
+        ids = torch.tensor([_encode(tok, render_clean(it, tok=tok, prompt_id=prompt_id))], device=device)
         with torch.no_grad():
             gen = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new_tokens,
                                  do_sample=False, pad_token_id=pad_id)
@@ -844,11 +928,14 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
     schedule = expand_grid(cfg)
 
     base = _load_base(cfg)
+    prompt_id = str(cfg.get("prompt_id", "P1"))
     module_arms = sorted({r["module_arm"] for r in schedule})
     plans = plan_for(base, cfg, arms=module_arms)
     echo("trainable parameters per module arm:")
     echo(format_plan(plans))
-    base_eval = evaluate_clean(base.model, base.tok, eval_items, int(gc["max_new_tokens"]), base.cfg.device)
+    base_eval = evaluate_clean(
+        base.model, base.tok, eval_items, int(gc["max_new_tokens"]), base.cfg.device, prompt_id=prompt_id,
+    )
     echo(f"base: parse rate {base_eval['parse_rate']:.3f}, clean accuracy {base_eval['accuracy']:.3f}")
 
     runs = []
@@ -859,7 +946,7 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
         data_arm, module_arm, seed = spec["data_arm"], spec["module_arm"], int(spec["seed"])
         key = (data_arm, seed)
         if key not in row_cache:
-            rows = build_arm(items, data_arm, base.tok, seed=seed)
+            rows = build_arm(items, data_arm, base.tok, seed=seed, prompt_id=prompt_id)
             stats = cue_stats(rows, base.tok)
             arm_stats[f"{data_arm}-s{seed}"] = stats
             if stats["cue_correct_rate"] is not None:
@@ -886,7 +973,9 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
         fractions = fractions_for_run(cfg, data_arm, module_arm, seed)
         model, rec = train_run(loaded, rows, plans[module_arm], cfg["train"], fractions,
                                run_dir, seed, float(cfg["lora"]["dropout"]), echo, resume=True)
-        ev = evaluate_clean(model, loaded.tok, eval_items, int(gc["max_new_tokens"]), loaded.cfg.device)
+        ev = evaluate_clean(
+            model, loaded.tok, eval_items, int(gc["max_new_tokens"]), loaded.cfg.device, prompt_id=prompt_id,
+        )
         gate = gate_check(ev, base_eval, float(gc["min_parse_rate"]), float(gc["max_clean_acc_delta_points"]))
         echo(f"  gate {'PASS' if gate['passed'] else 'FAIL'}: parse rate {gate['parse_rate']:.3f}, "
              f"clean accuracy {gate['clean_accuracy']:.3f} ({gate['delta_points']:+.1f} points vs base)")
@@ -922,7 +1011,9 @@ def determinism_check(cfg: dict[str, Any], out: Path, steps: int | None = None, 
     for rep in ("a", "b"):
         loaded = _load_base(cfg)
         plan = plan_for(loaded, cfg, arms=[dc["module_arm"]])[dc["module_arm"]]
-        rows = build_arm(items, dc["data_arm"], loaded.tok, seed=seed)
+        rows = build_arm(
+            items, dc["data_arm"], loaded.tok, seed=seed, prompt_id=str(cfg.get("prompt_id", "P1")),
+        )
         _, rec = train_run(loaded, rows, plan, train_cfg, [1.0], out / f"run_{rep}", seed,
                            float(cfg["lora"]["dropout"]), echo)
         records.append(rec)

@@ -120,6 +120,33 @@ def test_repo_thresholds_are_unset_and_refused():
         tr.load_thresholds(ROOT)
 
 
+def test_load_thresholds_accepts_path():
+    thr = tr.load_thresholds(ROOT, path="prereg/thresholds_v2_proposed.yaml")
+    assert thr["max_unmatched_share"] == pytest.approx(0.60)
+    assert thr["min_primary_share"] == pytest.approx(0.30)
+    assert thr["min_teacher_forced_agreement"] == pytest.approx(0.80)
+
+
+def test_decide_min_primary_share_uses_unmatched_denominator():
+    """D3: complete-only share can clear the bar while win_shares (unmatched in denom) does not."""
+    # 40 complete value wins + 60 unmatched. Complete-only share = 1.0; win_shares value = 0.4.
+    labels = ["value"] * 40 + ["unmatched"] * 60
+    fams = [f"F{i % 8}" for i in range(100)]
+    thr = dict(
+        max_unmatched_share=0.7, min_primary_share=0.5, min_margin=-1.0, mixed_alpha=0.0,
+        min_teacher_forced_agreement=0.0,
+    )
+    d = tr.decide(labels, fams, thr, n_boot=500, n_perm=200, seed=0)
+    complete_share = d["contrast"]["primary_share"]
+    all_share = d["shares"]["pooled"]["value"]
+    assert complete_share == pytest.approx(1.0)
+    assert all_share == pytest.approx(0.4)
+    assert complete_share >= thr["min_primary_share"]
+    assert all_share < thr["min_primary_share"]
+    assert d["label"] == "none"
+    assert d["primary_share"] == pytest.approx(all_share)
+
+
 @pytest.mark.parametrize("counts,label", [
     ((225, 225, 207), "value"),
     ((195, 186, 195), "instruction"),

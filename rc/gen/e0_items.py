@@ -1153,7 +1153,7 @@ def generate_e0_items(
                 echo(f"pairs: {len(pair_rows)} rows "
                      f"({sum(1 for r in pair_rows if r.get('pair_role') == 'stale_wrong')} stale_wrong twins)")
     roots = list(calib_roots) if calib_roots is not None else (
-        list(DEFAULT_CALIB_ROOTS) if cfg.get("assert_disjoint_calib") else []
+        list(cfg.get("calib_roots") or DEFAULT_CALIB_ROOTS) if cfg.get("assert_disjoint_calib") else []
     )
     if roots:
         assert_disjoint_from_calib(

@@ -33,6 +33,7 @@ from rc.gen.schema import OPERATORS, FactorCell, FamilySpec, Item, Triad, family
 from rc.gen.splits import value_ok_for
 from rc.gen.templates import get_template
 from rc.gen.templates.base import replace_cell
+from rc.run.prompts import PROMPT_ID
 
 MAX_DRAWS = 50
 SCREEN_TRIES = 200
@@ -321,7 +322,10 @@ class TriadBuilder:
             # Only for tests that exercise distinctness without a tokenizer; such triads say so (token_aligned=False).
             aligned = AlignResult(False, None, {})
         else:
-            aligned = check_alignment(self.tok, programs["R"], {d: programs[d] for d in DONORS})
+            prompt_id = str(self.cfg.get("prompt_id", PROMPT_ID))
+            aligned = check_alignment(
+                self.tok, programs["R"], {d: programs[d] for d in DONORS}, prompt_id=prompt_id,
+            )
             if not aligned.ok:
                 return drawn(False, aligned.reason, "align", op), None
 

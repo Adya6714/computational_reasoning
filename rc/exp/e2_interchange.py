@@ -87,7 +87,7 @@ from rc.gen.schema import Program, Triad
 from rc.gen.triads import VALUE_FORMS, balanced_value_forms
 from rc.run import hooks
 from rc.run.generate import parse_int, stop_ids
-from rc.run.prompts import encode, render
+from rc.run.prompts import PROMPT_ID, encode, render
 from rc.run.score import pad_id, rival_ids
 
 TRAIN_OPERATORS = ("v-c", "v+c")
@@ -359,9 +359,18 @@ def select_triads(
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def program_positions(tok, prog: Program) -> tuple[list[int], dict[str, int]]:
-    """P1 token ids for ``prog`` and the named token positions (see module docstring)."""
-    text = render(tok, prog.text)
+def cfg_prompt_id(cfg: dict[str, Any] | None = None) -> str:
+    """Campaign ``prompt_id`` (default P1 when unset)."""
+    if cfg is None:
+        return PROMPT_ID
+    return str(cfg.get("prompt_id", PROMPT_ID))
+
+
+def program_positions(
+    tok, prog: Program, prompt_id: str = PROMPT_ID,
+) -> tuple[list[int], dict[str, int]]:
+    """Prompt token ids for ``prog`` and the named token positions (see module docstring)."""
+    text = render(tok, prog.text, prompt_id=prompt_id)
     enc = tok(text, add_special_tokens=False, return_offsets_mapping=True)
     ids = list(enc["input_ids"])
     if ids != encode(tok, text):
@@ -423,6 +432,7 @@ def prepare(
     sites: Sequence[str] = KINDS,
     control_programs: dict[str, Program] | None = None,
     control_predictions: dict[str, dict[str, list[int]]] | None = None,
+    prompt_id: str = PROMPT_ID,
 ) -> Prepared:
     """One capture pass per program at every named position, for ``sites`` at ``layers``."""
     import torch
@@ -432,7 +442,7 @@ def prepare(
         programs.update(control_programs)
     ids, pos, acts, order = {}, {}, {}, {}
     for role, prog in programs.items():
-        ids[role], pos[role] = program_positions(loaded.tok, prog)
+        ids[role], pos[role] = program_positions(loaded.tok, prog, prompt_id=prompt_id)
         order[role] = list(pos[role])
         store: dict = {}
         if layers:
@@ -1032,7 +1042,7 @@ def _json_default(v: Any) -> Any:
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def das_examples(tok, triads: Sequence[Triad], position: str) -> list:
+def das_examples(tok, triads: Sequence[Triad], position: str, prompt_id: str = PROMPT_ID) -> list:
     """Training-operator examples: base R, source each donor, target the donor's value-transfer answer."""
     from rc.run.das import DASExample
 
@@ -1040,12 +1050,12 @@ def das_examples(tok, triads: Sequence[Triad], position: str) -> list:
     for t in triads:
         if t.operator not in TRAIN_OPERATORS:
             continue
-        rec_ids, rec_pos = program_positions(tok, t.recipient.program)
+        rec_ids, rec_pos = program_positions(tok, t.recipient.program, prompt_id=prompt_id)
         if position not in rec_pos:
             continue
         preds = _predictions(t)
         for i, d in enumerate(DONORS):
-            d_ids, d_pos = program_positions(tok, t.donors[d].program)
+            d_ids, d_pos = program_positions(tok, t.donors[d].program, prompt_id=prompt_id)
             if position in d_pos:
                 out.append(DASExample(base_ids=rec_ids, source_ids=d_ids, base_positions=[rec_pos[position]],
                                       source_positions=[d_pos[position]], target=int(preds["value"][i])))
@@ -1062,7 +1072,7 @@ def train_das(loaded, train_units: Sequence[Triad], layer: int, position: str, r
               seed: int = 0):
     from rc.run import das
 
-    examples = das_examples(loaded.tok, train_units, position)
+    examples = das_examples(loaded.tok, train_units, position, prompt_id=cfg_prompt_id(cfg))
     if not examples:
         raise ValueError(f"no training-operator DAS examples at {position}")
     return das.fit(loaded, layer, examples, rank=rank, epochs=das_epochs(cfg, len(examples)), lr=float(cfg["lr"]),
@@ -1100,13 +1110,15 @@ class Tally:
         return self.passes * float(cost["pass_overhead_s"]) + tokens / float(cost["tokens_per_second"])
 
 
-def token_stats(tok, triads: Sequence[Triad], positions: Sequence[str] = POSITIONS) -> dict[str, Any]:
+def token_stats(
+    tok, triads: Sequence[Triad], positions: Sequence[str] = POSITIONS, prompt_id: str = PROMPT_ID,
+) -> dict[str, Any]:
     """Mean prompt length, suffix length per position (tokens from the position to the end) and answer length."""
     lengths: list[int] = []
     answers: list[int] = []
     suffix: dict[str, list[int]] = {p: [] for p in positions}
     for t in triads:
-        ids, pos = program_positions(tok, t.recipient.program)
+        ids, pos = program_positions(tok, t.recipient.program, prompt_id=prompt_id)
         lengths.append(len(ids))
         for p in positions:
             if p in pos:
@@ -1349,7 +1361,8 @@ def run_sweep(loaded, cfg: dict[str, Any], triads: Sequence[Triad], out: Path, s
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     d = out / "sweep"
     d.mkdir(parents=True, exist_ok=True)
-    preps = [prepare(loaded, t, layers) for t in triads]
+    pid = cfg_prompt_id(cfg)
+    preps = [prepare(loaded, t, layers, prompt_id=pid) for t in triads]
     if resolve_filter_recipients(cfg, log=log):
         kept, filt = filter_competent_recipients(engine, preps, log=log)
     else:
@@ -1429,7 +1442,8 @@ def run_localize(
     rows_dir.mkdir(exist_ok=True)
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     layers = sorted({iv.layer for iv in ivs})
-    preps = [prepare(loaded, t, layers) for t in triads]
+    pid = cfg_prompt_id(cfg)
+    preps = [prepare(loaded, t, layers, prompt_id=pid) for t in triads]
     if resolve_filter_recipients(cfg, log=log):
         kept, filt = filter_competent_recipients(engine, preps, log=log)
     else:
@@ -1545,7 +1559,8 @@ def run_test(loaded, cfg: dict[str, Any], triads: Sequence[Triad], iv: Intervent
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     rows_dir = out / "rows"
     rows_dir.mkdir(parents=True, exist_ok=True)
-    preps = [prepare(loaded, t, [iv.layer], [iv.site]) for t in triads]
+    pid = cfg_prompt_id(cfg)
+    preps = [prepare(loaded, t, [iv.layer], [iv.site], prompt_id=pid) for t in triads]
     if resolve_filter_recipients(cfg, log=log):
         kept, filt = filter_competent_recipients(engine, preps, log=log)
     else:
@@ -1630,13 +1645,15 @@ def _cmap_record(
     )
 
 
-def patch_across(source, target, engine: Engine, triad: Triad, iv: Intervention) -> tuple[bool, list[Any], list[Any]]:
+def patch_across(
+    source, target, engine: Engine, triad: Triad, iv: Intervention, prompt_id: str = PROMPT_ID,
+) -> tuple[bool, list[Any], list[Any]]:
     """Patch ``source`` donor activations at ``iv`` into ``target``'s recipient.
 
     Returns ``(aligned, gen_values, tf_values)``. Misaligned prompts are not patched.
     """
-    src = prepare(source, triad, [iv.layer], [iv.site])
-    tgt_ids, tgt_pos = program_positions(target.tok, triad.recipient.program)
+    src = prepare(source, triad, [iv.layer], [iv.site], prompt_id=prompt_id)
+    tgt_ids, tgt_pos = program_positions(target.tok, triad.recipient.program, prompt_id=prompt_id)
     src_pos = src.pos.get("recipient", {})
     aligned = (
         src.ids.get("recipient") == list(tgt_ids)
@@ -1656,7 +1673,7 @@ def patch_across(source, target, engine: Engine, triad: Triad, iv: Intervention)
 def run_cmap(
     base, trained, triads: Sequence[Triad], iv: Intervention, out: Path, *, arm: str = "",
     seed: int | None = None, adapter: str = "", max_new_tokens: int = 8, max_rows: int = 64,
-    log: Callable[[str], None] = print,
+    prompt_id: str = PROMPT_ID, log: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """Patch base site activations into the trained model and the reverse. Label with the triad rule.
 
@@ -1683,6 +1700,7 @@ def run_cmap(
         for direction, source_name, target_name in pairs:
             aligned, gen, tf = patch_across(
                 models[source_name], models[target_name], engines[target_name], triad, iv,
+                prompt_id=prompt_id,
             )
             records.append(_cmap_record(
                 triad, iv, direction, aligned=aligned, gen=gen, tf=tf, arm=arm,
@@ -1971,7 +1989,8 @@ def estimate_cmd(
         if measure:
             loaded = load_model(cfg)
             tok, n_layers = loaded.tok, loaded.n_layers
-            ids, _ = program_positions(tok, units[0].recipient.program)
+            pid = cfg_prompt_id(cfg)
+            ids, _ = program_positions(tok, units[0].recipient.program, prompt_id=pid)
             cfg["cost"].update(measure_speed(loaded, ids))
         else:
             from transformers import AutoTokenizer
@@ -1981,7 +2000,7 @@ def estimate_cmd(
             mc = load_cfg(cfg["model"])
             tok = AutoTokenizer.from_pretrained(mc.hf_id, revision=mc.tokenizer_revision,
                                                 local_files_only=bool(cfg.get("local_files_only")))
-        stats = token_stats(tok, units, cfg["positions"])
+        stats = token_stats(tok, units, cfg["positions"], prompt_id=cfg_prompt_id(cfg))
     est = estimate(cfg, n_layers, stats, n_units=n_units, n_test_units=n_units, n_train_units=n_train)
     _print_estimate(est)
     if out is not None:

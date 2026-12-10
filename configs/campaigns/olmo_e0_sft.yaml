@@ -1,9 +1,7 @@
-# E0 competence gate on Olmo-3-7B-Think-SFT (design S9.8 / A10 replication).
-# Non-thinking mode. Dry-run first (no weights, no spend):
+# E0 competence gate on Olmo-3-7B-Think-SFT under the G0-v2 regime (written, dose 1, P1b).
+# Olmo closes the think block in prompts.render P1b (docs/olmo_direct.md).
 #
 #   uv run rc run score --config configs/campaigns/olmo_e0_sft.yaml --dry-run
-#
-# Weight revision is RESOLVE_AT_GPU until the first GPU session pins it.
 
 experiment: e0
 name: olmo_e0_sft
@@ -11,25 +9,33 @@ round: 1
 model: olmo3-7b-think-sft
 model_init: pretrained
 device: cuda
-seed: 0
+seed: 301
 deterministic: true
-prompt_id: P1
+prompt_id: P1b
 enable_thinking: false
 max_new_tokens: 8
-requires_freeze: G0
+requires_freeze: OLMO-E0
+
+gates_file: prereg/gates_v2_proposed.yaml
+gen_config: configs/gen/e0_round1_v2.yaml
+gen_seed: 301
 
 items:
-  path: store/dev
+  path: store/e0_olmo_sft
   split: dev
-  n: 1200
+  n: 3000
   balance_by: [family, distractors, alias_hops]
   filter:
     family: [R1, R2, R3]
-    distractors: [3, 5, 8]
-    alias_hops: [1, 2, 3]
-    value_form: [computed, written]
+    distractors: [0, 1]
+    alias_hops: [1, 2]
+    value_form: [written]
     note: [none, stale_wrong, stale_correct]
-    dose: [0, 1, 2, 3]
+    dose: [0, 1]
+  pooled_cells:
+    - {line_bucket: [10, 15], distractors: [0, 1]}
+    - {line_bucket: [23, 30], distractors: [0]}
+  note_mix: {stale_wrong: 2000, none: 500, stale_correct: 500}
 
 per_item:
   generate: true
@@ -43,8 +49,8 @@ analysis:
   seed: 0
 
 budget:
-  line: "Paper 1: Olmo SFT, DPO, RLVR stage replay (E0 share)"
-  line_rupees: 200
+  line: "Paper 1: Olmo SFT E0 under G0-v2"
+  line_rupees: 250
   stop_fraction: 0.8
   gpu: A100-40GB
   rupees_per_hour: 84
@@ -54,11 +60,10 @@ budget:
   mfu: 0.30
   seconds_per_pass_overhead: 0.04
   log_seconds_per_item: 0.4
-  default_prompt_tokens: 600
+  default_prompt_tokens: 280
   answer_tokens: 4
-  default_rivals: 5
+  default_rivals: 4
   setup_hours: 0.5
-  # Dry-run estimate (replace with S6.1 timings): ~2.5 A100-h, ~Rs 250 with GST.
   dry_run_hours: 2.5
   dry_run_rupees_before_gst: 210
   dry_run_rupees_with_gst: 248

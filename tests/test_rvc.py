@@ -155,6 +155,21 @@ def test_e0_and_e1_splits():
     assert e1["by_value_form"]["written"]["rate"] > e1["by_value_form"]["computed"]["rate"]
 
 
+def test_decide_rvc_arms_separate_pools():
+    """Lane B: written and computed triad pools are separate E2 arms."""
+    rng = __import__("numpy").random.default_rng(0)
+    labels_w, fams_w, forms_w = _plant_triads(rng, written_value=0.8, computed_value=0.8)
+    labels_c, fams_c, forms_c = _plant_triads(rng, written_value=0.1, computed_value=0.1)
+    w_lab = [lab for lab, f in zip(labels_w, forms_w) if f == "written"]
+    w_fam = [fam for fam, f in zip(fams_w, forms_w) if f == "written"]
+    c_lab = [lab for lab, f in zip(labels_c, forms_c) if f == "computed"]
+    c_fam = [fam for fam, f in zip(fams_c, forms_c) if f == "computed"]
+    report = rvc.decide_rvc_arms(w_lab, w_fam, c_lab, c_fam, n_boot=1500, seed=0)
+    assert report["arms"]["written"]["n"] == len(w_lab)
+    assert report["arms"]["computed"]["n"] == len(c_lab)
+    assert "passes" in report
+
+
 def test_dry_run_cost_is_cpu_only():
     est = rvc.dry_run_cost(n_triads=100, n_families=20, n_boot=500)
     assert est["gpu_hours"] == 0.0 and est["rupees"] == 0.0

@@ -28,7 +28,13 @@ from rc.gen.oracle import Oracle
 from rc.gen.rivals import DONORS
 from rc.gen.schema import Triad
 from rc.gen.splits import check_leakage, sample_families, write_split_file, zstd_jsonl
-from rc.gen.triads import BuiltTriad, RejectionStats, TriadBuilder, balanced_value_forms
+from rc.gen.triads import (
+    VALUE_FORMS,
+    BuiltTriad,
+    RejectionStats,
+    TriadBuilder,
+    balanced_value_forms,
+)
 
 ROLES = ("R", *DONORS)
 
@@ -65,6 +71,27 @@ def triad_row(triad: Triad) -> dict[str, Any]:
     return row
 
 
+def value_forms_for_family(cfg: dict[str, Any], per_family: int, rng: random.Random) -> list[str]:
+    """Per-family value_form schedule: balanced by default, or weighted / fixed when turned off."""
+    if cfg.get("balanced_value_forms", True):
+        return balanced_value_forms(per_family, rng)
+    raw = cfg.get("value_form") or {vf: 1.0 / len(VALUE_FORMS) for vf in VALUE_FORMS}
+    if isinstance(raw, str):
+        forms, weights = [raw], [1.0]
+    else:
+        forms = [str(k) for k in raw]
+        weights = [float(raw[k]) for k in forms]
+    unknown = set(forms) - set(VALUE_FORMS)
+    if unknown:
+        raise ValueError(f"unknown value_form: {sorted(unknown)}")
+    if not forms or sum(weights) <= 0:
+        raise ValueError("value_form weights must be positive")
+    if len(forms) == 1 or (min(weights) == 0 and max(weights) == sum(weights)):
+        chosen = forms[weights.index(max(weights))]
+        return [chosen] * per_family
+    return [rng.choices(forms, weights=weights, k=1)[0] for _ in range(per_family)]
+
+
 def generate_items(
     cfg: dict[str, Any],
     split: str,
@@ -88,8 +115,7 @@ def generate_items(
     with Oracle() as oracle:
         builder = TriadBuilder(oracle, tok, cfg, commit, trace=traces, tokenizer_revision=tokenizer_revision)
         for spec in specs:
-            # E2 (and every split): balance written vs computed within each family.
-            for value_form in balanced_value_forms(per_family, rng):
+            for value_form in value_forms_for_family(cfg, per_family, rng):
                 result = builder.build(spec, split, rng, stats, rejections, value_form=value_form)
                 if result is not None:
                     built.append(result)

@@ -317,13 +317,16 @@ def triad_from_json(row: Mapping[str, Any]) -> LookbackTriad:
     )
 
 
-def lookback_triads_from_fake_items(loaded, *, layer_pos: str = "end") -> list[LookbackTriad]:
+def lookback_triads_from_fake_items(
+    loaded, *, layer_pos: str = "end", prompt_id: str | None = None,
+) -> list[LookbackTriad]:
     """CPU-smoke helper: build tiny synthetic lookback triads from ``prompts.FAKE_ITEMS``."""
     del layer_pos  # reserved for named site tags once program_positions is wired
     from rc.run import prompts
 
     items = list(prompts.FAKE_ITEMS)
-    built = [(it, prompts.build(loaded, it, prompt_id="P1").ids) for it in items]
+    pid = prompt_id or prompts.PROMPT_ID_P1B
+    built = [(it, prompts.build(loaded, it, prompt_id=pid).ids) for it in items]
     out: list[LookbackTriad] = []
     # Use item 0 as recipient; next three as donors.
     if len(built) < 4:

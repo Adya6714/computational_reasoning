@@ -5,8 +5,8 @@
 #
 # Training items come only from the train split, via rc gen items. Never dev or test:
 #
-#   uv run rc gen items --config configs/gen/tier1.yaml --split train \
-#       --families 60 --per-family 25 --out store/train
+#   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split train \
+#       --families 60 --per-family 25 --out store/train_v2
 #
 # That writes store/train/items.jsonl.zst. E4 training reads the E4 item schema
 # (id, context, question, answer, options, entity, entities) at the path below,
@@ -18,13 +18,14 @@
 
 experiment: e4
 model: qwen3-4b
+prompt_id: P1b
 device: cuda
 local_files_only: false
 
 item_split: train
 items: ../../store/train/e4_items.jsonl
 items_n: 6000
-items_gen: "uv run rc gen items --config configs/gen/tier1.yaml --split train --families 60 --per-family 25 --out store/train"
+items_gen: "uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split train --families 60 --per-family 25 --out store/train_v2 && uv run rc gen e4-items --items store/train_v2 --out store/train/e4_items.jsonl"
 
 # SHUF draws the cue key uniformly from the item's 3 keys (rc.exp.e4_train._shuffled_entities),
 # independent of the true key, so about one third of cues are correct. Not a within-group derangement.

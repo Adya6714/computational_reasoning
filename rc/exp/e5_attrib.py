@@ -66,6 +66,7 @@ PEFT_PREFIX = "base_model.model."
 DEFAULTS: dict[str, Any] = {
     "model": "qwen3-4b",
     "local_files_only": False,
+    "prompt_id": "P1",
     "triads": None,
     "gen_config": "configs/gen/tier1.yaml",
     "heldout_operators": None,
@@ -231,16 +232,23 @@ class Prepared:
     predictions: dict[str, tuple[int, int, int]]
 
 
-def prompt_position(tok, program: str, lines: dict[str, int], position: str) -> tuple[list[int], int]:
-    """P1 prompt ids for ``program`` and the token index of ``position`` in them."""
+def prompt_position(
+    tok, program: str, lines: dict[str, int], position: str, prompt_id: str = "P1",
+) -> tuple[list[int], int]:
+    """Prompt ids for ``program`` and the token index of ``position`` in them."""
     from rc.run.prompts import encode, render
 
-    text = render(tok, program)
+    text = render(tok, program, prompt_id=prompt_id)
     if position == "pos_pre_answer":
         ids = encode(tok, text)
         return ids, len(ids) - 1
-    start = text.index(program)
-    prog_lines = program.split("\n")
+    # Program body is rstrip'd inside the fence; match the rendered occurrence.
+    body = program.rstrip("\n")
+    start = text.find(body)
+    if start < 0:
+        start = text.index(program)
+        body = program
+    prog_lines = body.split("\n")
     read = int(lines["read"])
     end = start + sum(len(line) + 1 for line in prog_lines[: read - 1]) + len(prog_lines[read - 1])
     enc = tok(text, add_special_tokens=False, return_offsets_mapping=True)
@@ -248,12 +256,21 @@ def prompt_position(tok, program: str, lines: dict[str, int], position: str) -> 
     return ids, max(i for i, (s, e) in enumerate(enc["offset_mapping"]) if e > s and s < end)
 
 
-def prepare(tok, records: Sequence[dict[str, Any]], site: Site, waterfall: Counter) -> list[Prepared]:
+def prepare(
+    tok, records: Sequence[dict[str, Any]], site: Site, waterfall: Counter, prompt_id: str = "P1",
+) -> list[Prepared]:
     """Tokenise triads; drop (and count as ``unaligned``) any whose donors do not match the recipient."""
     out = []
     for r in records:
-        rec_ids, pos = prompt_position(tok, r["recipient"]["program"], r["recipient"]["lines"], site.position)
-        donors = [prompt_position(tok, r["donors"][d]["program"], r["donors"][d]["lines"], site.position) for d in DONORS]
+        rec_ids, pos = prompt_position(
+            tok, r["recipient"]["program"], r["recipient"]["lines"], site.position, prompt_id=prompt_id,
+        )
+        donors = [
+            prompt_position(
+                tok, r["donors"][d]["program"], r["donors"][d]["lines"], site.position, prompt_id=prompt_id,
+            )
+            for d in DONORS
+        ]
         if any(len(ids) != len(rec_ids) or p != pos for ids, p in donors):
             waterfall["unaligned"] += 1
             continue
@@ -795,7 +812,7 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
     base = base or load(cfg["model"], local_files_only=bool(cfg["local_files_only"]))
     if not 0 <= site.layer < base.n_layers:
         raise ValueError(f"site layer {site.layer} outside 0..{base.n_layers - 1}")
-    triads = prepare(base.tok, records, site, waterfall)
+    triads = prepare(base.tok, records, site, waterfall, prompt_id=str(cfg.get("prompt_id", "P1")))
     echo(f"triads: {dict(waterfall)}")
     instrument = Instrument(triads, site, cfg["target_pattern"], bool(cfg["free_generation"]),
                             int(cfg["max_new_tokens"] or base.cfg.max_new_tokens))

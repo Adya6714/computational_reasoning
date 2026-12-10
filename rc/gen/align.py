@@ -28,7 +28,7 @@ from typing import Any
 import yaml
 
 from rc.gen.schema import Program
-from rc.run.prompts import render
+from rc.run.prompts import PROMPT_ID, render
 
 MODEL_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "models" / "qwen3-4b.yaml"
 UNPINNED = "RESOLVE_AT_STEP_6"
@@ -73,9 +73,9 @@ class Encoded:
     positions: dict[str, int] = field(default_factory=dict)
 
 
-def encode_program(tok: Any, program: Program) -> Encoded:
-    """Tokenize the P1 prompt for a program and count tokens per program line."""
-    prompt = render(tok, program.text)
+def encode_program(tok: Any, program: Program, prompt_id: str = PROMPT_ID) -> Encoded:
+    """Tokenize the prompt for a program (default P1) and count tokens per program line."""
+    prompt = render(tok, program.text, prompt_id=prompt_id)
     start = prompt.find(program.text)
     if start < 0:
         raise AlignError("program text is not contained verbatim in the rendered prompt")
@@ -151,11 +151,16 @@ def compare(a: Encoded, b: Encoded) -> str | None:
     return None
 
 
-def check_alignment(tok: Any, recipient: Program, donors: dict[str, Program]) -> AlignResult:
+def check_alignment(
+    tok: Any,
+    recipient: Program,
+    donors: dict[str, Program],
+    prompt_id: str = PROMPT_ID,
+) -> AlignResult:
     """Require every donor's prompt to match the recipient's total length and per-line token counts."""
-    base = encode_program(tok, recipient)
+    base = encode_program(tok, recipient, prompt_id=prompt_id)
     for name, program in donors.items():
-        reason = compare(base, encode_program(tok, program))
+        reason = compare(base, encode_program(tok, program, prompt_id=prompt_id))
         if reason is not None:
             return AlignResult(False, f"{reason}:{name}", base.positions, base.line_counts)
     return AlignResult(True, None, base.positions, base.line_counts)

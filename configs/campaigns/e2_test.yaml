@@ -5,6 +5,7 @@
 
 experiment: e2
 model: qwen3-4b
+prompt_id: P1b
 device: cuda
 seed: 0
 filter_recipients: true

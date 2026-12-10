@@ -199,15 +199,22 @@ def teacher_forced_agreement(
     return dict(agreement=agree, kappa=float(kappa), n=n, by_family=by_family)
 
 
-def load_thresholds(root: Path = ROOT) -> dict[str, float]:
-    """Read the triad_rule block of prereg/thresholds.yaml. Raises ValueError if any value is unset."""
+def load_thresholds(root: Path = ROOT, path: Path | str | None = None) -> dict[str, float]:
+    """Read the triad_rule block of a thresholds YAML.
+
+    ``path`` defaults to ``<root>/prereg/thresholds.yaml``. Raises ValueError if any required
+    triad_rule value is unset.
+    """
     import yaml
 
-    data = yaml.safe_load((Path(root) / "prereg" / "thresholds.yaml").read_text(encoding="utf-8")) or {}
+    thresholds_path = Path(path) if path is not None else Path(root) / "prereg" / "thresholds.yaml"
+    if not thresholds_path.is_absolute():
+        thresholds_path = Path(root) / thresholds_path
+    data = yaml.safe_load(thresholds_path.read_text(encoding="utf-8")) or {}
     block = data.get("triad_rule") or {}
     missing = [k for k in THRESHOLD_KEYS if block.get(k) is None]
     if missing:
-        raise ValueError(f"prereg/thresholds.yaml triad_rule has no value for: {', '.join(missing)}")
+        raise ValueError(f"{thresholds_path} triad_rule has no value for: {', '.join(missing)}")
     return {k: float(block[k]) for k in THRESHOLD_KEYS}
 
 
@@ -219,9 +226,10 @@ def decide(
     """Overall verdict: one of value, instruction, binding, none, mixed or unmatched, with its evidence.
 
     In order: "unmatched" if the unmatched share exceeds max_unmatched_share; "mixed" if the family x
-    pattern permutation p-value is below mixed_alpha; the primary pattern if its pooled share is at
-    least min_primary_share and the lower bound of (primary - strongest control) exceeds min_margin;
-    otherwise "none". Teacher-forced agreement is reported and checked against
+    pattern permutation p-value is below mixed_alpha; the primary pattern if its pooled win share
+    (unmatched in the denominator; PI decision D3 / ``win_shares``) is at least min_primary_share and
+    the lower bound of the complete-triad bootstrap contrast (primary - strongest control) exceeds
+    min_margin; otherwise "none". Teacher-forced agreement is reported and checked against
     min_teacher_forced_agreement but does not change the verdict.
     """
     shares = win_shares(labels, families)
@@ -231,13 +239,16 @@ def decide(
         return out
     out["permutation"] = family_pattern_permutation(labels, families, n_perm=n_perm, seed=seed)
     out["contrast"] = c = primary_vs_control(labels, families, primary=primary, n_boot=n_boot, seed=seed)
+    # D3: gate on win_shares (unmatched in denominator), not the complete-only contrast share.
+    primary_share = float(shares["pooled"][c["primary"]])
+    out["primary_share"] = primary_share
     if teacher_forced is not None:
         tf = teacher_forced_agreement(labels, teacher_forced, families)
         tf["ok"] = bool(tf["agreement"] >= thresholds["min_teacher_forced_agreement"])
         out["teacher_forced"] = tf
     if out["permutation"]["p_value"] < thresholds["mixed_alpha"]:
         out["label"] = MIXED
-    elif c["interval_ok"] and c["primary_share"] >= thresholds["min_primary_share"] and c["lo"] > thresholds["min_margin"]:
+    elif c["interval_ok"] and primary_share >= thresholds["min_primary_share"] and c["lo"] > thresholds["min_margin"]:
         out["label"] = c["primary"]
     else:
         out["label"] = NONE

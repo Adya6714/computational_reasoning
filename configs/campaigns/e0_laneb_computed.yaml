@@ -1,0 +1,79 @@
+# Lane B E0: G0-v2 cells, computed-only, dose 1, P1b. Requires LANEB-E0 freeze.
+#
+#   uv run rc gen e0-items --config configs/gen/e0_laneb_computed.yaml --n 3000 --seed 202 \
+#       --out store/e0_laneb_computed --allow-missing-calib
+#   uv run rc run score --config configs/campaigns/e0_laneb_computed.yaml --dry-run
+
+experiment: e0
+name: e0_laneb_computed
+round: 1
+model: qwen3-4b
+model_init: pretrained
+device: cuda
+seed: 202
+deterministic: true
+prompt_id: P1b
+enable_thinking: false
+max_new_tokens: 8
+
+requires_freeze: LANEB-E0
+
+gates_file: prereg/gates_v2_proposed.yaml
+
+gen_config: configs/gen/e0_laneb_computed.yaml
+gen_seed: 202
+
+items:
+  path: store/e0_laneb_computed
+  split: dev
+  n: 3000
+  balance_by: [family, distractors, alias_hops]
+  filter:
+    family: [R1, R2, R3]
+    distractors: [0, 1]
+    alias_hops: [1, 2]
+    value_form: [computed]
+    note: [none, stale_wrong, stale_correct]
+    dose: [0, 1]
+  pooled_cells:
+    - {line_bucket: [10, 15], distractors: [0, 1]}
+    - {line_bucket: [23, 30], distractors: [0]}
+  note_mix: {stale_wrong: 2000, none: 500, stale_correct: 500}
+
+per_item:
+  generate: true
+  score: true
+  log_pass: true
+
+logging:
+  residual:
+    layers: all
+    positions: [pos_update, pos_note_k, pos_read, pos_pre_answer]
+  mlp_neuron_activations:
+    positions: [pos_read, pos_pre_answer]
+    dtype: float16
+  max_item_bytes: 8000000
+  print_measured_size: true
+
+analysis:
+  other_cell_by: [family, distractors, alias_hops, value_form]
+  min_cell_n: 10
+  audit_n: 50
+  seed: 0
+
+budget:
+  line: "Lane B E0 computed-only (P1b, G0-v2 cells, dose 1)"
+  line_rupees: 168
+  stop_fraction: 0.8
+  gpu: A100-40GB
+  rupees_per_hour: 84
+  gst: 0.18
+  n_params: 4.02e9
+  peak_tflops: 312
+  mfu: 0.35
+  seconds_per_pass_overhead: 0.03
+  log_seconds_per_item: 0.3
+  default_prompt_tokens: 220
+  answer_tokens: 4
+  default_rivals: 4
+  setup_hours: 0.5

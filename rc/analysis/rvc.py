@@ -359,6 +359,36 @@ def decide_rvc(
     )
 
 
+def decide_rvc_arms(
+    written_labels: Sequence[str],
+    written_families: Sequence[Any],
+    computed_labels: Sequence[str],
+    computed_families: Sequence[Any],
+    *,
+    min_margin: float = DEFAULT_MIN_MARGIN,
+    n_boot: int = DEFAULT_N_BOOT,
+    seed: int = 0,
+    alpha: float = DEFAULT_ALPHA,
+    min_families: int = MIN_CLUSTERS,
+) -> dict[str, Any]:
+    """RvC decision when written and computed triads are separate E2 arms (Lane B), not one mixed pool.
+
+    Concatenates the two arms with value_form tags and delegates to ``decide_rvc``.
+    """
+    labels = list(written_labels) + list(computed_labels)
+    families = list(written_families) + list(computed_families)
+    forms = [WRITTEN] * len(written_labels) + [COMPUTED] * len(computed_labels)
+    report = decide_rvc(
+        labels, families, forms, min_margin=min_margin, n_boot=n_boot, seed=seed, alpha=alpha,
+        min_families=min_families,
+    )
+    report["arms"] = {
+        WRITTEN: dict(n=len(written_labels), n_families=len(set(map(str, written_families)))),
+        COMPUTED: dict(n=len(computed_labels), n_families=len(set(map(str, computed_families)))),
+    }
+    return report
+
+
 def dry_run_cost(
     n_triads: int = 400,
     n_families: int = 40,
