@@ -227,9 +227,14 @@ def test_qwen_campaign_records_the_design_grid_and_prices_it():
     assert est["n_runs"] == 33 and est["n_full_runs"] == 15 and est["n_restricted_runs"] == 18
     assert est["cartesian_runs"] == 60
     assert est["steps_per_run"] == steps
-    assert est["hours_per_run"] == pytest.approx(hours_one)
-    total = hours_one * 33 + 0.17
+    assert est["hours_per_run_train"] == pytest.approx(hours_one)
+    assert est["hours_per_run"] == pytest.approx(hours_one + est["gate_eval_hours_per_run"])
+    total = hours_one * 33 + est["gate_eval_hours"] + est["dense_eval_hours"] + 0.17
     assert est["gpu_hours"] == pytest.approx(total)
+    assert est["n_gate_evals"] == 34
+    assert est["gate_n"] == 500 or est["assumptions"]["eval_tokens_measured"]
+    assert est["dense_checkpoints"] == 51
+    assert est["dense_eval_n"] == 200
     assert est["rupees_with_gst"] == pytest.approx(total * 84 * 1.18)
     assert est["design_gpu_hours"] == pytest.approx(33 * 0.25 + 0.17)
     text = arms.format_estimate(est)

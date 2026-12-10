@@ -6,13 +6,20 @@
 # Training items come only from the train split, via rc gen items. Never dev or test:
 #
 #   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split train \
-#       --families 60 --per-family 25 --out store/train_v2
+#       --families 60 --per-family 25 --out store/train_v2 --no-traces
+#   uv run rc gen e4-items --items store/train_v2 --out store/train_v2/e4_items.jsonl
 #
 # That writes store/train_v2/items.jsonl.zst. E4 training reads the E4 item schema
 # (id, context, question, answer, options, entity, entities) at the path below,
 # built from that train file only. Each item has exactly 3 candidate keys.
 # Cue-free test families stay sealed until G2 is signed. S9.13 dev gate items are
-# a separate file; they are not set here, and they are not the training set.
+# a separate cue-free file, never mixed with training:
+#
+#   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split dev \
+#       --families 50 --per-family 8 --seed 303 --out store/dev_v2_gate --no-traces
+#   uv run rc gen e4-items --split dev --n 500 --seed 303 --items store/dev_v2_gate \
+#       --e2-units store/dev_v2/e2_units/triads_e2.jsonl.zst \
+#       --out store/dev_v2/e4_gate_items.jsonl
 #
 # `grid` is the campaign. `rc e4 train` launches exactly these runs (never the cartesian product).
 
@@ -24,6 +31,7 @@ local_files_only: false
 
 item_split: train
 items: ../../store/train_v2/e4_items.jsonl
+eval_items: ../../store/dev_v2/e4_gate_items.jsonl
 items_n: 6000
 items_gen: "uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split train --families 60 --per-family 25 --out store/train_v2 && uv run rc gen e4-items --items store/train_v2 --out store/train_v2/e4_items.jsonl"
 

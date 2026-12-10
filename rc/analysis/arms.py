@@ -481,6 +481,10 @@ def validate_items_source(cfg: Mapping[str, Any], base_dir: Path) -> Path:
         hit = [name for name in ("test", SEALED_DIR.name) if name in ev.parts]
         if hit:
             raise ValueError(f"eval items must not be the sealed test split ({hit})")
+        if ev == path:
+            raise ValueError("eval_items must not be the training items file")
+        if "e4_items.jsonl" == ev.name and any(p == "train" or str(p).startswith("train") for p in ev.parts):
+            raise ValueError("eval_items must not be the training items file")
     return path
 
 
@@ -509,19 +513,74 @@ def validate_pi_schedule(cfg: Mapping[str, Any]) -> None:
         raise ValueError("SHUF draws the cue key uniformly from the item's 3 candidate keys")
 
 
+def _block_runs(name: str, block: Mapping[str, Any]) -> list[dict[str, Any]]:
+    runs = []
+    for data in block["data_arms"]:
+        for module in block["module_arms"]:
+            for seed in block["seeds"]:
+                runs.append({"block": str(name), "data_arm": str(data), "module_arm": str(module), "seed": int(seed)})
+    return runs
+
+
+def _full_block_runs(block: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Full-module order: seeds 0-2 BIND then NEUTRAL, then SHUF 0-2, then seeds 3-4."""
+    modules = [str(m) for m in block["module_arms"]]
+    data_arms = [str(d) for d in block["data_arms"]]
+    seeds = [int(s) for s in block["seeds"]]
+    early = [s for s in seeds if s <= 2]
+    late = [s for s in seeds if s >= 3]
+    runs: list[dict[str, Any]] = []
+
+    def add(data: str, seed: int) -> None:
+        if data not in data_arms:
+            return
+        for module in modules:
+            runs.append({"block": "full", "data_arm": data, "module_arm": module, "seed": int(seed)})
+
+    for seed in early:
+        add("BIND", seed)
+        add("NEUTRAL", seed)
+    for seed in early:
+        add("SHUF", seed)
+    for seed in late:
+        add("BIND", seed)
+        add("NEUTRAL", seed)
+        add("SHUF", seed)
+    seen = {(r["data_arm"], r["module_arm"], r["seed"]) for r in runs}
+    for extra in _block_runs("full", block):
+        key = (extra["data_arm"], extra["module_arm"], extra["seed"])
+        if key not in seen:
+            runs.append(extra)
+            seen.add(key)
+    return runs
+
+
 def grid_runs(cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Intended runs. SHUF stays on the full module unless the grid says otherwise."""
+    """Intended runs. SHUF stays on the full module unless the grid says otherwise.
+
+    Order: full-block seeds 0-2 with BIND then NEUTRAL, then SHUF 0-2, then seeds 3-4
+    (BIND, NEUTRAL, SHUF), then the restricted block. Same runs, order only.
+    """
     grid = cfg.get("grid")
     if not isinstance(grid, Mapping) or not grid:
         raise ValueError("campaign needs a grid with full and restricted blocks")
-    runs = []
+    runs: list[dict[str, Any]] = []
+    full = grid.get("full")
+    if full is not None:
+        if not isinstance(full, Mapping):
+            raise ValueError("grid.full must be a mapping")
+        runs.extend(_full_block_runs(full))
     for name, block in grid.items():
+        if name in ("full", "restricted"):
+            continue
         if not isinstance(block, Mapping):
             raise ValueError(f"grid.{name} must be a mapping")
-        for data in block["data_arms"]:
-            for module in block["module_arms"]:
-                for seed in block["seeds"]:
-                    runs.append({"block": str(name), "data_arm": str(data), "module_arm": str(module), "seed": int(seed)})
+        runs.extend(_block_runs(str(name), block))
+    restricted = grid.get("restricted")
+    if restricted is not None:
+        if not isinstance(restricted, Mapping):
+            raise ValueError("grid.restricted must be a mapping")
+        runs.extend(_block_runs("restricted", restricted))
     if not runs:
         raise ValueError("grid is empty")
     return runs
@@ -540,12 +599,29 @@ def _steps(cfg: Mapping[str, Any], n_items: int, batch: int, epochs: int) -> int
     return math.ceil(n_items / batch) * epochs
 
 
+def _load_jsonl_items(path: Path) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                items.append(json.loads(line))
+    return items
+
+
 def measure_tokens_per_item(cfg: Mapping[str, Any], items_path: Path) -> float | None:
-    """Mean P1b prompt+answer tokens on real E4 items with the Qwen3-4B tokenizer.
+    """Mean P1b BIND prompt+answer tokens on real E4 items with the Qwen3-4B tokenizer.
 
     Returns None when the items file is absent or the tokenizer is not cached, so the
     configured ``tokens_per_item`` stays the estimate.
     """
+    measured = measure_token_lengths(cfg, items_path, cue=True)
+    return None if measured is None else measured["mean_seq"]
+
+
+def measure_token_lengths(
+    cfg: Mapping[str, Any], items_path: Path, *, cue: bool = True
+) -> dict[str, float] | None:
+    """Mean P1b prompt / answer / sequence lengths for real tier1_short_v2 E4 items."""
     if not items_path.is_file():
         return None
     try:
@@ -556,17 +632,54 @@ def measure_tokens_per_item(cfg: Mapping[str, Any], items_path: Path) -> float |
     except Exception:
         return None
     prompt_id = str(cfg.get("prompt_id") or "P1")
-    lengths: list[int] = []
-    with open(items_path, encoding="utf-8") as f:
-        for line in f:
-            if not line.strip():
-                continue
-            item = json.loads(line)
+    prompt_lens: list[int] = []
+    answer_lens: list[int] = []
+    seq_lens: list[int] = []
+    for item in _load_jsonl_items(items_path):
+        if cue:
+            bind = e4.CUE_TEMPLATE.format(entity=item["entity"])
+            if e4.uses_chat_prompt(prompt_id):
+                text = e4.render_via_prompts(tok, item["context"], cue=bind, prompt_id=prompt_id)
+            else:
+                text = e4.render_prompt(item["context"], item["question"], bind)
+        else:
             text = e4.render_clean(item, tok=tok, prompt_id=prompt_id)
-            lengths.append(len(e4._encode(tok, text)) + len(e4._encode(tok, str(item.get("answer", "")))))
-    if not lengths:
+        p = len(e4._encode(tok, text))
+        a = len(e4._encode(tok, str(item.get("answer", ""))))
+        prompt_lens.append(p)
+        answer_lens.append(a)
+        seq_lens.append(p + a)
+    if not seq_lens:
         return None
-    return float(sum(lengths) / len(lengths))
+    n = float(len(seq_lens))
+    return {
+        "n": n,
+        "mean_prompt": sum(prompt_lens) / n,
+        "mean_answer": sum(answer_lens) / n,
+        "mean_seq": sum(seq_lens) / n,
+        "max_prompt": float(max(prompt_lens)),
+        "max_seq": float(max(seq_lens)),
+    }
+
+
+def _eval_hours_per_item(prompt_tokens: float, max_new_tokens: int, cost: Mapping[str, Any]) -> float:
+    """A100 hours to greedy-generate one cue-free item (forward-only, factor 2)."""
+    g = int(max_new_tokens)
+    t = float(prompt_tokens)
+    tokens = g * t + g * (g - 1) / 2.0
+    flops = tokens * 2.0 * float(cost["n_params"])
+    throughput = float(cost["peak_tflops"]) * 1e12 * float(cost["mfu"])
+    return flops / throughput / 3600.0
+
+
+def resolved_eval_items_path(cfg: Mapping[str, Any], base_dir: Path) -> Path | None:
+    spec = cfg.get("eval_items")
+    if not isinstance(spec, str) or not spec.strip():
+        return None
+    path = Path(spec)
+    if not path.is_absolute():
+        path = base_dir / path
+    return path.resolve()
 
 
 def estimate(cfg: Mapping[str, Any], base_dir: Path | None = None) -> dict[str, Any]:
@@ -597,6 +710,7 @@ def estimate(cfg: Mapping[str, Any], base_dir: Path | None = None) -> dict[str, 
     steps = _steps(cfg, n_items, batch, epochs)
     tokens_per_item = float(cost["tokens_per_item"])
     measured = measure_tokens_per_item(cfg, items_path)
+    train_lengths = measure_token_lengths(cfg, items_path, cue=True)
     if measured is not None:
         tokens_per_item = measured
     tokens = steps * batch * tokens_per_item
@@ -609,7 +723,38 @@ def estimate(cfg: Mapping[str, Any], base_dir: Path | None = None) -> dict[str, 
     n_runs = len(runs)
     setup = float(cost.get("setup_hours") or 0.0)
     train_hours = hours_one * n_runs
-    total_hours = train_hours + setup
+
+    eval_path = resolved_eval_items_path(cfg, base)
+    eval_lengths = measure_token_lengths(cfg, eval_path, cue=False) if eval_path is not None else None
+    gate_cfg = cfg.get("gate") or {}
+    max_new = int(gate_cfg.get("max_new_tokens") or 8)
+    if eval_lengths is not None:
+        eval_prompt = float(eval_lengths["mean_prompt"])
+    elif train_lengths is not None:
+        clean_lengths = measure_token_lengths(cfg, items_path, cue=False)
+        eval_prompt = float(clean_lengths["mean_prompt"]) if clean_lengths is not None else float(tokens_per_item)
+    else:
+        eval_prompt = float(tokens_per_item)
+    hours_eval_item = _eval_hours_per_item(eval_prompt, max_new, cost)
+    gate_n = 500
+    if eval_path is not None and eval_path.is_file():
+        gate_n = sum(1 for line in eval_path.read_text(encoding="utf-8").splitlines() if line.strip()) or 500
+    n_gate_evals = n_runs + 1  # base plus one gate per arm
+    gate_item_forwards = gate_n * n_gate_evals
+    gate_eval_hours = gate_item_forwards * hours_eval_item
+    gate_eval_hours_per_run = gate_n * hours_eval_item
+
+    dense = cfg.get("checkpoint_dense") or {}
+    dense_every = float(dense.get("every", 0.02)) if isinstance(dense, Mapping) else 0.02
+    dense_eval_n = int(dense.get("eval_n", 200)) if isinstance(dense, Mapping) else 200
+    from rc.exp.e4_train import dense_fractions
+
+    dense_n = len(dense_fractions(dense_every))
+    dense_item_forwards = dense_n * dense_eval_n
+    dense_eval_hours = dense_item_forwards * hours_eval_item
+    hours_per_run = hours_one + gate_eval_hours_per_run
+    hours_per_run_dense = hours_per_run + dense_eval_hours
+    total_hours = train_hours + gate_eval_hours + dense_eval_hours + setup
     rate = float(cost["rupees_per_gpu_hour"])
     gst = float(cost["gst"])
     design_per = cost.get("design_hours_per_run")
@@ -626,12 +771,25 @@ def estimate(cfg: Mapping[str, Any], base_dir: Path | None = None) -> dict[str, 
         "batch_size": batch,
         "epochs": epochs,
         "steps_per_run": steps,
-        "hours_per_run": hours_one,
+        "hours_per_run": hours_per_run,
+        "hours_per_run_train": hours_one,
+        "hours_per_run_dense": hours_per_run_dense,
         "n_runs": n_runs,
         "n_full_runs": n_full,
         "n_restricted_runs": n_restricted,
         "setup_hours": setup,
         "train_hours": train_hours,
+        "gate_n": gate_n,
+        "n_gate_evals": n_gate_evals,
+        "gate_item_forwards": gate_item_forwards,
+        "gate_eval_hours": gate_eval_hours,
+        "gate_eval_hours_per_run": gate_eval_hours_per_run,
+        "dense_checkpoints": dense_n,
+        "dense_eval_n": dense_eval_n,
+        "dense_item_forwards": dense_item_forwards,
+        "dense_eval_hours": dense_eval_hours,
+        "eval_prompt_tokens": eval_prompt,
+        "eval_hours_per_item": hours_eval_item,
         "gpu_hours": total_hours,
         "rupees_before_gst": total_hours * rate,
         "rupees_with_gst": flop_rs,
@@ -648,6 +806,10 @@ def estimate(cfg: Mapping[str, Any], base_dir: Path | None = None) -> dict[str, 
             "tokens_per_item": tokens_per_item,
             "tokens_per_item_config": float(cost["tokens_per_item"]),
             "tokens_measured": measured is not None,
+            "train_mean_prompt": None if train_lengths is None else train_lengths["mean_prompt"],
+            "train_mean_answer": None if train_lengths is None else train_lengths["mean_answer"],
+            "eval_mean_prompt": None if eval_lengths is None else eval_lengths["mean_prompt"],
+            "eval_tokens_measured": eval_lengths is not None,
             "flops_per_token_factor": float(cost["flops_per_token_factor"]),
             "n_params": float(cost["n_params"]),
             "peak_tflops": float(cost["peak_tflops"]),
@@ -664,15 +826,36 @@ def estimate(cfg: Mapping[str, Any], base_dir: Path | None = None) -> dict[str, 
 
 def format_estimate(est: Mapping[str, Any]) -> str:
     """Hours and rupees for the intended grid, plus the stage-table cross-check."""
+    measured = "measured P1b" if est["assumptions"].get("tokens_measured") else "config"
     lines = [
-        "E4 dry run (intended grid; no model is loaded and no items are read)",
+        "E4 dry run (intended grid; no model is loaded)",
         f"  items            {est['items_path']} (split {est['item_split']}, n={est['n_items']})",
         f"  runs             {est['n_runs']} (full {est['n_full_runs']}, restricted {est['n_restricted_runs']})",
         f"  steps per run    {est['steps_per_run']} "
-        f"(batch {est['batch_size']}, {est['epochs']} epochs, {est['assumptions']['tokens_per_item']:g} tokens/item)",
-        f"  GPU hours        train {est['train_hours']:.2f} + setup {est['setup_hours']:.2f} = {est['gpu_hours']:.2f} "
-        f"({est['hours_per_run']:.3f} h/run at {est['assumptions']['peak_tflops']:g} TFLOP/s x MFU "
+        f"(batch {est['batch_size']}, {est['epochs']} epochs, {est['assumptions']['tokens_per_item']:.1f} tokens/item, {measured})",
+        f"  hours per run    train {est.get('hours_per_run_train', est['hours_per_run']):.3f} + "
+        f"gate eval {est.get('gate_eval_hours_per_run', 0):.3f} = {est['hours_per_run']:.3f}",
+        f"  dense run        {est.get('hours_per_run_dense', est['hours_per_run']):.3f} h "
+        f"(D12 every 0.02, {est.get('dense_checkpoints', 0)} ckpts x eval_n {est.get('dense_eval_n', 0)})",
+        f"  gate eval        {est.get('gate_n', 0)} items x {est.get('n_gate_evals', 0)} evaluations "
+        f"= {est.get('gate_item_forwards', 0)} forwards, {est.get('gate_eval_hours', 0):.3f} h",
+        f"  D12 eval         {est.get('dense_eval_n', 0)} items x {est.get('dense_checkpoints', 0)} checkpoints "
+        f"= {est.get('dense_item_forwards', 0)} forwards, {est.get('dense_eval_hours', 0):.3f} h",
+        f"  GPU hours        train {est['train_hours']:.2f} + gate {est.get('gate_eval_hours', 0):.2f} + "
+        f"D12 {est.get('dense_eval_hours', 0):.2f} + setup {est['setup_hours']:.2f} = {est['gpu_hours']:.2f} "
+        f"(at {est['assumptions']['peak_tflops']:g} TFLOP/s x MFU "
         f"{est['assumptions']['mfu']}, {est['assumptions']['flops_per_token_factor']:g} x params)",
+        "  dry-run table",
+        f"    {'component':<22} {'hours':>10}",
+        f"    {'train per run':<22} {est.get('hours_per_run_train', 0):10.3f}",
+        f"    {'gate eval per run':<22} {est.get('gate_eval_hours_per_run', 0):10.3f}",
+        f"    {'hours per run':<22} {est['hours_per_run']:10.3f}",
+        f"    {'dense run':<22} {est.get('hours_per_run_dense', 0):10.3f}",
+        f"    {'train total':<22} {est['train_hours']:10.3f}",
+        f"    {'gate eval total':<22} {est.get('gate_eval_hours', 0):10.3f}",
+        f"    {'D12 eval total':<22} {est.get('dense_eval_hours', 0):10.3f}",
+        f"    {'setup':<22} {est['setup_hours']:10.3f}",
+        f"    {'total':<22} {est['gpu_hours']:10.3f}",
     ]
     if est.get("design_gpu_hours") is not None:
         lines.append(

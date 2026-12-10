@@ -317,34 +317,62 @@ def gen_e0_items(
 def gen_e4_items(
     items: Annotated[
         Path | None,
-        typer.Option("--items", help="Step 2 train items file or directory (items.jsonl.zst)."),
+        typer.Option("--items", help="Step 2 items file or directory (items.jsonl.zst)."),
     ] = None,
     out: Annotated[
         Path | None,
-        typer.Option("--out", help="Output JSONL path, e.g. store/train/e4_items.jsonl."),
+        typer.Option("--out", help="Output JSONL path, e.g. store/train_v2/e4_items.jsonl."),
     ] = None,
-    split: Annotated[str, typer.Option(help="Must be train.")] = "train",
+    split: Annotated[str, typer.Option(help="train (default) or dev (S9.13 cue-free gate file).")] = "train",
+    n: Annotated[int | None, typer.Option("--n", help="Cap on written items. Required with --split dev.")] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Seed for the gate-item sample.")] = 0,
+    e2_units: Annotated[
+        Path | None,
+        typer.Option("--e2-units", help="store/dev_v2 E2 units used to keep gate families disjoint."),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the filter and a Rs 0 cost.")] = False,
 ) -> None:
-    """Convert Step 2 TRAIN items into the E4 training schema (never reads dev/test)."""
+    """Convert Step 2 items into the E4 schema (train items, or a cue-free dev gate file)."""
     from rc.gen.e4_items import dry_run_report, generate_e4_items
 
-    if split != "train":
-        raise typer.BadParameter("e4-items only converts the train split")
+    if split not in ("train", "dev"):
+        raise typer.BadParameter("e4-items split must be train or dev")
+    if split == "dev" and n is None and not dry_run:
+        raise typer.BadParameter("e4-items --split dev requires --n")
     if dry_run:
-        for line in dry_run_report(items):
+        for line in dry_run_report(items, split=split, n_hint=n):
             typer.echo(line)
         return
     if items is None or out is None:
         raise typer.BadParameter("--items and --out are required unless --dry-run")
-    out_dir = out if out.suffix == "" and not str(out).endswith(".jsonl") else out.parent
+    if split == "dev":
+        out_dir = (out.parent / "e4_gate") if out.suffix == ".jsonl" or str(out).endswith(".jsonl") else out / "e4_gate"
+    else:
+        out_dir = out if out.suffix == "" and not str(out).endswith(".jsonl") else out.parent
+        if (out_dir / "manifest.json").exists():
+            out_dir = out_dir / "e4_convert"
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = write_manifest(
         out_dir,
-        {"command": "e4-items", "split": split, "items": str(items), "out": str(out), "device": "cpu"},
+        {
+            "command": "e4-items",
+            "split": split,
+            "items": str(items),
+            "out": str(out),
+            "n": n,
+            "seed": seed,
+            "e2_units": None if e2_units is None else str(e2_units),
+            "device": "cpu",
+        },
     )
     typer.echo(f"manifest: {manifest}")
-    result = generate_e4_items(items, out, split=split, echo=typer.echo)
+    try:
+        result = generate_e4_items(
+            items, out, split=split, n=n, seed=seed, e2_units=e2_units, echo=typer.echo,
+        )
+    except (AssertionError, FileNotFoundError, ValueError) as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
     typer.echo(f"{result['n_out']} E4 items written to {result['path']} (from {result['n_in']} Step 2 rows)")
     typer.echo("cost: Rs 0 (CPU only, no GPU, no API)")
     finish_manifest(manifest)

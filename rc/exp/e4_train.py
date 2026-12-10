@@ -923,7 +923,16 @@ def run_campaign(cfg: dict[str, Any], out: Path, base_dir: Path | None = None,
     """Train every grid run (or the cartesian product when no grid), gate-check each final adapter."""
     cfg = resolve_config(cfg)
     items = _items(cfg, "items", base_dir)
-    eval_items = _items(cfg, "eval_items", base_dir) if cfg.get("eval_items") is not None else items
+    if cfg.get("eval_items") is not None:
+        eval_items = _items(cfg, "eval_items", base_dir)
+        train_ids = {it["id"] for it in items}
+        overlap = [it["id"] for it in eval_items if it["id"] in train_ids]
+        if overlap:
+            raise ValueError(f"eval_items overlap training ids: {overlap[:5]}")
+        if cfg.get("items") == cfg.get("eval_items"):
+            raise ValueError("eval_items must not be the training items")
+    else:
+        eval_items = items
     gc = cfg["gate"]
     schedule = expand_grid(cfg)
 
