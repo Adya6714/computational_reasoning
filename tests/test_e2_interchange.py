@@ -210,22 +210,24 @@ def _test_pool(n_families: int, n_triads: int, split: str = "test"):
 def test_select_test_units_matches_dev_selection_count_and_families():
     cfg = yaml.safe_load((e2.ROOT / "configs/campaigns/e2_test.yaml").read_text(encoding="utf-8"))
     assert cfg["per_family"] == 3 and cfg["pick"] == 1
-    pool = _test_pool(40, 5)
+    pool = _test_pool(100, 5)
     chosen, report = e2.select_test_units(pool, {**cfg, "seed": cfg.get("seed", 0)})
-    assert report["n_units"] == len(chosen) == 120
-    assert report["n_families"] == 40
+    assert report["n_units"] == len(chosen) == 300
+    assert report["n_families"] == 100
     assert report["families_short"] == []
-    assert {t.family_id for t in chosen} == {f"fam{f:02d}" for f in range(40)}
+    assert {t.family_id for t in chosen} == {f"fam{f:02d}" for f in range(100)}
     assert all(t.split == "test" and t.operator == t.recipient.cell.operator for t in chosen)
     assert all(t.operator in e2.HELDOUT_OPERATORS for t in chosen)
     per_family = pd.Series([t.family_id for t in chosen]).value_counts()
     assert set(per_family) == {cfg["per_family"]}
-    assert report["units_per_family"] == {f"fam{f:02d}": cfg["per_family"] for f in range(40)}
+    assert report["units_per_family"] == {f"fam{f:02d}": cfg["per_family"] for f in range(100)}
     small, small_report = e2.select_test_units(_test_pool(4, 5), cfg)
     assert small_report["n_units"] == len(small) == 4 * 3
     assert small_report["n_families"] == 4
     header = (e2.ROOT / "configs/campaigns/e2_test.yaml").read_text(encoding="utf-8")
-    assert "--families 40 --per-family 5" in header
+    assert "--families 100 --per-family 5" in header
+    assert cfg["filter_recipients"] is True
+    assert cfg["prompt_id"] == "P1b"
 
 
 def test_select_triads_takes_per_family_triads_with_pick_passing_heldout_operators():

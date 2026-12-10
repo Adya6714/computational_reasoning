@@ -2107,11 +2107,98 @@ def frozen_intervention(sites: dict[str, Any], root: Path = ROOT) -> Interventio
     if p["kind"] == "das":
         import torch
 
+        if not p.get("das_basis"):
+            raise RuntimeError("frozen DAS site has no das_basis; refusing to refit on test data")
         f = root / p["das_basis"]["file"]
+        if not Path(f).is_file():
+            raise RuntimeError(f"frozen DAS basis is missing: {f}")
         if sha256_file(f) != p["das_basis"]["sha256"]:
             raise RuntimeError(f"{f} does not match the sha256 in sites.yaml")
         R = torch.from_numpy(np.load(f).astype(np.float32))
     return Intervention(p["kind"], int(p["layer"]), p["position"], p.get("rank"), R)
+
+
+def pinned_model_revision(cfg: dict[str, Any]) -> str:
+    """Revision pin of the campaign model, without loading weights."""
+    from rc.run.model import load_cfg
+
+    return str(load_cfg(cfg["model"]).revision)
+
+
+def verify_test_das_from(
+    das_from: str | Path | None,
+    cfg: dict[str, Any],
+    sites: dict[str, Any],
+    iv: Intervention,
+    root: Path = ROOT,
+) -> dict[str, Any] | None:
+    """Require the frozen DAS basis to be the dev localize fit. Never refits.
+
+    A non-DAS frozen site does not use DAS directions. A DAS site requires ``--das-from``
+    pointing at the dev localize directory or its ``das`` folder, then applies the same
+    train-units, model-revision, DAS-config and file-hash checks as ``--das-from`` reuse.
+    """
+    if iv.kind != "das":
+        return None
+    if das_from is None:
+        raise ValueError(
+            "e2 test refuses to refit DAS on test data: pass --das-from <dev localize das dir>"
+        )
+    primary = sites.get("primary") or {}
+    basis = primary.get("das_basis") or {}
+    if not basis.get("file") or not basis.get("sha256"):
+        raise ValueError("e2 test refuses to refit DAS: frozen site has no das_basis hash")
+    revision = pinned_model_revision(cfg)
+    das_dir = resolve_das_dir(das_from)
+    meta_path = das_dir / DAS_META_NAME
+    rebuilt = False
+    if not meta_path.is_file():
+        meta = rebuild_das_fit_meta(das_from, cfg, revision, pairs=None)
+        rebuilt = True
+    else:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        rebuilt = meta.get("meta_source") == META_REBUILT
+    checks = {
+        "train_units_sha256": train_units_sha256(cfg),
+        "model_revision": revision,
+        "das_config": das_config_record(cfg),
+    }
+    for key, want in checks.items():
+        got = meta.get(key)
+        if got != want:
+            raise ValueError(f"DAS reuse refused: {key} does not match ({got!r} != {want!r})")
+    name = f"{primary['intervention']}.npy"
+    src = das_dir / name
+    if not src.is_file():
+        raise ValueError(f"DAS reuse refused: missing fit {name}")
+    digest = sha256_file(src)
+    recorded = meta.get("files") or {}
+    if name in recorded and recorded[name] != digest:
+        raise ValueError(f"DAS reuse refused: {name} sha256 does not match the recorded hash")
+    loc = localize_dir_of(das_dir if das_dir.name == "das" else das_from)
+    check_das_sums(loc, {name: digest})
+    if digest != basis["sha256"]:
+        raise ValueError(
+            f"DAS reuse refused: frozen basis sha256 {basis['sha256']} does not match dev fit {digest}"
+        )
+    frozen_path = Path(root) / basis["file"]
+    if not frozen_path.is_file():
+        raise ValueError(f"DAS reuse refused: frozen basis is missing: {basis['file']}")
+    if sha256_file(frozen_path) != digest:
+        raise ValueError(f"DAS reuse refused: {basis['file']} does not match the dev localize fit")
+    fitted = {str(site.get("layer")) + "." + str(site.get("position")) for site in (meta.get("candidate_sites") or [])}
+    if fitted and f"{int(primary['layer'])}.{primary['position']}" not in fitted:
+        raise ValueError("DAS reuse refused: frozen site is not among the dev localize candidate sites")
+    return {
+        "source": Path(das_from).as_posix(),
+        "file": name,
+        "sha256": digest,
+        "train_units_sha256": checks["train_units_sha256"],
+        "model_revision": revision,
+        "das_config": checks["das_config"],
+        "meta_rebuilt": rebuilt,
+        "refit": False,
+    }
 
 
 def run_test(loaded, cfg: dict[str, Any], triads: Sequence[Triad], iv: Intervention, out: Path,
@@ -2383,25 +2470,45 @@ def _dry_run(cfg: dict[str, Any], only: str, das_from: Path | None = None) -> No
         typer.echo(f"das-from: {das_from} (reuse is checked when localize runs; dry-run loads no model)")
     if only == "test" and "per_family" in cfg:
         per_family = int(cfg["per_family"])
+        n_families = int(cfg.get("test_families", 100))
         n_test = int(cfg["cost"]["n_test_units"])
+        planned = n_families * per_family
         typer.echo(
             f"test units: select_triads split=test per_family={per_family} pick=1 "
             f"operators=heldout seed={int(cfg.get('seed', 0))}; "
-            f"40 families x {per_family} = {40 * per_family}; "
-            f"cost.n_test_units={n_test}"
+            f"{n_families} families x {per_family} = {planned}; "
+            f"cost.n_test_units={n_test}; recipient filter runs at score time"
         )
+        if das_from is not None:
+            typer.echo(f"das-from: {das_from} (frozen DAS basis is checked against this dev fit; test never refits)")
+        else:
+            typer.echo("das-from: omitted (required only when the frozen G1 site is DAS; test never refits)")
     _print_estimate(estimate(cfg, _model_layers(cfg), n_units=n_units, n_train_units=n_train), only)
 
 
-def _frozen_test_inputs(cfg: dict[str, Any], freeze: str, purpose: str) -> tuple[list[Triad], Intervention]:
+def _frozen_test_inputs(
+    cfg: dict[str, Any], freeze: str, purpose: str, das_from: str | Path | None = None,
+    require_das_from: bool = True,
+) -> tuple[list[Triad], Intervention, dict[str, Any] | None]:
     """Sealed triads and the frozen primary site. Opens the sealed split once."""
-    from rc.analysis.sealed import find_freeze, open_test
+    from rc.analysis.sealed import find_freeze, open_test, tag_exists
 
     entry = find_freeze(freeze)
     if entry is None or PREREG_SITES.as_posix() not in (entry.get("files") or {}):
         raise typer.BadParameter(f"freeze {freeze!r} must exist and cover {PREREG_SITES}")
-    sites = yaml.safe_load((ROOT / PREREG_SITES).read_text(encoding="utf-8"))
-    iv = frozen_intervention(sites)
+    if not tag_exists(f"freeze-{freeze}"):
+        raise typer.BadParameter(f"git tag freeze-{freeze} not found")
+    sites_path = ROOT / PREREG_SITES
+    if not sites_path.is_file():
+        raise typer.BadParameter(f"{PREREG_SITES} is missing; copy the dev localize proposal with rc e2 write-sites")
+    sites = yaml.safe_load(sites_path.read_text(encoding="utf-8"))
+    try:
+        iv = frozen_intervention(sites)
+        das_check = None
+        if require_das_from or das_from is not None:
+            das_check = verify_test_das_from(das_from, cfg, sites, iv)
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise typer.BadParameter(str(exc)) from None
     want = require_v2_test_file(cfg)
     paths = [p for p in open_test(freeze, purpose=purpose) if p.name == want]
     if len(paths) != 1:
@@ -2410,7 +2517,7 @@ def _frozen_test_inputs(cfg: dict[str, Any], freeze: str, purpose: str) -> tuple
             "refusing to fall back to the old long-program test file"
         )
     units, _report = select_test_units(read_triads(paths[0]), cfg)
-    return units, iv
+    return units, iv, das_check
 
 
 def select_test_units(triads: Sequence[Triad], cfg: dict[str, Any]) -> tuple[list[Triad], dict[str, Any]]:
@@ -2542,18 +2649,28 @@ def write_sites_cmd(
 
 
 @app.command("test")
-def test_cmd(config: ConfigOpt, out: OutOpt,
-             freeze: Annotated[str, typer.Option(help="Freeze name that covers prereg/sites.yaml (G1).")] = "G1",
-             dry_run: DryOpt = False, adapter: AdapterOpt = None, arm: ArmOpt = "", seed: SeedOpt = None) -> None:
+def test_cmd(
+    config: ConfigOpt, out: OutOpt,
+    freeze: Annotated[str, typer.Option(help="Freeze name that covers prereg/sites.yaml (G1).")] = "G1",
+    dry_run: DryOpt = False, adapter: AdapterOpt = None, arm: ArmOpt = "", seed: SeedOpt = None,
+    das_from: Annotated[
+        Path | None,
+        typer.Option("--das-from", exists=True, file_okay=False,
+                     help="Dev localize directory or its das folder. Required when the frozen site is DAS."),
+    ] = None,
+) -> None:
     """S7.7: the frozen site on the sealed test units, every control, both directions."""
     _check_arm(arm, seed)
     cfg = _with_adapter(_load_cfg(config), adapter)
     if dry_run:
-        return _dry_run(cfg, "test")
-    units, iv = _frozen_test_inputs(cfg, freeze, "E2 test run (runbook S7.7)")
+        return _dry_run(cfg, "test", das_from=das_from)
+    # Manifest first: open_test appends a sealed_access line, which would otherwise dirty the tree
+    # before the GPU dirty-tree guard runs.
     t0 = time.time()
-    manifest = _start(out, {**cfg, "stage": "test", "freeze": freeze, "site": iv.id, "arm": arm or None,
-                            "seed": seed})
+    manifest = _start(out, {**cfg, "stage": "test", "freeze": freeze, "arm": arm or None,
+                            "seed": seed, "das_from": None if das_from is None else str(das_from)})
+    units, iv, das_check = _frozen_test_inputs(cfg, freeze, "E2 test run (runbook S7.7)", das_from=das_from)
+    record_manifest_fields(out, site=iv.id, das_from_check=das_check, das_refit=False)
     loaded = load_model(cfg)
     summary = run_test(loaded, cfg, units, iv, out, log=typer.echo)
     if arm:
@@ -2597,7 +2714,9 @@ def cmap_cmd(
     if bool(freeze) == (triads is not None):
         raise typer.BadParameter("pass exactly one of --freeze or --triads")
     if freeze:
-        units, iv = _frozen_test_inputs(cfg, freeze, "E2 cross-model patch (CMAP)")
+        units, iv, _das = _frozen_test_inputs(
+            cfg, freeze, "E2 cross-model patch (CMAP)", require_das_from=False,
+        )
     else:
         if triads is None or layer is None or not position or not kind:
             raise typer.BadParameter("without --freeze, pass --triads, --layer, --position and --kind")
