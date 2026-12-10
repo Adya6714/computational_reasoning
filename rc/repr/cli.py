@@ -19,7 +19,7 @@ import yaml
 from rc.common.hashing import sha256_file
 from rc.common.manifest import finish_manifest, write_manifest
 from rc.common.resume import append_jsonl, filter_pending_rows, read_jsonl_ids
-from rc.repr import helix, jlens, lookback, neurons
+from rc.repr import helix, jlens, lookback, neurons, prep
 
 app = typer.Typer(no_args_is_help=True, help="Representation analyses: helix, J-lens, MLP neurons, lookbacks.")
 
@@ -144,6 +144,89 @@ def jlens_fit_cmd(
     finish_manifest(manifest)
 
 
+@app.command("prep-race")
+def prep_race_cmd(
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False)] = None,
+    config: ConfigOpt = DEFAULT_REPR,
+    dry_run: DryOpt = False,
+    runs: Annotated[Path | None, typer.Option("--runs", help="E0 run folder or cache directory.")] = None,
+    model: Annotated[str | None, typer.Option(help="Model config name for the tokenizer.")] = None,
+) -> None:
+    """Write race_rows.jsonl from the E0 cache (CPU residuals + E0 labels)."""
+    cfg = _load_cfg(config)
+    n_items = int((cfg.get("items") or {}).get("n", 3000) or 3000)
+    if runs is not None:
+        try:
+            layout = prep.e0_layout(runs)
+            from rc.run import cache as run_cache
+
+            idx = run_cache.read_index(layout["cache_dir"])
+            if len(idx):
+                n_items = int(len(idx))
+        except Exception:
+            pass
+    cost = prep.race_rows_dry_run_cost(n_items=n_items, n_layers=int(cfg.get("n_layers", 36)))
+    if dry_run:
+        _dry_table([{"command": "prep-race", **cost}])
+        typer.echo(
+            f"prep-race dry-run: {n_items} items, CPU ~{cost['cpu_hours']:.3f} h, "
+            f"gpu_hours {cost['gpu_hours']:.3f}, Rs {cost['rupees_with_gst']:.0f}"
+        )
+        return
+    if out is None or runs is None:
+        raise typer.BadParameter("--out and --runs are required unless --dry-run")
+    run_config = {**cfg, "command": "prep-race", "runs": str(runs), "device": "cpu"}
+    manifest = write_manifest(out, run_config)
+    typer.echo(f"manifest: {manifest}")
+    dest = Path(runs) / "race_rows.jsonl"
+    if Path(runs).name == "cache":
+        dest = Path(runs).parent / "race_rows.jsonl"
+    path = prep.write_race_rows(runs, dest=dest, model_name=model or _model_name(cfg), echo=typer.echo)
+    _echo_sha(path)
+    finish_manifest(manifest)
+
+
+@app.command("prep-neurons")
+def prep_neurons_cmd(
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False)] = None,
+    config: ConfigOpt = DEFAULT_REPR,
+    dry_run: DryOpt = False,
+    runs: Annotated[Path | None, typer.Option("--runs", help="E0 run folder with cache and items.")] = None,
+    model: Annotated[str | None, typer.Option(help="Model config name.")] = None,
+    device: Annotated[str, typer.Option()] = "cuda",
+    n_items: Annotated[int | None, typer.Option("--n-items", help="Cap on stale_wrong items.")] = None,
+) -> None:
+    """Write neuron_attr.npz: stale/none MLP acts times margin grads (GPU grad passes)."""
+    cfg = _load_cfg(config)
+    n = int(n_items if n_items is not None else cfg.get("neurons", {}).get("n_items", 400))
+    cost = prep.neuron_attr_dry_run_cost(n_items=n, n_layers=int(cfg.get("n_layers", 36)))
+    if dry_run:
+        _dry_table([{"command": "prep-neurons", **cost}])
+        typer.echo(
+            f"prep-neurons dry-run: {n} items, gpu_hours {cost['gpu_hours']:.3f}, "
+            f"Rs_gst {cost['rupees_with_gst']:.1f}"
+        )
+        return
+    if out is None or runs is None:
+        raise typer.BadParameter("--out and --runs are required unless --dry-run")
+    name = model or _model_name(cfg)
+    run_config = {
+        **cfg, "command": "prep-neurons", "runs": str(runs), "model": name,
+        "device": device, "n_items": n,
+    }
+    manifest = write_manifest(out, run_config)
+    typer.echo(f"manifest: {manifest}")
+    dest = Path(runs) / "neuron_attr.npz"
+    if Path(runs).name == "cache":
+        dest = Path(runs).parent / "neuron_attr.npz"
+    path = prep.write_neuron_attr(
+        runs, dest=dest, model_name=name, device=device, n_items=n,
+        prompt_id=str(cfg.get("prompt_id", "P1b")), echo=typer.echo,
+    )
+    _echo_sha(path)
+    finish_manifest(manifest)
+
+
 @app.command("race")
 def race_cmd(
     out: Annotated[Path | None, typer.Option("--out", file_okay=False)] = None,
@@ -173,7 +256,9 @@ def race_cmd(
     # Expect a JSONL of pre-extracted rows: h, true_token, stale_token, trial, family.
     rows_path = Path(runs) / "race_rows.jsonl"
     if not rows_path.is_file():
-        raise typer.BadParameter(f"missing {rows_path}; write race_rows.jsonl from the E0 cache first")
+        raise typer.BadParameter(
+            f"missing {rows_path}; run `rc repr prep-race --runs {runs}` to write race_rows.jsonl from the E0 cache"
+        )
     rows = [json.loads(line) for line in rows_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     filtered = jlens.filter_first_digit_items(
         [{"true_value": r.get("true_value", r.get("true_token")),
@@ -414,7 +499,9 @@ def neurons_rank_cmd(
     typer.echo(f"manifest: {manifest}")
     attr_path = Path(runs) / "neuron_attr.npz"
     if not attr_path.is_file():
-        raise typer.BadParameter(f"missing {attr_path} (stale/none acts + grads)")
+        raise typer.BadParameter(
+            f"missing {attr_path} (stale/none acts + grads); run `rc repr prep-neurons --runs {runs}` first"
+        )
     data = np.load(attr_path)
     ranked_all: list[dict[str, Any]] = []
     for key in data.files:
@@ -453,6 +540,9 @@ def neurons_ablate_cmd(
     ranked: Annotated[Path | None, typer.Option("--ranked", help="neurons_ranked.jsonl.")] = None,
     top_k: Annotated[int, typer.Option()] = 50,
     seed: Annotated[int, typer.Option()] = 0,
+    model: Annotated[str | None, typer.Option()] = None,
+    device: Annotated[str, typer.Option()] = "cuda",
+    n_items: Annotated[int | None, typer.Option("--n-items")] = None,
 ) -> None:
     """Ablate top-k vs random neurons; report PERSIST / SWITCH_JUSTIFIED rates with family-bootstrap CIs."""
     cfg = _load_cfg(config)
@@ -473,18 +563,21 @@ def neurons_ablate_cmd(
         raise typer.BadParameter("--out, --runs and --ranked are required unless --dry-run")
     run_config = {
         **cfg, "command": "neurons-ablate", "runs": str(runs), "ranked": str(ranked),
-        "top_k": top_k, "seed": seed, "device": str(cfg.get("device", "cpu")),
+        "top_k": top_k, "seed": seed, "device": device,
     }
     manifest = write_manifest(out, run_config)
     typer.echo(f"manifest: {manifest}")
     # Offline contrast when ablation outcomes are precomputed (smoke / CI path).
     outcomes = Path(runs) / "ablation_outcomes.json"
-    if not outcomes.is_file():
-        raise typer.BadParameter(
-            f"missing {outcomes}; write persist_clean/topk/random boolean vectors for the smoke path, "
-            "or run live ablation under GPU outside CI"
+    if outcomes.is_file():
+        data = json.loads(outcomes.read_text(encoding="utf-8"))
+    else:
+        data = prep.live_ablation_outcomes(
+            runs, ranked, model_name=model or _model_name(cfg), device=device,
+            top_k=top_k, seed=seed, n_items=n_items,
+            prompt_id=str(cfg.get("prompt_id", "P1b")), echo=typer.echo,
         )
-    data = json.loads(outcomes.read_text(encoding="utf-8"))
+        outcomes.write_text(json.dumps(data) + "\n", encoding="utf-8")
     contrast = neurons.compare_top_k_vs_random_ablation(
         data["persist_clean"], data["persist_topk"], data["persist_random"], data["families"],
         n_boot=int(cfg.get("n_boot", 400)), seed=seed,
@@ -635,6 +728,7 @@ def dry_run_all_cmd(config: ConfigOpt = DEFAULT_REPR) -> None:
     rows = [
         {"command": "jlens-fit", **{**j_cost, "gpu_hours": j_cost["gpu_hours"] - 0.25 + setup,
                                     "rupees_with_gst": (j_cost["gpu_hours"] - 0.25 + setup) * 84 * 1.18}},
+        {"command": "prep-race", "gpu_hours": 0.0, "rupees_with_gst": 0.0, "note": "CPU from E0 cache"},
         {"command": "race", "gpu_hours": 0.05, "rupees_with_gst": 0.05 * 84 * 1.18,
          "note": "offline on cache"},
         {"command": "helix-fit", "gpu_hours": 0.0, "rupees_with_gst": 0.0, "note": "CPU on cache"},
@@ -643,6 +737,9 @@ def dry_run_all_cmd(config: ConfigOpt = DEFAULT_REPR) -> None:
             "rupees_with_gst": (h_cost["gpu_hours"] * scale + setup) * 84 * 1.18,
             "note": "E2 triad patches",
         }},
+        {"command": "prep-neurons", **prep.neuron_attr_dry_run_cost(
+            n_items=int((cfg.get("neurons") or {}).get("n_items", 400)), n_layers=n_layers,
+        )},
         {"command": "neurons-rank", **{
             "gpu_hours": n_cost["gpu_hours"] * 0.4 * scale + setup,
             "rupees_with_gst": (n_cost["gpu_hours"] * 0.4 * scale + setup) * 84 * 1.18,

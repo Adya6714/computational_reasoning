@@ -128,7 +128,7 @@ def test_qwen3_4b_e0_and_repr_dry_run_hours_and_rupees():
     result = runner.invoke(app, ["repr", "dry-run-all", "--config", str(REPR_QWEN)])
     assert result.exit_code == 0, result.output
     assert "jlens-fit" in result.output and "neurons-ablate" in result.output
-    for cmd in ("jlens-fit", "race", "helix-fit", "helix-patch", "neurons-rank", "neurons-ablate"):
+    for cmd in ("jlens-fit", "prep-race", "race", "helix-fit", "helix-patch", "prep-neurons", "neurons-rank", "neurons-ablate"):
         r = runner.invoke(app, ["repr", cmd, "--dry-run", "--config", str(REPR_QWEN)])
         assert r.exit_code == 0, f"{cmd}: {r.output}"
         assert "gpu_hours" in r.output or "0.000" in r.output or "Rs" in r.output or cmd in r.output

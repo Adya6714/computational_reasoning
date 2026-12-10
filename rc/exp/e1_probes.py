@@ -41,7 +41,10 @@ from __future__ import annotations
 import json
 import math
 import os
+import tempfile
+import time
 import warnings
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Annotated, Any, Literal, overload
@@ -90,6 +93,8 @@ class ProbeConfig:
     layers: tuple[int, ...] | None = None
     control_repeats: int = 1
     warm_start: bool = True
+    progress: bool = True
+    resume_dir: str | None = None
 
     def __post_init__(self) -> None:
         unknown = set(self.probes) - set(PROBES)
@@ -194,7 +199,12 @@ def _pack_npz_cache(root: Path) -> tuple[np.ndarray, pd.DataFrame, list[int], li
     else:
         raise ValueError(f"{root}: need items.parquet or sibling results.jsonl for probe labels")
 
-    loaded = [run_cache.load_item(root, item_id) for item_id in index["item_id"].tolist()]
+    loaded = []
+    ids_list = index["item_id"].tolist()
+    for i, item_id in enumerate(ids_list, start=1):
+        loaded.append(run_cache.load_item(root, item_id))
+        if i == 1 or i % 200 == 0 or i == len(ids_list):
+            print(f"e1 probes: loaded cache {i}/{len(ids_list)}", flush=True)
     named_lists: list[list[str] | None] = []
     for i, arrays in enumerate(loaded):
         named = items.iloc[i]["_pos_names"] if "_pos_names" in items.columns else None
@@ -617,43 +627,173 @@ def _score_position_bundle(
     """Score bow / position_only and every configured layer at one (probe, position)."""
     rows: list[dict[str, Any]] = []
     free = {"probe": probe, "layer": LAYER_FREE, "position": position}
-    ws = cfg.warm_start
     rows.append({**free, "condition": "bow", **_metrics(head, _bag_of_tokens(tokens, cut), y, folds, pairs)})
     rows.append({**free, "condition": "position_only", **_metrics(head, _one_hot(cut), y, folds, pairs)})
     for layer, x, x_rand in layer_acts:
-        site = {"probe": probe, "layer": layer, "position": position}
-        task = _metrics(head, x, y, folds, pairs, order, warm_start=ws)
-        control_rows = []
-        for rep in range(cfg.control_repeats):
-            rng = (
-                np.random.default_rng((cfg.seed, probe_k, p))
-                if cfg.control_repeats == 1
-                else np.random.default_rng((cfg.seed, probe_k, p, rep))
-            )
-            y_control = _control_labels(y, types, rng)
-            control_rows.append(_metrics(head, x, y_control, folds, pairs, order, warm_start=ws))
-        control = control_rows[0] if len(control_rows) == 1 else _average_metric_rows(control_rows)
-        task["selectivity_hl"] = task["acc"] - control["acc"]
-        task["selectivity"] = (task["acc"] - task["chance_acc"]) - (control["acc"] - control["chance_acc"])
-        rows.append({**site, "condition": "task", **task})
-        rows.append({**site, "condition": "shuffled", **_metrics(head, x, y_shuffled, folds, pairs)})
-        rows.append({**site, "condition": "control_task", **control})
-        if x_rand is not None:
-            rows.append({**site, "condition": "random_init", **_metrics(head, x_rand, y, folds, pairs)})
+        rows.extend(_score_one_layer(
+            probe, position, p, head, y, y_shuffled, types, folds, pairs, order, layer, x, x_rand, cfg, probe_k,
+        ))
     return rows
+
+
+def _score_one_layer(
+    probe: str,
+    position: str,
+    p: int,
+    head: _Head,
+    y: np.ndarray,
+    y_shuffled: np.ndarray,
+    types: np.ndarray,
+    folds: list,
+    pairs: tuple[np.ndarray, np.ndarray],
+    order: np.ndarray,
+    layer: int,
+    x: np.ndarray,
+    x_rand: np.ndarray | None,
+    cfg: ProbeConfig,
+    probe_k: int,
+) -> list[dict[str, Any]]:
+    """Score task / shuffled / control (/ random_init) at one (probe, layer, position)."""
+    ws = cfg.warm_start
+    rows: list[dict[str, Any]] = []
+    site = {"probe": probe, "layer": layer, "position": position}
+    task = _metrics(head, x, y, folds, pairs, order, warm_start=ws)
+    control_rows = []
+    for rep in range(cfg.control_repeats):
+        rng = (
+            np.random.default_rng((cfg.seed, probe_k, p))
+            if cfg.control_repeats == 1
+            else np.random.default_rng((cfg.seed, probe_k, p, rep))
+        )
+        y_control = _control_labels(y, types, rng)
+        control_rows.append(_metrics(head, x, y_control, folds, pairs, order, warm_start=ws))
+    control = control_rows[0] if len(control_rows) == 1 else _average_metric_rows(control_rows)
+    task["selectivity_hl"] = task["acc"] - control["acc"]
+    task["selectivity"] = (task["acc"] - task["chance_acc"]) - (control["acc"] - control["chance_acc"])
+    rows.append({**site, "condition": "task", **task})
+    rows.append({**site, "condition": "shuffled", **_metrics(head, x, y_shuffled, folds, pairs)})
+    rows.append({**site, "condition": "control_task", **control})
+    if x_rand is not None:
+        rows.append({**site, "condition": "random_init", **_metrics(head, x_rand, y, folds, pairs)})
+    return rows
+
+
+def _score_baselines(
+    probe: str, position: str, head: _Head, y: np.ndarray, tokens: list, cut: np.ndarray,
+    folds: list, pairs: tuple[np.ndarray, np.ndarray],
+) -> list[dict[str, Any]]:
+    free = {"probe": probe, "layer": LAYER_FREE, "position": position}
+    return [
+        {**free, "condition": "bow", **_metrics(head, _bag_of_tokens(tokens, cut), y, folds, pairs)},
+        {**free, "condition": "position_only", **_metrics(head, _one_hot(cut), y, folds, pairs)},
+    ]
+
+
+def resolve_n_jobs(n_jobs: int | None) -> int:
+    """Worker count. ``1`` is serial; any other value uses that many workers, and ``<= 0`` uses every core."""
+    cpus = os.cpu_count() or 1
+    if n_jobs == 1:
+        return 1
+    if n_jobs is None or int(n_jobs) <= 0:
+        return max(1, cpus)
+    return max(1, int(n_jobs))
+
+
+def estimate_wall_seconds(
+    n_items: int,
+    n_layers: int,
+    n_positions: int,
+    n_probes: int,
+    n_workers: int,
+    *,
+    has_random: bool = False,
+) -> dict[str, float]:
+    """Rough wall-time estimate from measured fit costs at E1 scale (N≈3000, d≈2560)."""
+    # Per-fit seconds with one BLAS thread, scaled mildly with item count.
+    scale = max(n_items, 1) / 3000.0
+    per_fit = {
+        "value": 0.90 * scale,
+        "digits": 1.10 * scale,
+        "source_line": 0.28 * scale,
+        "target": 0.22 * scale,
+    }
+    fits_per_layer = 5 + 10 + 5 + 5 + 10 + (15 if has_random else 0)  # task+MDL, shuffled, control+MDL
+    fits_per_bundle = 10 + n_layers * fits_per_layer
+    serial = 0.0
+    names = list(PROBES) if n_probes == len(PROBES) else list(PROBES)[:n_probes]
+    for name in names:
+        serial += n_positions * fits_per_bundle * per_fit.get(name, 0.5 * scale)
+    load = n_items * 0.03
+    workers = max(1, n_workers)
+    wall = load + serial / workers * 1.25
+    return {"serial_seconds": serial, "load_seconds": load, "wall_seconds": wall, "n_workers": float(workers)}
+
+
+_E1_SHARE: dict[str, Any] = {}
+
+
+def _e1_worker_init(share_dir: str) -> None:
+    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ[var] = "1"
+    _E1_SHARE["acts"] = np.load(Path(share_dir) / "acts.npy", mmap_mode="r")
+    rand_path = Path(share_dir) / "acts_random.npy"
+    _E1_SHARE["acts_random"] = np.load(rand_path, mmap_mode="r") if rand_path.is_file() else None
+    _E1_SHARE["layer_to_idx"] = json.loads((Path(share_dir) / "layer_to_idx.json").read_text(encoding="utf-8"))
+
+
+def _e1_worker_bundle(spec: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    head = spec["head"]
+    if spec["kind"] == "base":
+        rows = _score_baselines(
+            spec["probe"], spec["position"], head, spec["y"], spec["tokens"], spec["cut"], spec["folds"], spec["pairs"],
+        )
+        return spec["key"], rows
+    acts = _E1_SHARE["acts"]
+    acts_random = _E1_SHARE.get("acts_random")
+    layer_to_idx = {int(k): int(v) for k, v in _E1_SHARE["layer_to_idx"].items()}
+    p = int(spec["p"])
+    layer = int(spec["layer"])
+    li = layer_to_idx[layer]
+    x = np.asarray(acts[:, li, p, :], dtype=np.float64)
+    x_rand = np.asarray(acts_random[:, li, p, :], dtype=np.float64) if acts_random is not None else None
+    rows = _score_one_layer(
+        spec["probe"], spec["position"], p, head, spec["y"], spec["y_shuffled"], spec["types"],
+        spec["folds"], spec["pairs"], spec["order"], layer, x, x_rand, spec["cfg"], spec["k"],
+    )
+    return spec["key"], rows
+
+
+def _bundle_key(probe: str, position: str) -> str:
+    safe_pos = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(position))
+    return f"{probe}__{safe_pos}"
+
+
+def _write_partial(resume_dir: Path, key: str, rows: list[dict[str, Any]]) -> None:
+    resume_dir.mkdir(parents=True, exist_ok=True)
+    path = resume_dir / f"{key}.json"
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(rows, default=str), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _read_partial(resume_dir: Path, key: str) -> list[dict[str, Any]] | None:
+    path = resume_dir / f"{key}.json"
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
     """Score every probe under every condition at every (layer, position). One row per (probe, layer, position,
     condition); layer-independent baselines have layer = -1.
 
-    Independent (probe, position) bundles run under ``joblib.Parallel`` when ``cfg.n_jobs != 1``.
+    Independent (probe, position) bundles run in a process pool when ``cfg.n_jobs != 1``.
+    Negative ``n_jobs`` uses every CPU core. Completed bundles are written under ``cfg.resume_dir``
+    and skipped on a later call.
     """
-    from joblib import Parallel, delayed
-
     cfg = cfg or ProbeConfig()
-    # Avoid BLAS-over-BLAS oversubscription when site bundles run in process pools.
-    if cfg.n_jobs != 1:
+    workers = resolve_n_jobs(cfg.n_jobs)
+    if workers != 1:
         for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
             os.environ.setdefault(var, "1")
     items = data.items.reset_index(drop=True)
@@ -668,9 +808,10 @@ def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
     unknown = sorted(set(layer_ids) - set(data.layers))
     if unknown:
         raise ValueError(f"cfg.layers {unknown} not in cache layers {data.layers}")
-    layer_to_idx = {L: i for i, L in enumerate(data.layers)}
+    layer_to_idx = {int(L): i for i, L in enumerate(data.layers)}
 
-    jobs: list[tuple[Any, ...]] = []
+    jobs: list[dict[str, Any]] = []
+    order_keys: list[str] = []
     for probe in cfg.probes:
         k = PROBES.index(probe)
         head, y = _task(probe, items, cfg)
@@ -678,27 +819,113 @@ def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
         for p, position in enumerate(data.positions):
             cut = token_index[:, p]
             types = np.array([t[c] for t, c in zip(tokens, cut)])
-            layer_acts: list[tuple[int, np.ndarray, np.ndarray | None]] = []
+            base_key = _bundle_key(probe, position) + "__base"
+            jobs.append({
+                "key": base_key, "kind": "base", "probe": probe, "position": position, "p": p,
+                "head": head, "y": y, "tokens": tokens, "cut": cut, "folds": folds, "pairs": pairs,
+            })
+            order_keys.append(base_key)
             for layer in layer_ids:
-                li = layer_to_idx[layer]
-                x = np.asarray(data.acts[:, li, p, :], dtype=np.float64)
-                x_rand = (
-                    np.asarray(data.acts_random[:, li, p, :], dtype=np.float64)
-                    if data.acts_random is not None
-                    else None
-                )
-                layer_acts.append((layer, x, x_rand))
-            jobs.append(
-                (probe, position, p, head, y, y_shuffled, tokens, cut, types, folds, pairs, order, layer_acts, cfg, k)
-            )
+                key = _bundle_key(probe, position) + f"__L{int(layer)}"
+                jobs.append({
+                    "key": key, "kind": "layer", "probe": probe, "position": position, "p": p,
+                    "head": head, "y": y, "y_shuffled": y_shuffled, "types": types, "folds": folds,
+                    "pairs": pairs, "order": order, "layer": int(layer), "cfg": cfg, "k": k,
+                })
+                order_keys.append(key)
 
-    if cfg.n_jobs == 1 or len(jobs) <= 1:
-        bundles = [_score_position_bundle(*job) for job in jobs]
-    else:
-        bundles = Parallel(n_jobs=cfg.n_jobs, prefer="processes")(
-            delayed(_score_position_bundle)(*job) for job in jobs
+    resume_dir = Path(cfg.resume_dir) if cfg.resume_dir else None
+    done_rows: dict[str, list[dict[str, Any]]] = {}
+    pending_idx: list[int] = []
+    for i, job in enumerate(jobs):
+        cached = _read_partial(resume_dir, job["key"]) if resume_dir is not None else None
+        if cached is not None:
+            done_rows[job["key"]] = cached
+        else:
+            pending_idx.append(i)
+
+    est = estimate_wall_seconds(
+        len(items), len(layer_ids), len(data.positions), len(cfg.probes), workers,
+        has_random=data.acts_random is not None,
+    )
+    n_bundles = len(cfg.probes) * len(data.positions)
+    if cfg.progress:
+        print(
+            f"e1 probes: {len(items)} items, {len(layer_ids)} layers, {len(data.positions)} positions, "
+            f"{n_bundles} bundles / {len(jobs)} units, workers={workers}, resume_done={len(done_rows)}, "
+            f"expected wall ~{est['wall_seconds'] / 60:.1f} min",
+            flush=True,
         )
-    rows = [row for bundle in bundles for row in bundle]
+
+    t0 = time.perf_counter()
+    finished = len(done_rows)
+    already = len(done_rows)
+
+    def _report(key: str) -> None:
+        nonlocal finished
+        finished += 1
+        if not cfg.progress:
+            return
+        elapsed = time.perf_counter() - t0
+        rate = max(finished - already, 1) / max(elapsed, 1e-6)
+        left = len(jobs) - finished
+        eta = left / rate if rate else 0.0
+        print(
+            f"e1 probes: {finished}/{len(jobs)} bundles done ({key}) "
+            f"elapsed {elapsed:.1f}s eta {eta:.1f}s",
+            flush=True,
+        )
+
+    def _run_serial(i: int) -> list[dict[str, Any]]:
+        job = jobs[i]
+        if job["kind"] == "base":
+            return _score_baselines(
+                job["probe"], job["position"], job["head"], job["y"], job["tokens"], job["cut"],
+                job["folds"], job["pairs"],
+            )
+        layer = int(job["layer"])
+        li = layer_to_idx[layer]
+        p = int(job["p"])
+        x = np.asarray(data.acts[:, li, p, :], dtype=np.float64)
+        x_rand = (
+            np.asarray(data.acts_random[:, li, p, :], dtype=np.float64)
+            if data.acts_random is not None else None
+        )
+        return _score_one_layer(
+            job["probe"], job["position"], p, job["head"], job["y"], job["y_shuffled"], job["types"],
+            job["folds"], job["pairs"], job["order"], layer, x, x_rand, job["cfg"], job["k"],
+        )
+
+    if workers == 1 or len(pending_idx) <= 1:
+        for i in pending_idx:
+            key = jobs[i]["key"]
+            rows_i = _run_serial(i)
+            done_rows[key] = rows_i
+            if resume_dir is not None:
+                _write_partial(resume_dir, key, rows_i)
+            _report(key)
+    elif pending_idx:
+        workers = min(workers, len(pending_idx))
+        with tempfile.TemporaryDirectory(prefix="e1_share_") as share:
+            share_dir = Path(share)
+            np.save(share_dir / "acts.npy", np.asarray(data.acts, dtype=np.float32))
+            if data.acts_random is not None:
+                np.save(share_dir / "acts_random.npy", np.asarray(data.acts_random, dtype=np.float32))
+            (share_dir / "layer_to_idx.json").write_text(
+                json.dumps({str(lk): int(v) for lk, v in layer_to_idx.items()}), encoding="utf-8",
+            )
+            with ProcessPoolExecutor(
+                max_workers=workers, initializer=_e1_worker_init, initargs=(str(share_dir),),
+            ) as pool:
+                futs = {pool.submit(_e1_worker_bundle, jobs[i]): jobs[i]["key"] for i in pending_idx}
+                for fut in as_completed(futs):
+                    key, rows_i = fut.result()
+                    done_rows[key] = rows_i
+                    if resume_dir is not None:
+                        _write_partial(resume_dir, key, rows_i)
+                    _report(key)
+
+    rows = [row for key in order_keys for row in done_rows[key]]
     return pd.DataFrame(rows).reindex(columns=list(SCORE_COLUMNS))
 
 
@@ -736,17 +963,35 @@ def probes_command(
     """Fit every probe and control on a log_pass cache; write scores.parquet and candidate_sites.yaml.
 
     Config keys: cache_dir (required), random_cache_dir, seed, n_folds, c, alpha, max_iter, probes, top_k,
-    n_jobs (-1 = all CPUs), layers (optional subset), control_repeats (Hewitt–Liang redraws, default 1),
-    warm_start (MDL logistic warm-start, default true).
+    n_jobs (-1 or any value <= 0 = all CPUs), layers (optional subset), control_repeats (Hewitt–Liang redraws, default 1),
+    warm_start (MDL logistic warm-start, default true). Partial bundle scores under ``<out>/partial`` resume.
     """
+    from rc.common.config import config_hash
     from rc.common.seeds import set_all
 
     cfg = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
     if "cache_dir" not in cfg:
         raise typer.BadParameter(f"{config} must set cache_dir")
-    manifest = write_manifest(out, cfg)
-    probe_cfg = ProbeConfig.from_dict(cfg)
+    out.mkdir(parents=True, exist_ok=True)
+    manifest_path = out / "manifest.json"
+    if manifest_path.is_file():
+        existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if existing.get("config_sha256") != config_hash(cfg):
+            raise typer.BadParameter(f"{manifest_path} config hash differs; refuse to resume")
+        if (out / "scores.parquet").is_file() and existing.get("end_utc"):
+            typer.echo(f"e1 probes: resume skip; scores.parquet already present in {out}")
+            return
+        manifest = manifest_path
+        typer.echo(f"e1 probes: resume {manifest}")
+    else:
+        manifest = write_manifest(out, cfg)
+        typer.echo(f"manifest: {manifest}")
+    probe_cfg = ProbeConfig.from_dict({**cfg, "resume_dir": str(out / "partial"), "progress": True})
     set_all(probe_cfg.seed)
+    typer.echo(
+        f"e1 probes: loading {cfg['cache_dir']} workers={resolve_n_jobs(probe_cfg.n_jobs)} "
+        f"(n_jobs={probe_cfg.n_jobs})"
+    )
     scores = run_probes(load_cache(cfg["cache_dir"], cfg.get("random_cache_dir")), probe_cfg)
     for path in write_outputs(scores, out, probe_cfg.top_k):
         typer.echo(f"wrote {path}")

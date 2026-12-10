@@ -121,6 +121,37 @@ def test_unplanted_probes_stay_at_chance():
     assert (task.selectivity.abs() < 0.2).all()
 
 
+def test_resolve_n_jobs_uses_all_cores_for_nonpositive():
+    import os
+
+    from rc.exp.e1_probes import resolve_n_jobs
+
+    cpus = os.cpu_count() or 1
+    assert resolve_n_jobs(1) == 1
+    assert resolve_n_jobs(-1) == cpus
+    assert resolve_n_jobs(-4) == cpus
+    assert resolve_n_jobs(0) == cpus
+    assert resolve_n_jobs(3) == 3
+
+
+def test_progress_and_partial_resume(tmp_path, capsys):
+    data = make_data(n_families=10, per_family=4, n_layers=4, d_model=8, n_values=6, seed=4)
+    partial = tmp_path / "partial"
+    cfg = ProbeConfig(probes=("digits",), seed=4, n_jobs=1, warm_start=False, resume_dir=str(partial), progress=True)
+    first = run_probes(data, cfg)
+    printed = capsys.readouterr().out
+    assert "e1 probes:" in printed and "bundles done" in printed
+    files = sorted(partial.glob("*.json"))
+    assert files
+    # Drop one bundle and resume; the missing bundle is recomputed and scores match.
+    files[0].unlink()
+    second = run_probes(data, cfg)
+    cols = ["probe", "layer", "position", "condition", "acc", "logloss"]
+    a = first[cols].sort_values(["probe", "layer", "position", "condition"]).reset_index(drop=True)
+    b = second[cols].sort_values(["probe", "layer", "position", "condition"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(a, b)
+
+
 def test_layer_filter_and_parallel_match_serial():
     data = make_data(n_families=12, per_family=4, n_layers=4, d_model=16, n_values=8, seed=2)
     layers = (1, 3)
@@ -128,7 +159,7 @@ def test_layer_filter_and_parallel_match_serial():
         data, ProbeConfig(probes=("value",), seed=2, n_jobs=1, layers=layers, warm_start=False, max_iter=200),
     )
     parallel = run_probes(
-        data, ProbeConfig(probes=("value",), seed=2, n_jobs=2, layers=layers, warm_start=False, max_iter=200),
+        data, ProbeConfig(probes=("value",), seed=2, n_jobs=-4, layers=layers, warm_start=False, max_iter=200),
     )
     assert set(serial.layer.unique()) == {-1, 1, 3}
     cols = ["probe", "layer", "position", "condition", "acc", "logloss", "selectivity", "mdl_bits"]
