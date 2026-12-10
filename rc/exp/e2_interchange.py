@@ -1399,15 +1399,145 @@ def write_das_fit_meta(
     return meta
 
 
+META_REBUILT = "meta rebuilt from manifest"
+
+
+def localize_dir_of(source: str | Path) -> Path:
+    """Localize output directory for a localize path or its ``das`` folder."""
+    p = Path(source)
+    if p.name == "das":
+        return p.parent
+    return p
+
+
+def pairs_from_plan(plan: dict[str, Any], top_sites: int) -> list[tuple[int, str]]:
+    """Fitted DAS pairs: first ``top_sites`` distinct (layer, position) entries in plan order."""
+    sites = plan.get("top_sites") or []
+    pairs = list(dict.fromkeys((int(s["layer"]), str(s["position"])) for s in sites))
+    return pairs[: int(top_sites)]
+
+
+def source_model_revision(manifest: dict[str, Any], src_cfg: dict[str, Any]) -> str:
+    """Model revision recorded on the source manifest, or the pin of the model it named."""
+    if manifest.get("revision"):
+        return str(manifest["revision"])
+    model = src_cfg.get("model")
+    if isinstance(model, dict) and model.get("revision"):
+        return str(model["revision"])
+    name = model if isinstance(model, str) else (model or {}).get("name") if isinstance(model, dict) else None
+    if not name:
+        raise ValueError("DAS reuse refused: model revision cannot be rebuilt from the manifest")
+    from rc.run.model import load_cfg
+
+    try:
+        return str(load_cfg(str(name)).revision)
+    except (OSError, KeyError, TypeError) as exc:
+        raise ValueError(f"DAS reuse refused: model revision cannot be rebuilt from the manifest ({exc})") from exc
+
+
+def source_train_units_sha256(src_cfg: dict[str, Any]) -> str:
+    """sha256 of the train-units file named by the source manifest."""
+    path = src_cfg.get("train_units")
+    if not path:
+        raise ValueError("DAS reuse refused: manifest config has no train_units")
+    resolved = resolve_units_path(path)
+    if not resolved.is_file():
+        raise ValueError(f"DAS reuse refused: source train units file is missing: {path}")
+    return sha256_file(resolved)
+
+
+def check_das_sums(loc: Path, hashes: dict[str, str]) -> None:
+    """Refuse when SHA256SUMS records a different digest for a DAS fit."""
+    sums = loc / SUMS_NAME
+    if not sums.is_file():
+        return
+    recorded: dict[str, str] = {}
+    for line in sums.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        digest, name = line.split(None, 1)
+        recorded[name.strip()] = digest
+    for name, digest in hashes.items():
+        key = f"das/{name}"
+        if key in recorded and recorded[key] != digest:
+            raise ValueError(f"DAS reuse refused: {name} sha256 does not match SHA256SUMS")
+
+
+def rebuild_das_fit_meta(
+    source: str | Path, cfg: dict[str, Any], revision: str, pairs: Sequence[tuple[int, str]] | None = None,
+) -> dict[str, Any]:
+    """Rebuild fit metadata from a localize manifest and plan, refusing any mismatch with ``cfg``."""
+    das_dir = resolve_das_dir(source)
+    loc = localize_dir_of(das_dir if das_dir.name == "das" else source)
+    if not (loc / MANIFEST_NAME).is_file():
+        loc = localize_dir_of(source)
+    manifest_path = loc / MANIFEST_NAME
+    plan_path = loc / "plan.yaml"
+    if not manifest_path.is_file() or not plan_path.is_file():
+        raise ValueError(
+            f"DAS reuse refused: {das_dir / DAS_META_NAME} is missing and "
+            f"{manifest_path.name} or {plan_path.name} is missing"
+        )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    plan = yaml.safe_load(plan_path.read_text(encoding="utf-8")) or {}
+    src_cfg = dict(manifest.get("config") or {})
+    src_record = das_config_record(src_cfg)
+    want_record = das_config_record(cfg)
+    if src_record != want_record:
+        raise ValueError(f"DAS reuse refused: das_config does not match ({src_record!r} != {want_record!r})")
+    src_rev = source_model_revision(manifest, src_cfg)
+    if src_rev != revision:
+        raise ValueError(f"DAS reuse refused: model_revision does not match ({src_rev!r} != {revision!r})")
+    src_hash = source_train_units_sha256(src_cfg)
+    cur_hash = train_units_sha256(cfg)
+    if src_hash != cur_hash:
+        raise ValueError(f"DAS reuse refused: train_units_sha256 does not match ({src_hash!r} != {cur_hash!r})")
+    src_pairs = pairs_from_plan(plan, src_record["top_sites"])
+    sites = das_candidate_sites(src_pairs, src_record["ranks"])
+    if pairs is not None:
+        want_sites = das_candidate_sites(pairs, cfg["das"]["ranks"])
+        if sites != want_sites:
+            raise ValueError(f"DAS reuse refused: candidate_sites do not match ({sites!r} != {want_sites!r})")
+    elif int(src_record["top_sites"]) != int(want_record["top_sites"]):
+        raise ValueError("DAS reuse refused: candidate_sites do not match the current DAS top_sites")
+    files: dict[str, str] = {}
+    for site in sites:
+        for rank in site["ranks"]:
+            name = f"L{site['layer']}.{site['position']}.das{rank}.npy"
+            path = das_dir / name
+            if not path.is_file():
+                raise ValueError(f"DAS reuse refused: missing fit {name}")
+            files[name] = sha256_file(path)
+    check_das_sums(loc, files)
+    meta = {
+        "train_units_sha256": src_hash,
+        "model_revision": src_rev,
+        "das_config": src_record,
+        "candidate_sites": sites,
+        "files": files,
+        "meta_source": META_REBUILT,
+    }
+    meta_path = das_dir / DAS_META_NAME
+    try:
+        meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return meta
+
+
 def load_reusable_das(
     source: str | Path, cfg: dict[str, Any], revision: str, pairs: Sequence[tuple[int, str]],
 ) -> dict[str, Any]:
     """Return reusable DAS files when train units, model revision, DAS config and candidate sites match."""
     das_dir = resolve_das_dir(source)
     meta_path = das_dir / DAS_META_NAME
+    rebuilt = False
     if not meta_path.is_file():
-        raise ValueError(f"DAS reuse refused: {meta_path} is missing")
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta = rebuild_das_fit_meta(source, cfg, revision, pairs)
+        rebuilt = True
+    else:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        rebuilt = meta.get("meta_source") == META_REBUILT
     want_sites = das_candidate_sites(pairs, cfg["das"]["ranks"])
     checks = {
         "train_units_sha256": train_units_sha256(cfg),
@@ -1441,6 +1571,8 @@ def load_reusable_das(
         "candidate_sites": want_sites,
         "files": files,
         "hashes": hashes,
+        "meta_rebuilt": rebuilt,
+        "meta_source": META_REBUILT if rebuilt else meta.get("meta_source"),
     }
 
 
@@ -1850,6 +1982,10 @@ def run_localize(
             "candidate_sites": reused["candidate_sites"],
             "fits": reused_fits,
             "hashes": reused["hashes"],
+            **({
+                "meta_rebuilt": True,
+                "meta_note": META_REBUILT,
+            } if reused.get("meta_rebuilt") else {}),
         },
     )
     plan = dict(top_sites=top, interventions=[iv.id for iv in ivs])
@@ -2366,6 +2502,32 @@ def localize_cmd(
     _finish(manifest, cfg, t0)
     typer.echo(yaml.safe_dump({"outcome": sites["outcome"], "primary": sites["primary"]}, sort_keys=False))
     typer.echo(f"wrote {out / SITES_NAME} and {write_sums(out)}")
+
+
+@app.command("das-meta")
+def das_meta_cmd(
+    source: Annotated[Path, typer.Option("--from", exists=True, file_okay=False,
+                                         help="Localize directory or its das folder.")],
+    config: Annotated[
+        Path,
+        typer.Option("--config", exists=True, dir_okay=False, help="Campaign YAML used to verify the source run."),
+    ] = Path("configs/campaigns/e2_dev_sweep.yaml"),
+) -> None:
+    """Write das/fit_meta.json for a localize that did not record it, after the reuse checks."""
+    cfg = _load_cfg(config if config.is_file() else ROOT / config)
+    from rc.run.model import load_cfg
+
+    revision = str(load_cfg(cfg["model"]).revision)
+    try:
+        meta = rebuild_das_fit_meta(source, cfg, revision)
+    except ValueError as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    das_dir = resolve_das_dir(source)
+    path = das_dir / DAS_META_NAME
+    if not path.is_file():
+        path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    typer.echo(f"wrote {path}: {META_REBUILT}; {len(meta['files'])} fits")
 
 
 @app.command("write-sites")
