@@ -44,9 +44,9 @@ das:
   steps: 200
 
 cost:
-  n_units: 240
-  n_test_units: 240
-  n_train_units: 240
+  n_units: 120
+  n_test_units: 120
+  n_train_units: 180
   instances: 1
   rupees_per_gpu_hour: 84.0
   gst: 0.18

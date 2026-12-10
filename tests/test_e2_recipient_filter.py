@@ -20,18 +20,24 @@ class _FakeResult:
             self.logp = {"none": 0.0}
 
 
+def _triad(triad_id: str, family: str, answer: int, none: int, none_others: int | None = None):
+    other = none if none_others is None else none_others
+    rivals = {"v*3": {"none": {"D1": none, "D2": none, "D3": other}}}
+    return SimpleNamespace(
+        triad_id=triad_id,
+        family_id=family,
+        operator="v*3",
+        rivals=rivals,
+        recipient=SimpleNamespace(program=SimpleNamespace(answer=answer)),
+    )
+
+
 def test_filter_competent_recipients_keeps_oracle_matches_and_reports_rates():
     oracle_ok = 42
     oracle_bad = 7
 
     def make_prep(triad_id: str, family: str, answer: int):
-        triad = SimpleNamespace(
-            triad_id=triad_id,
-            family_id=family,
-            operator="v*3",
-            recipient=SimpleNamespace(program=SimpleNamespace(answer=answer)),
-        )
-        return SimpleNamespace(triad=triad, ids={"recipient": [1, 2, 3]})
+        return SimpleNamespace(triad=_triad(triad_id, family, answer, answer), ids={"recipient": [1, 2, 3]})
 
     preps = [
         make_prep("t0", "famA", oracle_ok),
@@ -61,10 +67,7 @@ def test_filter_competent_recipients_keeps_oracle_matches_and_reports_rates():
 
 def test_recipient_matches_oracle_compares_parsed_value():
     prep = SimpleNamespace(
-        triad=SimpleNamespace(
-            triad_id="x",
-            recipient=SimpleNamespace(program=SimpleNamespace(answer=12)),
-        ),
+        triad=_triad("x", "fam", 12, 12),
         ids={"recipient": [9]},
     )
     engine = MagicMock()
@@ -74,3 +77,21 @@ def test_recipient_matches_oracle_compares_parsed_value():
     engine.run.return_value = [[_FakeResult(0)]]
     ok, value = e2.recipient_matches_oracle(engine, prep)
     assert not ok and value == 0
+
+
+def test_recipient_filter_requires_none_prediction_and_program_answer():
+    """An answer that equals program.answer still fails when it misses the unit's none prediction."""
+    engine = MagicMock()
+    engine.run.return_value = [[_FakeResult(12)]]
+    mismatched = SimpleNamespace(triad=_triad("view", "fam", 12, 45), ids={"recipient": [9]})
+    ok, value = e2.recipient_matches_oracle(engine, mismatched)
+    assert value == 12 and not ok
+
+    unequal_none = SimpleNamespace(triad=_triad("split", "fam", 12, 12, none_others=13), ids={"recipient": [9]})
+    ok, _ = e2.recipient_matches_oracle(engine, unequal_none)
+    assert not ok
+
+    engine.run.return_value = [[_FakeResult(45)]]
+    misses_answer = SimpleNamespace(triad=_triad("ans", "fam", 12, 45), ids={"recipient": [9]})
+    ok, value = e2.recipient_matches_oracle(engine, misses_answer)
+    assert value == 45 and not ok

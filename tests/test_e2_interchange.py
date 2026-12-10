@@ -209,18 +209,20 @@ def _test_pool(n_families: int, n_triads: int, split: str = "test"):
 
 def test_select_test_units_matches_dev_selection_count_and_families():
     cfg = yaml.safe_load((e2.ROOT / "configs/campaigns/e2_test.yaml").read_text(encoding="utf-8"))
-    assert cfg["per_family"] == 3 and cfg["pick"] == 2
+    assert cfg["per_family"] == 3 and cfg["pick"] == 1
     pool = _test_pool(40, 5)
     chosen, report = e2.select_test_units(pool, {**cfg, "seed": cfg.get("seed", 0)})
-    assert report["n_units"] == len(chosen) == 240
+    assert report["n_units"] == len(chosen) == 120
     assert report["n_families"] == 40
     assert report["families_short"] == []
     assert {t.family_id for t in chosen} == {f"fam{f:02d}" for f in range(40)}
-    assert all(t.split == "test" and t.operator in e2.HELDOUT_OPERATORS for t in chosen)
+    assert all(t.split == "test" and t.operator == t.recipient.cell.operator for t in chosen)
+    assert all(t.operator in e2.HELDOUT_OPERATORS for t in chosen)
     per_family = pd.Series([t.family_id for t in chosen]).value_counts()
-    assert set(per_family) == {cfg["per_family"] * cfg["pick"]}
+    assert set(per_family) == {cfg["per_family"]}
+    assert report["units_per_family"] == {f"fam{f:02d}": cfg["per_family"] for f in range(40)}
     small, small_report = e2.select_test_units(_test_pool(4, 5), cfg)
-    assert small_report["n_units"] == len(small) == 4 * 3 * 2
+    assert small_report["n_units"] == len(small) == 4 * 3
     assert small_report["n_families"] == 4
     header = (e2.ROOT / "configs/campaigns/e2_test.yaml").read_text(encoding="utf-8")
     assert "--families 40 --per-family 5" in header
@@ -231,15 +233,78 @@ def test_select_triads_takes_per_family_triads_with_pick_passing_heldout_operato
     pool += [fx.triad(f, "v*3", "train") for f in range(3)]
     chosen, report = e2.select_triads(pool, "dev", per_family=1, pick=2, seed=0)
     assert all(t.split == "dev" and t.operator in e2.HELDOUT_OPERATORS for t in chosen)
+    assert all(t.operator == t.recipient.cell.operator for t in chosen)
     assert all(e2.rejection_reason(e2._predictions(t)) is None for t in chosen)
     per_family = pd.Series([t.family_id for t in chosen]).value_counts()
-    assert set(per_family) == {2}
+    assert set(per_family) == {1}
+    assert report["pick"] == 1
     assert report["n_units"] == len(chosen) and report["rejections"]
+    assert report["units_per_family"] == {t.family_id: 1 for t in chosen}
     again, _ = e2.select_triads(list(reversed(pool)), "dev", per_family=1, pick=2, seed=0)
     assert [e2.make_unit_id(t.triad_id, t.operator) for t in again] == \
            [e2.make_unit_id(t.triad_id, t.operator) for t in chosen]
-    _, short = e2.select_triads(pool, "dev", per_family=2, pick=2)
+    _, short = e2.select_triads(pool, "dev", per_family=8, pick=2)
     assert short["families_short"]
+    assert all(n < 8 for n in short["units_per_family"].values())
+
+
+def test_select_triads_keeps_the_rendered_operator_and_one_unit_per_triad():
+    """The old view copied a held-out operator onto a program rendered with another operator."""
+    from rc.gen.templates.base import OPERATOR_LINES
+
+    rendered = fx.triad(0, "v*3", "dev")
+    view = rendered.model_copy(update={"operator": "v+100"})
+    assert view.operator != view.recipient.cell.operator
+    assert OPERATOR_LINES["v*3"] in view.recipient.program.text
+    assert OPERATOR_LINES["v+100"] not in view.recipient.program.text
+    assert e2._predictions(view)["none"] != e2._predictions(rendered)["none"]
+
+    pool = [fx.triad(f, "v*3", "dev") for f in range(6)]
+    chosen, report = e2.select_triads(pool, "dev", per_family=1, pick=2, seed=0)
+    assert chosen and report["n_units"] == len(chosen)
+    assert all(t.operator == t.recipient.cell.operator == "v*3" for t in chosen)
+    assert all(OPERATOR_LINES[t.operator] in t.recipient.program.text for t in chosen)
+    assert len({(t.family_id, t.triad_id, t.operator) for t in chosen}) == len(chosen)
+    # A copied operator view is not a candidate, even when pick asks for two operators.
+    rejected, reject_report = e2.select_triads([view], "dev", per_family=1, pick=2, seed=0)
+    assert rejected == []
+    assert reject_report["rejections"].get("operator_mismatch", 0) == 1
+
+    train_pool = [fx.triad(f, op, "train") for f in range(4) for op in e2.TRAIN_OPERATORS]
+    train_pool += [fx.triad(f, "v*3", "train") for f in range(4)]
+    train_chosen, _ = e2.select_triads(
+        train_pool, "train", per_family=2, pick=2, operators=e2.TRAIN_OPERATORS, seed=0,
+    )
+    assert train_chosen
+    assert all(t.operator == t.recipient.cell.operator and t.operator in e2.TRAIN_OPERATORS for t in train_chosen)
+    assert all(t.operator != "v*3" for t in train_chosen)
+
+
+def test_clean_label_invariant_rejects_the_old_operator_view():
+    import pandas as pd
+
+    rendered = fx.triad(1, "v*3", "dev")
+    view = rendered.model_copy(update={"operator": "v+100"})
+    uid = e2.make_unit_id(view.triad_id, view.operator)
+    none = e2._predictions(rendered)["none"]
+    rows = []
+    for i, donor in enumerate(e2.DONORS):
+        rows.append(dict(
+            unit_id=uid, intervention="clean", condition="clean", seed=-1, donor=donor, donor_idx=i,
+            kind="none", layer=-1, position="none", rank=-1,
+            gen_value=none[i], tf_value=none[i],
+            tf_logp=json.dumps({k: 0.0 for k in e2.RIVALS}),
+        ))
+    labels = e2.label_table(pd.DataFrame(rows), {uid: view})
+    assert list(labels["gen_label"]) != ["none"]
+    with pytest.raises(RuntimeError, match=uid):
+        e2.assert_clean_gen_labels_none(labels)
+
+    matched_id = e2.make_unit_id(rendered.triad_id, rendered.operator)
+    matched_rows = [dict(r, unit_id=matched_id) for r in rows]
+    matched = e2.label_table(pd.DataFrame(matched_rows), {matched_id: rendered})
+    assert list(matched["gen_label"]) == ["none"]
+    e2.assert_clean_gen_labels_none(matched)
 
 
 # --- labels, evaluation and the site rule ------------------------------------------------------------------------
@@ -404,7 +469,7 @@ def test_estimate_counts_and_rupees():
     cfg = e2.merge_config(yaml.safe_load(open(e2.ROOT / "configs/campaigns/e2_dev_sweep.yaml")))
     est = e2.estimate(cfg, n_layers=36)
     sweep = est["stages"]["sweep"]
-    U, P, K = 240, 3, 3
+    U, P, K = 120, 3, 3
     prep_passes = U * (7 + P + 1)
     assert sweep["passes"] == prep_passes + U * 36 * P * K * 2
     assert sweep["wall_hours"] == pytest.approx(sweep["gpu_hours"] / 3, abs=1e-3)

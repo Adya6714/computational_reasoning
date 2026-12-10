@@ -20,10 +20,10 @@ seed: 0
 # Drop recipients that fail the unpatched oracle check before any patching.
 filter_recipients: true
 
-dev_units: store/dev_v2/e2_units/triads_e2.jsonl.zst     # rc e2 units --split dev --per-family 3 --pick 2
+dev_units: store/dev_v2/e2_units/triads_e2.jsonl.zst     # rc e2 units --split dev --per-family 3
 # Train DAS units (training operators), from configs/gen/tier1_short_v2.yaml:
 #   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split train --families 60 --per-family 3 --out store/train_v2 --no-traces
-#   uv run rc e2 units --triads store/train_v2/triads.jsonl.zst --split train --per-family 3 --pick 2 --operators train --name triads_e2_train.jsonl.zst --out store/train_v2/e2_units
+#   uv run rc e2 units --triads store/train_v2/triads.jsonl.zst --split train --per-family 3 --operators train --name triads_e2_train.jsonl.zst --out store/train_v2/e2_units
 train_units: store/train_v2/e2_units/triads_e2_train.jsonl.zst   # training-operator triads for DAS
 
 positions: [pos_update, pos_read, pos_pre_answer]
@@ -43,9 +43,9 @@ das:
   steps: 200
 
 cost:
-  n_units: 240
-  n_test_units: 240
-  n_train_units: 240
+  n_units: 120
+  n_test_units: 120
+  n_train_units: 180
   instances: 3
   setup_hours_per_instance: 0.17
   rupees_per_gpu_hour: 84.0

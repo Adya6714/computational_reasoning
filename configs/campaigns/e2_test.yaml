@@ -20,7 +20,7 @@ device: cuda
 seed: 0
 filter_recipients: true
 per_family: 3
-pick: 2
+pick: 1
 
 triads_file: short_v2_triads.jsonl.zst
 random_seeds: 20
@@ -29,7 +29,7 @@ max_rows: 64
 max_new_tokens: 8
 
 cost:
-  n_test_units: 240
+  n_test_units: 120
   instances: 1
   setup_hours_per_instance: 0.17
   rupees_per_gpu_hour: 84.0

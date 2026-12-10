@@ -19,7 +19,7 @@ every rival. Units arrive as JSONL (optionally zstd), one ``Unit`` per line:
 
 Stages (each a CLI command under ``rc e2``):
 
-    units      S7.2  pick per_family triads per dev family and ``pick`` held-out operators that pass distinctness
+    units      S7.2  pick per_family triads per dev family, one unit each, under the operator the items were rendered with
     sweep      S7.3  every layer x {pos_update, pos_read, pos_pre_answer} x {resid, attn, mlp}, D1 to D3 patched
                      into R, teacher-forced margins only; shardable by layer (layer % n == i)
     localize   S7.3 to S7.5  top_k sweep sites plus DAS (rank 1, 4, 16 at the top das.top_sites (layer, position)
@@ -154,9 +154,9 @@ DEFAULTS: dict[str, Any] = {
         "gst": 0.18,
         "setup_hours_per_instance": 0.5,
         "instances": 3,
-        "n_units": 240,
-        "n_test_units": 240,
-        "n_train_units": 240,
+        "n_units": 120,
+        "n_test_units": 120,
+        "n_train_units": 180,
     },
 }
 
@@ -395,63 +395,81 @@ def units_output_name(name: str | None, operators: str) -> str:
     return chosen
 
 
+def rendered_operator(triad: Triad) -> str:
+    """Operator the items were rendered with (the cell operator written into the program)."""
+    return str(triad.recipient.cell.operator)
+
+
 def select_triads(
-    triads: Sequence[Triad], split: str = "dev", per_family: int = 3, pick: int = 2,
+    triads: Sequence[Triad], split: str = "dev", per_family: int = 3, pick: int = 1,
     operators: Sequence[str] = HELDOUT_OPERATORS, seed: int = 0,
 ) -> tuple[list[Triad], dict[str, Any]]:
-    """S7.2: per family, ``per_family`` triads with ``pick`` operators each that pass distinctness.
+    """S7.2: per family, ``per_family`` triads, one unit each, under the rendered operator.
 
-    Each Triad's ``valid_operators`` lists the usable operators; for each one the distinctness check is
-    re-run on its ``rivals[op]``.  Triads and operators are ordered by sha256 of (seed, id) so the draw is
-    reproducible and blind to outcomes. Within each family the selected triad ids are balanced across
-    ``value_form`` (written vs computed) whenever both forms are available.
+    ``pick`` is accepted for callers and forced to 1: each triad keeps the operator its items were
+    rendered with. Held-out selection keeps a triad only when that operator is in
+    ``HELDOUT_OPERATORS`` and in ``operators``. DAS training units keep only triads rendered with a
+    ``TRAIN_OPERATOR``. Distinctness is re-run on ``rivals`` of the rendered operator. Triads are
+    ordered by sha256 of (seed, triad id, operator) so the draw is reproducible and blind to
+    outcomes. Within each family the selected triads are balanced across ``value_form`` (written vs
+    computed) whenever both forms are available.
     """
+    del pick  # one unit per triad
     rejections: Counter[str] = Counter()
-    passing: dict[str, dict[str, list[Triad]]] = {}
+    train_mode = bool(operators) and all(op in TRAIN_OPERATORS for op in operators)
+    allowed = set(TRAIN_OPERATORS if train_mode else HELDOUT_OPERATORS) & set(operators)
+    # family -> candidate key -> triad. Keys include the rendered operator so fixture triads that
+    # share a triad_id across renderings stay distinct programs.
+    passing: dict[str, dict[tuple[str, str], Triad]] = {}
     for t in triads:
         if t.split != split:
             continue
-        for op in operators:
-            if op not in t.valid_operators:
-                rejections["not_valid_operator"] += 1
-                continue
-            preds = _predictions_for(t, op)
-            reason = rejection_reason(preds)
-            if reason:
-                rejections[reason] += 1
-                continue
-            view = t.model_copy(update={"operator": op})
-            passing.setdefault(t.family_id, {}).setdefault(t.triad_id, []).append(view)
+        rendered = rendered_operator(t)
+        if t.operator != rendered:
+            rejections["operator_mismatch"] += 1
+            continue
+        if rendered not in allowed:
+            rejections["rendered_operator"] += 1
+            continue
+        if rendered not in t.valid_operators:
+            rejections["not_valid_operator"] += 1
+            continue
+        preds = _predictions_for(t, rendered)
+        reason = rejection_reason(preds)
+        if reason:
+            rejections[reason] += 1
+            continue
+        answer = t.recipient.program.answer
+        if answer is not None and int(answer) != int(preds["none"][0]):
+            rejections["answer_mismatch"] += 1
+            continue
+        key = (t.triad_id, rendered)
+        passing.setdefault(t.family_id, {})[key] = t
     chosen: list[Triad] = []
     short: list[str] = []
+    units_per_family: dict[str, int] = {}
     for fam in sorted(passing):
-        by_form: dict[str, list[str]] = defaultdict(list)
-        for tid in sorted(passing[fam], key=lambda t: _rank(seed, t)):
-            # DAS train units keep a triad when at least one training operator passes; held-out
-            # selection still requires ``pick`` distinct held-out operators.
-            need = 1 if operators and all(op in TRAIN_OPERATORS for op in operators) else pick
-            if len(passing[fam][tid]) < need:
-                continue
-            form = str(passing[fam][tid][0].recipient.cell.value_form)
-            by_form[form].append(tid)
+        by_form: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        for key in sorted(passing[fam], key=lambda k: _rank(seed, k[0], k[1])):
+            form = str(passing[fam][key].recipient.cell.value_form)
+            by_form[form].append(key)
         target = Counter(balanced_value_forms(per_family, random.Random(seed ^ zlib.crc32(fam.encode()))))
-        taken_ids: list[str] = []
+        taken_keys: list[tuple[str, str]] = []
         for form in VALUE_FORMS:
-            taken_ids.extend(by_form.get(form, [])[: int(target.get(form, 0))])
-        if len(taken_ids) < per_family:
-            seen = set(taken_ids)
-            rest = [tid for form in VALUE_FORMS for tid in by_form.get(form, []) if tid not in seen]
-            taken_ids.extend(rest[: per_family - len(taken_ids)])
-        taken = 0
-        for tid in taken_ids[:per_family]:
-            ops = sorted(passing[fam][tid], key=lambda v: _rank(seed, tid, v.operator))
-            chosen.extend(ops[:pick])
-            taken += 1
-        if taken < per_family:
+            taken_keys.extend(by_form.get(form, [])[: int(target.get(form, 0))])
+        if len(taken_keys) < per_family:
+            seen = set(taken_keys)
+            rest = [key for form in VALUE_FORMS for key in by_form.get(form, []) if key not in seen]
+            taken_keys.extend(rest[: per_family - len(taken_keys)])
+        taken = taken_keys[:per_family]
+        for key in taken:
+            chosen.append(passing[fam][key])
+        units_per_family[fam] = len(taken)
+        if len(taken) < per_family:
             short.append(fam)
-    report = dict(split=split, per_family=per_family, pick=pick, operators=list(operators), seed=seed,
+    report = dict(split=split, per_family=per_family, pick=1, operators=list(operators), seed=seed,
                   n_families=len({t.family_id for t in chosen}), n_units=len(chosen),
-                  families_short=short, rejections=dict(rejections))
+                  units_per_family=units_per_family, families_short=short, rejections=dict(rejections))
     return chosen, report
 
 
@@ -836,12 +854,57 @@ def recipient_oracle_answer(triad: Triad) -> int:
 
 
 def recipient_matches_oracle(engine: Engine, prep: Prepared) -> tuple[bool, int | None]:
-    """Unpatched free generation of the recipient; True when the parsed answer equals the oracle answer."""
-    oracle = recipient_oracle_answer(prep.triad)
+    """Unpatched generation matches ``program.answer`` and the unit's ``none`` prediction.
+
+    Both checks are required. The three ``none`` predictions must be equal, and the parsed answer
+    must equal that shared value and ``program.answer``.
+    """
+    triad = prep.triad
+    none = [int(x) for x in _predictions(triad)["none"]]
+    answer = triad.recipient.program.answer
+    oracle = int(answer) if answer is not None else (none[0] if none else 0)
     rec = prep.ids["recipient"]
     reqs = [Request(None, {"none": oracle})]
     res = engine.run(rec, len(rec) - 1, reqs, lambda v, g0, ng: nullcontext(), gen=True)[0][0]
-    return res.value == oracle, res.value
+    none_ok = len(none) == 3 and none[0] == none[1] == none[2] and res.value == none[0]
+    answer_ok = answer is not None and res.value == int(answer)
+    return bool(none_ok and answer_ok), res.value
+
+
+def _recipient_filter_applied(out: Path) -> bool:
+    path = out / "recipient_filter.json"
+    if not path.exists():
+        return False
+    filt = json.loads(path.read_text(encoding="utf-8"))
+    return not bool(filt.get("skipped"))
+
+
+def assert_clean_gen_labels_none(labels: Any) -> None:
+    """Raise unless every clean row's ``gen_label`` is ``none``. Names the offending unit ids."""
+    if labels is None or len(labels) == 0 or "condition" not in labels.columns:
+        raise RuntimeError("clean gen_label check found no labelled rows")
+    clean = labels[labels["condition"] == "clean"]
+    if len(clean) == 0:
+        raise RuntimeError("clean gen_label check found no clean rows")
+    bad = sorted({str(uid) for uid, lab in zip(clean["unit_id"], clean["gen_label"], strict=True) if lab != "none"})
+    if bad:
+        raise RuntimeError("clean gen_label is not 'none' for units: " + ", ".join(bad))
+
+
+def check_kept_clean_labels(engine: Engine, kept: Sequence[Prepared]) -> None:
+    """Generate each kept unit clean and require its clean ``gen_label`` to be ``none``."""
+    bad: list[str] = []
+    for prep in kept:
+        t = prep.triad
+        uid = make_unit_id(t.triad_id, t.operator)
+        rows = clean_rows(engine, prep)
+        labels = label_table(pd.DataFrame(rows), {uid: t})
+        try:
+            assert_clean_gen_labels_none(labels)
+        except RuntimeError:
+            bad.append(uid)
+    if bad:
+        raise RuntimeError("clean gen_label is not 'none' for units: " + ", ".join(sorted(bad)))
 
 
 def filter_competent_recipients(
@@ -1506,6 +1569,8 @@ def run_sweep(loaded, cfg: dict[str, Any], triads: Sequence[Triad], out: Path, s
         written.append(path)
         rate = (k + 1) / max(time.time() - t0, 1e-9) * 60
         log(f"sweep {k + 1}/{len(kept)} units, {rate:.1f}/min, eta {(len(kept) - k - 1) / max(rate, 1e-9):.1f} min")
+    if not filt.get("skipped"):
+        check_kept_clean_labels(engine, kept)
     return written
 
 
@@ -1599,6 +1664,8 @@ def summarize_localize(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad], 
     """Labels, evaluations and the S7.5 proposal from a localize directory (offline, deterministic)."""
     rows = _concat(sorted((out / "rows").glob("*.parquet")))
     labels = label_table(rows, by_id)
+    if _recipient_filter_applied(out):
+        assert_clean_gen_labels_none(labels)
     labels.to_parquet(out / "labels.parquet")
     th = _thresholds()
     evals = evaluate(labels, th["n_boot"], th["alpha"], th["min_families"], th["min_margin"], int(cfg["seed"]))
@@ -1713,6 +1780,8 @@ def summarize_test(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad]) -> d
     """Tables for the G1 analysis (S7.8 applies the frozen verdict): shares, controls, splits, agreement."""
     rows = _concat(sorted((out / "rows").glob("*.parquet")))
     labels = label_table(rows, by_id)
+    if _recipient_filter_applied(out):
+        assert_clean_gen_labels_none(labels)
     labels.to_parquet(out / "labels.parquet")
     th = _thresholds(cfg_thresholds_path(cfg))
     seed = int(cfg["seed"])
@@ -1934,13 +2003,13 @@ def _dry_run(cfg: dict[str, Any], only: str) -> None:
     if cfg.get("adapter"):
         typer.echo(f"adapter: {cfg['adapter']} (one E4 checkpoint; site and triads are unchanged; "
                    "multiply gpu_hours by the number of checkpoints)")
-    if only == "test" and "per_family" in cfg and "pick" in cfg:
-        per_family, pick = int(cfg["per_family"]), int(cfg["pick"])
+    if only == "test" and "per_family" in cfg:
+        per_family = int(cfg["per_family"])
         n_test = int(cfg["cost"]["n_test_units"])
         typer.echo(
-            f"test units: select_triads split=test per_family={per_family} pick={pick} "
+            f"test units: select_triads split=test per_family={per_family} pick=1 "
             f"operators=heldout seed={int(cfg.get('seed', 0))}; "
-            f"40 families x {per_family} x {pick} = {40 * per_family * pick}; "
+            f"40 families x {per_family} = {40 * per_family}; "
             f"cost.n_test_units={n_test}"
         )
     _print_estimate(estimate(cfg, _model_layers(cfg)), only)
@@ -1984,13 +2053,13 @@ def units_cmd(
     out: OutOpt,
     split: Annotated[str, typer.Option(help="Split to draw from.")] = "dev",
     per_family: Annotated[int, typer.Option(help="Triads per family.")] = 3,
-    pick: Annotated[int, typer.Option(help="Operators per triad.")] = 2,
+    pick: Annotated[int, typer.Option(help="Ignored; each triad keeps its rendered operator.")] = 1,
     seed: Annotated[int, typer.Option(help="Seed for the reproducible draw.")] = 0,
     operators: Annotated[str, typer.Option("--operators", help="heldout (default) or train for DAS units.")] = "heldout",
     name: Annotated[str | None, typer.Option("--name", help="Output filename under --out.")] = None,
     adapter: AdapterOpt = None,
 ) -> None:
-    """S7.2: select units (per_family triads x pick operators that pass distinctness)."""
+    """S7.2: select units (per_family triads, one unit each, under the rendered operator)."""
     try:
         ops = resolve_unit_operators(operators)
         out_name = units_output_name(name, operators)

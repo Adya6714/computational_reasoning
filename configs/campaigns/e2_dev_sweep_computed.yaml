@@ -2,7 +2,7 @@
 # Same sweep settings as e2_dev_sweep.yaml; units come from tier1_short_v2_computed.
 #
 #   uv run rc e2 units --config configs/campaigns/e2_dev_sweep_computed.yaml --split dev \
-#       --per-family 3 --pick 2 --out store/dev_v2_computed/e2_units
+#       --per-family 3 --out store/dev_v2_computed/e2_units
 #   uv run rc e2 sweep --config configs/campaigns/e2_dev_sweep_computed.yaml --dry-run
 
 experiment: e2
@@ -35,9 +35,9 @@ das:
   steps: 200
 
 cost:
-  n_units: 240
-  n_test_units: 240
-  n_train_units: 240
+  n_units: 120
+  n_test_units: 120
+  n_train_units: 180
   instances: 3
   setup_hours_per_instance: 0.17
   rupees_per_gpu_hour: 84.0
