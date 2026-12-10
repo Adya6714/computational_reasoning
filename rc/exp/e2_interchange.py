@@ -559,6 +559,7 @@ class Prepared:
     acts: dict[str, dict[tuple[str, int], Any]]
     order: dict[str, list[str]]
     control_predictions: dict[str, dict[str, list[int]]] = field(default_factory=dict)
+    filter_clean_rows: list[dict[str, Any]] | None = None
 
     def vec(self, role: str, site: str, layer: int, position: str):
         return self.acts[role][(site, layer)][self.order[role].index(position)]
@@ -845,6 +846,13 @@ def clean_rows(engine: Engine, prep: Prepared) -> list[dict[str, Any]]:
     return _rows(t, CLEAN_META, "clean", res, DONORS, [-1], "none")
 
 
+def clean_rows_for_run(engine: Engine, prep: Prepared) -> list[dict[str, Any]]:
+    """Clean rows for a run: the filter's stored rows when present, otherwise a fresh clean generation."""
+    if prep.filter_clean_rows is not None:
+        return [dict(row) for row in prep.filter_clean_rows]
+    return clean_rows(engine, prep)
+
+
 def recipient_oracle_answer(triad: Triad) -> int:
     """Oracle printed answer for the recipient: ``program.answer`` when set, else the ``none`` prediction."""
     ans = triad.recipient.program.answer
@@ -853,22 +861,46 @@ def recipient_oracle_answer(triad: Triad) -> int:
     return int(_predictions(triad)["none"][0])
 
 
-def recipient_matches_oracle(engine: Engine, prep: Prepared) -> tuple[bool, int | None]:
-    """Unpatched generation matches ``program.answer`` and the unit's ``none`` prediction.
+def recipient_clean_reason(prep: Prepared, rows: Sequence[Mapping[str, Any]]) -> str | None:
+    """Why the clean_rows answers fail the recipient check, or None when the unit may be kept.
 
-    Both checks are required. The three ``none`` predictions must be equal, and the parsed answer
-    must equal that shared value and ``program.answer``.
+    All three clean answers must equal ``program.answer`` and the shared ``none`` prediction, and the
+    clean generation label of those rows must be ``none``.
     """
     triad = prep.triad
     none = [int(x) for x in _predictions(triad)["none"]]
     answer = triad.recipient.program.answer
-    oracle = int(answer) if answer is not None else (none[0] if none else 0)
-    rec = prep.ids["recipient"]
-    reqs = [Request(None, {"none": oracle})]
-    res = engine.run(rec, len(rec) - 1, reqs, lambda v, g0, ng: nullcontext(), gen=True)[0][0]
-    none_ok = len(none) == 3 and none[0] == none[1] == none[2] and res.value == none[0]
-    answer_ok = answer is not None and res.value == int(answer)
-    return bool(none_ok and answer_ok), res.value
+    ordered = sorted(rows, key=lambda r: int(r["donor_idx"]))
+    answers = [r["gen_value"] for r in ordered]
+    if answer is None:
+        return "missing_program_answer"
+    if len(none) != 3 or none[0] != none[1] or none[1] != none[2]:
+        return "none_predictions_unequal"
+    if len(answers) != 3 or any(a is None for a in answers):
+        return "clean_answer_unparsed"
+    parsed = [int(a) for a in answers]
+    if any(a != int(answer) for a in parsed):
+        return "clean_answer_differs_from_program_answer"
+    if any(a != none[0] for a in parsed):
+        return "clean_answer_differs_from_none"
+    uid = make_unit_id(triad.triad_id, triad.operator)
+    try:
+        labels = label_table(pd.DataFrame(list(rows)), {uid: triad})
+    except (ValueError, KeyError):
+        return "clean_label_error"
+    if len(labels) == 0 or any(lab != "none" for lab in labels["gen_label"]):
+        return "clean_gen_label_not_none"
+    return None
+
+
+def recipient_matches_oracle(engine: Engine, prep: Prepared) -> tuple[bool, int | None]:
+    """Run the clean_rows path and keep the unit only when all three answers match the oracles."""
+    rows = clean_rows(engine, prep)
+    prep.filter_clean_rows = rows
+    reason = recipient_clean_reason(prep, rows)
+    values = [r["gen_value"] for r in sorted(rows, key=lambda r: int(r["donor_idx"]))]
+    value = None if not values or values[0] is None else int(values[0])
+    return reason is None, value
 
 
 def _recipient_filter_applied(out: Path) -> bool:
@@ -891,20 +923,24 @@ def assert_clean_gen_labels_none(labels: Any) -> None:
         raise RuntimeError("clean gen_label is not 'none' for units: " + ", ".join(bad))
 
 
-def check_kept_clean_labels(engine: Engine, kept: Sequence[Prepared]) -> None:
-    """Generate each kept unit clean and require its clean ``gen_label`` to be ``none``."""
-    bad: list[str] = []
+def check_kept_clean_labels(kept: Sequence[Prepared]) -> None:
+    """Require every kept unit's stored clean ``gen_label`` to be ``none``. Does not generate again."""
+    if not kept:
+        return
+    rows: list[dict[str, Any]] = []
+    by_id: dict[str, Triad] = {}
+    missing: list[str] = []
     for prep in kept:
         t = prep.triad
         uid = make_unit_id(t.triad_id, t.operator)
-        rows = clean_rows(engine, prep)
-        labels = label_table(pd.DataFrame(rows), {uid: t})
-        try:
-            assert_clean_gen_labels_none(labels)
-        except RuntimeError:
-            bad.append(uid)
-    if bad:
-        raise RuntimeError("clean gen_label is not 'none' for units: " + ", ".join(sorted(bad)))
+        by_id[uid] = t
+        if prep.filter_clean_rows is None:
+            missing.append(uid)
+            continue
+        rows.extend(prep.filter_clean_rows)
+    if missing:
+        raise RuntimeError("clean gen_label check found no stored clean rows for units: " + ", ".join(sorted(missing)))
+    assert_clean_gen_labels_none(label_table(pd.DataFrame(rows), by_id))
 
 
 def filter_competent_recipients(
@@ -912,18 +948,30 @@ def filter_competent_recipients(
     prepared: Sequence[Prepared],
     log: Callable[[str], None] = print,
 ) -> tuple[list[Prepared], dict[str, Any]]:
-    """Keep triads whose unpatched recipient answer equals the oracle; report excluded counts per family."""
+    """Keep triads whose clean_rows answers equal the oracle; report excluded counts, ids and reasons."""
     kept: list[Prepared] = []
     excluded_by_family: Counter[str] = Counter()
     total_by_family: Counter[str] = Counter()
+    excluded: list[dict[str, Any]] = []
     for prep in prepared:
         fam = prep.triad.family_id
         total_by_family[fam] += 1
-        ok, _value = recipient_matches_oracle(engine, prep)
-        if ok:
+        uid = make_unit_id(prep.triad.triad_id, prep.triad.operator)
+        rows = clean_rows(engine, prep)
+        prep.filter_clean_rows = rows
+        reason = recipient_clean_reason(prep, rows)
+        if reason is None:
             kept.append(prep)
         else:
+            prep.filter_clean_rows = None
             excluded_by_family[fam] += 1
+            excluded.append({
+                "unit_id": uid,
+                "family_id": fam,
+                "reason": reason,
+                "answers": [r["gen_value"] for r in sorted(rows, key=lambda r: int(r["donor_idx"]))],
+            })
+    check_kept_clean_labels(kept)
     n_total = len(prepared)
     n_excl = n_total - len(kept)
     rate_by_family = {fam: excluded_by_family[fam] / total_by_family[fam] for fam in total_by_family}
@@ -934,12 +982,16 @@ def filter_competent_recipients(
         "exclude_rate": (n_excl / n_total) if n_total else 0.0,
         "excluded_by_family": dict(excluded_by_family),
         "exclude_rate_by_family": rate_by_family,
+        "excluded": excluded,
+        "excluded_unit_ids": [row["unit_id"] for row in excluded],
     }
     log(f"recipient filter: kept {report['n_kept']}/{n_total} "
         f"(excluded {n_excl}, rate {report['exclude_rate']:.1%})")
     for fam, rate in sorted(rate_by_family.items()):
         if excluded_by_family.get(fam):
             log(f"  family {fam}: excluded {excluded_by_family[fam]}/{total_by_family[fam]} ({rate:.1%})")
+    for row in excluded:
+        log(f"  excluded {row['unit_id']}: {row['reason']}")
     return kept, report
 
 
@@ -1570,7 +1622,7 @@ def run_sweep(loaded, cfg: dict[str, Any], triads: Sequence[Triad], out: Path, s
         rate = (k + 1) / max(time.time() - t0, 1e-9) * 60
         log(f"sweep {k + 1}/{len(kept)} units, {rate:.1f}/min, eta {(len(kept) - k - 1) / max(rate, 1e-9):.1f} min")
     if not filt.get("skipped"):
-        check_kept_clean_labels(engine, kept)
+        check_kept_clean_labels(kept)
     return written
 
 
@@ -1649,7 +1701,7 @@ def run_localize(
         uid = make_unit_id(t.triad_id, t.operator)
         path = rows_dir / f"{uid}.parquet"
         if not path.exists():
-            rows = clean_rows(engine, prep)
+            rows = clean_rows_for_run(engine, prep)
             for iv in ivs:
                 rows += run_conditions(engine, prep, iv, cfg["conditions"], int(cfg["random_seeds"]),
                                        int(cfg["seed"]), cfg["non_candidate_lines"])
@@ -1767,7 +1819,7 @@ def run_test(loaded, cfg: dict[str, Any], triads: Sequence[Triad], iv: Intervent
         uid = make_unit_id(t.triad_id, t.operator)
         path = rows_dir / f"{uid}.parquet"
         if not path.exists():
-            rows = clean_rows(engine, prep) + run_conditions(
+            rows = clean_rows_for_run(engine, prep) + run_conditions(
                 engine, prep, iv, cfg["conditions"], int(cfg["random_seeds"]), int(cfg["seed"]),
                 cfg["non_candidate_lines"])
             pd.DataFrame(rows).to_parquet(path)
