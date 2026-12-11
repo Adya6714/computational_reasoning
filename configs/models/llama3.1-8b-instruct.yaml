@@ -1,0 +1,20 @@
+# Llama 3.1 8B Instruct. HF id meta-llama/Llama-3.1-8B-Instruct, revision verified 2026-12-11.
+# The repo is gated. config.json: 32 layers, hidden 4096, 32 query heads, 8 KV heads.
+# Parameter count 8.03B is the published Llama 3.1 8B total.
+name: llama3.1-8b-instruct
+hf_id: meta-llama/Llama-3.1-8B-Instruct
+revision: 0e9e39f249a16976918f6564b8830bc894c89659
+tokenizer_revision: 0e9e39f249a16976918f6564b8830bc894c89659
+dtype: bfloat16
+enable_thinking: false
+max_new_tokens: 8
+family: llama
+layers_path: model.layers
+n_layers: 32
+hidden_size: 4096
+n_heads: 32
+n_kv_heads: 8
+n_params: 8.03e9
+chat_template: llama
+device: cuda
+gated: true

@@ -614,8 +614,17 @@ def dry_run(
                 len(prompt_for(tok, r.item, prompt_id=pid, prompt_template=cfg.get("prompt_template"))[1])
                 for r in records
             ]
-            prompt_tokens = sum(lengths) / len(lengths)
-            tok_note = f"mean {prompt_tokens:.0f}, max {max(lengths)} over {len(lengths)} items ({tok_src})"
+            # A snapshot that has only tokenizer_config.json still loads, then encodes a
+            # program to a handful of tokens. That is not a measurement; keep the default.
+            if lengths and max(lengths) >= 16:
+                prompt_tokens = sum(lengths) / len(lengths)
+                tok_note = f"mean {prompt_tokens:.0f}, max {max(lengths)} over {len(lengths)} items ({tok_src})"
+            else:
+                longest = max(lengths) if lengths else 0
+                tok_note += (
+                    f"; {tok_src} encoded a program to at most {longest} tokens "
+                    "(incomplete cache), ignored"
+                )
         else:
             tok_note += f"; {tok_src}"
 

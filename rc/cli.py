@@ -30,6 +30,7 @@ app.add_typer(__import__("rc.exp.e4_train", fromlist=["app"]).app, name="e4")
 app.add_typer(__import__("rc.exp.e2_interchange", fromlist=["app"]).app, name="e2")
 app.add_typer(__import__("rc.exp.e5_attrib", fromlist=["app"]).app, name="e5")
 app.add_typer(__import__("rc.repr.cli", fromlist=["app"]).app, name="repr")
+app.add_typer(__import__("rc.exp.exec_status", fromlist=["app"]).app, name="exec-status")
 e0_app = typer.Typer(no_args_is_help=True, help="E0 competence and calibration.")
 app.add_typer(e0_app, name="e0")
 
@@ -378,6 +379,59 @@ def gen_e0_items_v3(
     finish_manifest(manifest)
 
 
+@gen.command("exec-status")
+def gen_exec_status(
+    out: Annotated[
+        Path | None, typer.Option("--out", file_okay=False, help="Directory for exec_status items.")
+    ] = None,
+    n_per_tier: Annotated[int, typer.Option("--n-per-tier", help="LIVE/DEAD pairs in each tier T0..T5.")] = 24,
+    seed: Annotated[int, typer.Option(help="Seed for values.")] = 401,
+    split: Annotated[str, typer.Option(help="Name pool. dev only; test is refused.")] = "dev",
+    single_digit: Annotated[
+        bool, typer.Option("--single-digit", help="Draw v and the baseline from 0..9.")
+    ] = False,
+    config: Annotated[
+        Path,
+        typer.Option("--config", exists=True, dir_okay=False, help="Generator YAML."),
+    ] = Path(__file__).resolve().parents[1] / "configs" / "gen" / "exec_status.yaml",
+) -> None:
+    """Generate exec_status LIVE/DEAD pairs. CPU only. Writes the store dir and prints the dry-run tables."""
+    from rc.common.hashing import sha256_file
+    from rc.gen.exec_status import ExecStatusError, generate_exec_status, try_count_tokenizer
+    from rc.gen.factors import load_config as load_gen_config
+    from rc.gen.render import git_commit
+    from rc.gen.splits import SPLITS
+
+    if split not in SPLITS:
+        raise typer.BadParameter(f"split must be one of {SPLITS}")
+    if split == "test":
+        raise typer.BadParameter("exec-status does not write the sealed test split")
+    cfg = load_gen_config(config)
+    dest = out or Path(cfg.get("out_default") or "store/exec_status")
+    if single_digit and out is None:
+        dest = Path(cfg.get("out_single_digit") or "store/exec_status_single_digit")
+    tok, tok_note = try_count_tokenizer()
+    run_config = {
+        **cfg, "command": "exec-status", "seed": seed, "split": split, "n_per_tier": n_per_tier,
+        "device": "cpu", "single_digit": single_digit, "tokenizer": tok_note,
+    }
+    manifest = write_manifest(dest, run_config)
+    typer.echo(f"manifest: {manifest}")
+    try:
+        result = generate_exec_status(
+            cfg, out_dir=dest, n_per_tier=n_per_tier, seed=seed, split=split, commit=git_commit(),
+            single_digit=single_digit, tok=tok, tokenizer_note=tok_note,
+        )
+    except (ExecStatusError, RuntimeError, ValueError) as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    for line in result.report:
+        typer.echo(line)
+    typer.echo(f"sha256 items.jsonl.zst: {sha256_file(result.files['items'])}")
+    typer.echo("cost: Rs 0 (CPU only, no GPU, no API)")
+    finish_manifest(manifest)
+
+
 @gen.command("e4-items")
 def gen_e4_items(
     items: Annotated[
@@ -561,6 +615,34 @@ def analyse_e0_v3(
         manifest = write_manifest(out, {"command": "analyse e0-v3", "runs": [str(p) for p in run_dirs], "seed": seed})
         (out / "e0_v3_analysis.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         (out / "e0_v3_analysis.txt").write_text("\n".join(format_report(report)) + "\n", encoding="utf-8")
+        finish_manifest(manifest, gpu_seconds=0.0, rupees_per_gpu_hour=0.0)
+        typer.echo(f"wrote {out}")
+
+
+@analyse.command("exec-status")
+def analyse_exec_status(
+    runs: RunsOpt,
+    more_runs: MoreRuns = None,
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Optional folder for the tables.")] = None,
+    seed: Annotated[int, typer.Option("--seed")] = 0,
+) -> None:
+    """Sensitivity by tier: P(output v | live) - P(output v | dead), family-cluster intervals."""
+    from rc.analysis.exec_status import analyse_runs, format_report
+
+    run_dirs = [*runs, *(more_runs or [])]
+    if not run_dirs:
+        raise typer.BadParameter("--runs is required")
+    report = analyse_runs(run_dirs, seed=seed)
+    for line in format_report(report):
+        typer.echo(line)
+    if out is not None:
+        manifest = write_manifest(
+            out, {"command": "analyse exec-status", "runs": [str(p) for p in run_dirs], "seed": seed},
+        )
+        (out / "exec_status_sensitivity.json").write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+        )
+        (out / "exec_status_sensitivity.txt").write_text("\n".join(format_report(report)) + "\n", encoding="utf-8")
         finish_manifest(manifest, gpu_seconds=0.0, rupees_per_gpu_hour=0.0)
         typer.echo(f"wrote {out}")
 

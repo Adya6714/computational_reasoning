@@ -10,6 +10,9 @@ family: qwen3
 layers_path: model.layers
 n_layers: 28
 hidden_size: 1024
+n_heads: 16
+n_kv_heads: 8
+n_params: 6.0e8          # model card: 0.6B parameters (config.json hidden 1024, 28 layers, 16 heads)
 max_new_tokens: 8
 chat_template: non_thinking
 enable_thinking: false
