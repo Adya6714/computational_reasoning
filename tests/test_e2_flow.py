@@ -146,6 +146,30 @@ def test_dirty_gpu_manifest_is_refused(tmp_path, monkeypatch):
         write_manifest(tmp_path / "gpu_run", {"device": "cuda", "seed": 0})
 
 
+def test_unit_rows_are_written_atomically_and_resume_skips_them(tmp_path):
+    units = fx.dev_triads()[:3]
+    first = e2.make_unit_id(units[0].triad_id, units[0].operator)
+    second = e2.make_unit_id(units[1].triad_id, units[1].operator)
+    flow.write_unit_rows(tmp_path, first, [{"unit_id": first, "family_id": units[0].family_id, "margin": 1.0}])
+    flow.write_unit_rows(tmp_path, second, [{"unit_id": second, "family_id": units[1].family_id, "margin": 2.0}])
+    assert flow.unit_is_written(tmp_path, first)
+    assert not flow.unit_is_written(tmp_path, e2.make_unit_id(units[2].triad_id, units[2].operator))
+    assert not list((tmp_path / "units").glob("*.tmp"))
+    assembled = flow.assemble_unit_rows(tmp_path, units)
+    assert list(assembled["unit_id"]) == [first, second]
+    # A crash leaves no readable unit file, so resume recomputes that unit.
+    broken = flow.unit_rows_path(tmp_path, first)
+    broken.write_bytes(b"not a parquet")
+    assert not flow.unit_is_written(tmp_path, first)
+
+
+def test_cli_lists_resume_on_knockout_and_necessity():
+    for command in ("knockout", "necessity"):
+        res = CliRunner().invoke(app, ["e2", command, "--help"])
+        assert res.exit_code == 0, res.output
+        assert "--resume" in res.output
+
+
 def test_chosen_grid_keeps_every_token_set():
     plan = flow.choose_grids(67, 36)
     assert plan["token_sets"] == ["update", "read", "note", "value"]

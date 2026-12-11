@@ -21,7 +21,8 @@ import typer
 import yaml
 
 from rc.analysis.stats import family_bootstrap
-from rc.common.manifest import DirtyTreeError, finish_manifest, write_manifest
+from rc.common.config import config_hash
+from rc.common.manifest import MANIFEST_NAME, DirtyTreeError, finish_manifest, write_manifest
 from rc.exp import e2_interchange as e2
 from rc.gen.schema import Program, Triad
 from rc.run.prompts import render
@@ -519,6 +520,45 @@ def _knock_row(triad, uid, name, window, seed, got, clean, n_keys) -> dict[str, 
     }
 
 
+def unit_rows_path(out: Path, unit_id: str) -> Path:
+    return Path(out) / "units" / f"{unit_id}.parquet"
+
+
+def unit_is_written(out: Path, unit_id: str) -> bool:
+    """True when this unit's result file exists and can be read."""
+    path = unit_rows_path(out, unit_id)
+    if not path.is_file():
+        return False
+    try:
+        pd.read_parquet(path)
+    except Exception:
+        return False
+    return True
+
+
+def write_unit_rows(out: Path, unit_id: str, rows: Sequence[dict[str, Any]]) -> Path:
+    """Write one unit's rows atomically so a crash cannot leave a finished-looking partial file."""
+    path = unit_rows_path(out, unit_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".parquet.tmp")
+    pd.DataFrame(list(rows)).to_parquet(tmp)
+    tmp.replace(path)
+    return path
+
+
+def assemble_unit_rows(out: Path, units: Sequence[Triad]) -> pd.DataFrame:
+    """Concatenate per-unit files in the kept-unit order."""
+    frames = []
+    for triad in units:
+        uid = e2.make_unit_id(triad.triad_id, triad.operator)
+        path = unit_rows_path(out, uid)
+        if path.is_file():
+            frames.append(pd.read_parquet(path))
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, ignore_index=True)
+
+
 def run_knockout(
     loaded,
     cfg: dict[str, Any],
@@ -526,13 +566,17 @@ def run_knockout(
     out: Path,
     plan: dict[str, Any],
     log: Callable[[str], None] = print,
+    resume: bool = False,
 ) -> dict[str, Any]:
     prompt_id = e2.cfg_prompt_id(cfg)
     max_new = int(cfg.get("max_new_tokens", 8))
-    rows: list[dict[str, Any]] = []
     windows = knockout_windows(loaded.n_layers)
     for i, triad in enumerate(units):
         uid = e2.make_unit_id(triad.triad_id, triad.operator)
+        if resume and unit_is_written(out, uid):
+            log(f"knockout {i + 1}/{len(units)} units (resume skip {uid})")
+            continue
+        rows: list[dict[str, Any]] = []
         ids, pos = e2.program_positions(loaded.tok, triad.recipient.program, prompt_id=prompt_id)
         sets = token_sets_for(loaded.tok, triad, prompt_id)
         values = rival_values(triad)
@@ -565,8 +609,9 @@ def run_knockout(
                 with attention_knockout(loaded, layers, query, keys):
                     got = score_prompt(loaded, ids, values, max_new)
                 rows.append(_knock_row(triad, uid, name, start, seed, got, clean, len(keys)))
+        write_unit_rows(out, uid, rows)
         log(f"knockout {i + 1}/{len(units)} units")
-    frame = pd.DataFrame(rows)
+    frame = assemble_unit_rows(out, units)
     frame.to_parquet(out / "rows.parquet")
     cells = summarize_cells(
         frame[frame["token_set"] != "clean"],
@@ -668,6 +713,7 @@ def run_necessity(
     out: Path,
     plan: dict[str, Any],
     log: Callable[[str], None] = print,
+    resume: bool = False,
 ) -> dict[str, Any]:
     from rc.run import hooks
 
@@ -725,10 +771,13 @@ def run_necessity(
                     }
         cache.append(entry)
 
-    rows: list[dict[str, Any]] = []
     random_all = plan.get("random_control", "all") == "all"
     for i, ((triad, ids, pos, spans, values), entry) in enumerate(zip(prepared, cache, strict=True)):
         uid = e2.make_unit_id(triad.triad_id, triad.operator)
+        if resume and unit_is_written(out, uid):
+            log(f"necessity {i + 1}/{len(units)} units (resume skip {uid})")
+            continue
+        rows: list[dict[str, Any]] = []
         clean = score_prompt(loaded, ids, values, max_new)
         rows.append(_nec_row(triad, uid, -1, "clean", "resid", "clean", clean, clean))
         sham_pos = [int(pos["pos_pre_answer"])]
@@ -771,9 +820,10 @@ def run_necessity(
                         loaded, ids, values, max_new, site, layer, span, source,
                         rows, triad, uid, pname, "random_position", clean,
                     )
+        write_unit_rows(out, uid, rows)
         log(f"necessity {i + 1}/{len(units)} units")
 
-    frame = pd.DataFrame(rows)
+    frame = assemble_unit_rows(out, units)
     frame.to_parquet(out / "rows.parquet")
     cells = summarize_cells(
         frame[frame["replacement"] != "clean"],
@@ -837,6 +887,7 @@ def run_stage(
     device: str | None,
     full_grid: bool = False,
     echo: Callable[[str], None] = print,
+    resume: bool = False,
 ) -> None:
     cfg = e2.merge_config(yaml.safe_load(Path(config).read_text(encoding="utf-8")) or {})
     if device:
@@ -859,21 +910,29 @@ def run_stage(
     if not Path(from_run).is_dir():
         raise FileNotFoundError(f"from-run not found: {from_run}")
     t0 = time.time()
-    manifest = write_manifest(out, {**cfg, "stage": stage, "from_run": str(from_run), "exploratory": True, "grid": {
+    stage_cfg = {**cfg, "stage": stage, "from_run": str(from_run), "exploratory": True, "grid": {
         "match_each_set": plan["match_each_set"],
         "random_control": plan["random_control"],
         "hours": plan["hours"],
         "over_budget": plan["over_budget"],
         "full_grid": plan["full_grid"],
-    }})
+    }}
+    manifest_path = Path(out) / MANIFEST_NAME
+    if resume and manifest_path.is_file():
+        existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if existing.get("config_sha256") != config_hash(stage_cfg):
+            raise ValueError("resume refused: config hash differs from the existing manifest")
+        manifest = manifest_path
+    else:
+        manifest = write_manifest(out, stage_cfg)
     kept = _load_units(cfg, units_path, Path(from_run))
     if kept and n_units != len(kept):
         echo(f"kept units: {len(kept)} (from-run rows)")
     loaded = e2.load_model(cfg)
     if stage == "knockout":
-        summary = run_knockout(loaded, cfg, kept, out, plan, log=echo)
+        summary = run_knockout(loaded, cfg, kept, out, plan, log=echo, resume=resume)
     else:
-        summary = run_necessity(loaded, cfg, kept, out, plan, log=echo)
+        summary = run_necessity(loaded, cfg, kept, out, plan, log=echo, resume=resume)
     (out / "summary.json").write_text(
         json.dumps({
             **summary,
@@ -904,10 +963,11 @@ def register(app: typer.Typer) -> None:
         dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the cost estimate and exit.")] = False,
         device: Annotated[str | None, typer.Option("--device", help="Override config device.")] = None,
         full_grid: Annotated[bool, typer.Option("--full-grid", help="Run the full requested grid.")] = False,
+        resume: Annotated[bool, typer.Option("--resume", help="Skip units already written under --out.")] = False,
     ) -> None:
         """Attention knockout from pos_pre_answer to named token sets."""
         try:
-            run_stage("knockout", config, out, from_run, units, dry_run, device, full_grid, echo=typer.echo)
+            run_stage("knockout", config, out, from_run, units, dry_run, device, full_grid, echo=typer.echo, resume=resume)
         except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
             typer.echo(f"refused: {exc}", err=True)
             raise typer.Exit(code=1) from None
@@ -922,10 +982,14 @@ def register(app: typer.Typer) -> None:
         dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the cost estimate and exit.")] = False,
         device: Annotated[str | None, typer.Option("--device", help="Override config device.")] = None,
         full_grid: Annotated[bool, typer.Option("--full-grid", help="Run the full requested grid.")] = False,
+        resume: Annotated[bool, typer.Option("--resume", help="Skip units already written under --out.")] = False,
     ) -> None:
         """Necessity noising at residual sites and at attention/MLP on pos_pre_answer."""
         try:
-            run_stage("necessity", config, out, from_run, units, dry_run, device, full_grid, echo=typer.echo)
+            run_stage(
+                "necessity", config, out, from_run, units, dry_run, device, full_grid,
+                echo=typer.echo, resume=resume,
+            )
         except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
             typer.echo(f"refused: {exc}", err=True)
             raise typer.Exit(code=1) from None
