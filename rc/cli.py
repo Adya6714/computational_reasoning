@@ -313,6 +313,71 @@ def gen_e0_items(
     finish_manifest(manifest)
 
 
+@gen.command("e0-items-v3")
+def gen_e0_items_v3(
+    out: Annotated[
+        Path | None, typer.Option("--out", file_okay=False, help="Directory for v3 items (default store/dev_v3).")
+    ] = None,
+    n: Annotated[int, typer.Option(help="How many dev items to accept.")] = 1920,
+    seed: Annotated[int, typer.Option(help="Seed for families and numbers.")] = 301,
+    split: Annotated[str, typer.Option(help="Name pool. dev is the E0 split; test is refused.")] = "dev",
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Generate on CPU, write the new store dir, and print tables.")
+    ] = False,
+    single_digit: Annotated[
+        bool,
+        typer.Option("--single-digit", help="Keep answers and stale values in 0..9 (E2 patching)."),
+    ] = False,
+    config: Annotated[
+        Path,
+        typer.Option("--config", exists=True, dir_okay=False, help="Generator YAML (default configs/gen/e0_dev_v3.yaml)."),
+    ] = Path(__file__).resolve().parents[1] / "configs" / "gen" / "e0_dev_v3.yaml",
+) -> None:
+    """Generate E0 v3 items into a new store directory. CPU only."""
+    from rc.common.hashing import sha256_file
+    from rc.gen.e0_items_v3 import generate_e0_items_v3
+    from rc.gen.factors import load_config as load_gen_config
+    from rc.gen.render import git_commit
+    from rc.gen.splits import SPLITS
+
+    if split not in SPLITS:
+        raise typer.BadParameter(f"split must be one of {SPLITS}")
+    if split == "test":
+        raise typer.BadParameter("e0-items-v3 does not write the sealed test split")
+    cfg = load_gen_config(config)
+    dest = out or Path(cfg.get("out_default") or "store/dev_v3")
+    if single_digit and out is None:
+        dest = Path("store/dev_v3_single_digit")
+    run_config = {
+        **cfg, "command": "e0-items-v3", "seed": seed, "split": split, "n": n, "device": "cpu",
+        "single_digit": single_digit, "dry_run": dry_run,
+    }
+    manifest = write_manifest(dest, run_config)
+    typer.echo(f"manifest: {manifest}")
+    try:
+        result = generate_e0_items_v3(
+            cfg,
+            out_dir=dest,
+            n=n,
+            seed=seed,
+            split=split,
+            commit=git_commit(),
+            single_digit=single_digit,
+            echo=typer.echo,
+        )
+    except (AssertionError, FileNotFoundError, RuntimeError, ValueError) as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    for line in result.report:
+        typer.echo(line)
+    typer.echo(f"{len(result.records)} items, twins {len(result.twins)}, rejections {len(result.rejections)}")
+    for name, path in result.files.items():
+        typer.echo(f"  {name}: {path}")
+    typer.echo(f"sha256 items.jsonl.zst: {sha256_file(result.files['items'])}")
+    typer.echo("cost: Rs 0 (CPU only, no GPU, no API)")
+    finish_manifest(manifest)
+
+
 @gen.command("e4-items")
 def gen_e4_items(
     items: Annotated[

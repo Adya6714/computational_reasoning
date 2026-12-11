@@ -69,7 +69,11 @@ class FactorCell(BaseModel):
         if not self.template_id.startswith(self.family + "."):
             raise ValueError(f"template_id {self.template_id!r} does not belong to family {self.family!r}")
         tier1 = self.family in TIER1_FAMILIES
+        single_digit = bool(self.params.get("single_digit"))
         ranges = (
+            {"start": (0, 9), "inc": (1, 9), "dose": DOSE_RANGE, "distractors": DISTRACTOR_RANGE,
+             "alias_hops": HOP_RANGE}
+            if tier1 and single_digit else
             {"start": START_RANGE, "inc": INC_RANGE, "dose": DOSE_RANGE, "distractors": DISTRACTOR_RANGE,
              "alias_hops": HOP_RANGE}
             if tier1 else TIER2_RANGES
