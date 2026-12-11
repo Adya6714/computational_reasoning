@@ -89,16 +89,26 @@ DPO_TOKENIZER_ID = "allenai/Olmo-3-7B-Think-DPO"
 DPO_TOKENIZER_REVISION = "7b18bf927b430ff06376fdfa5610eb3b1b6a5c38"
 
 
+def _load_dpo_tokenizer():
+    """Load the pinned DPO tokenizer from the local cache, downloading that revision on a cache miss."""
+    from transformers import AutoTokenizer
+
+    try:
+        return AutoTokenizer.from_pretrained(
+            DPO_TOKENIZER_ID, revision=DPO_TOKENIZER_REVISION, local_files_only=True,
+        )
+    except OSError:
+        return AutoTokenizer.from_pretrained(
+            DPO_TOKENIZER_ID, revision=DPO_TOKENIZER_REVISION, local_files_only=False,
+        )
+
+
 def dpo_chat_template() -> str:
     """Chat template of the pinned Olmo Think DPO tokenizer."""
     global _DPO_TEMPLATE
     if _DPO_TEMPLATE is not None:
         return _DPO_TEMPLATE
-    from transformers import AutoTokenizer
-
-    tok = AutoTokenizer.from_pretrained(
-        DPO_TOKENIZER_ID, revision=DPO_TOKENIZER_REVISION, local_files_only=True,
-    )
+    tok = _load_dpo_tokenizer()
     template = tok.chat_template
     if not template:
         raise ValueError("DPO tokenizer has no chat template")
