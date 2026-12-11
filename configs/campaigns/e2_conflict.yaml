@@ -1,0 +1,36 @@
+# Conflict-mechanism E2 runs: behaviour-selected knockout, head knockout, attention-output interchange.
+# CPU smoke and GPU commands share this file. Do not freeze from it.
+#
+#   uv run rc e2 conflict-plan
+#   uv run rc e2 conflict-smoke --out store/runs/e2_conflict_smoke
+#   uv run rc e2 conflict-knockout --config configs/campaigns/e2_conflict.yaml \
+#       --e0-results store/runs/e0_round1_v2/results.jsonl \
+#       --items store/runs/e0_round1_v2/items.jsonl \
+#       --behaviour persist --windows 16-19,20-23,22-25,24-27 \
+#       --device cuda --out store/runs/e2_conflict_persist_knockout
+#   uv run rc e2 conflict-heads --config configs/campaigns/e2_conflict.yaml \
+#       --e0-results store/runs/e0_round1_v2/results.jsonl \
+#       --items store/runs/e0_round1_v2/items.jsonl \
+#       --behaviour persist --role note --layers 16-27 \
+#       --device cuda --out store/runs/e2_conflict_heads
+#   uv run rc e2 conflict-interchange --config configs/campaigns/e2_conflict.yaml \
+#       --e0-results store/runs/e0_round1_v2/results.jsonl \
+#       --items store/runs/e0_round1_v2/items.jsonl \
+#       --behaviour persist --layers 22,22-24 --answer-span \
+#       --device cuda --out store/runs/e2_conflict_attn_interchange
+
+experiment: e2_conflict
+model: qwen3-4b
+prompt_id: P1b
+device: cuda
+seed: 0
+max_new_tokens: 8
+windows: ["16-19", "20-23", "22-25", "24-27"]
+head_layers: "16-27"
+roles: [note, update, read, init, wrong_key]
+interchange_layers: ["22", "22-24"]
+answer_span: true
+n_persist_default: 490
+n_heads_default: 32
+cost:
+  rupees_per_gpu_hour: 84.0
