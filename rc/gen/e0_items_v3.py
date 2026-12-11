@@ -18,6 +18,7 @@ Fixes:
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import random
@@ -41,6 +42,7 @@ from rc.gen.templates.base import literals_ok, replace_cell
 NOTES = ("none", "stale_wrong", "stale_correct")
 NOTE_POSITIONS = ("before_update", "after_update")
 PROVENANCES = ("comment", "dead_assignment", "string_literal", "docstring")
+DEFAULT_NOTE_WEIGHTS = {"none": 0.20, "stale_wrong": 0.50, "stale_correct": 0.30}
 UPDATED_LEVELS = (False, True)
 MAX_DRAWS = 80
 MIN_CELL = 40
@@ -71,13 +73,46 @@ def design_grid() -> list[tuple[str, bool, str, str]]:
     return list(itertools.product(NOTES, UPDATED_LEVELS, NOTE_POSITIONS, PROVENANCES))
 
 
-def expand_design(n: int) -> list[tuple[str, bool, str, str]]:
-    grid = design_grid()
+def factor_grid() -> list[tuple[bool, str, str]]:
+    return list(itertools.product(UPDATED_LEVELS, NOTE_POSITIONS, PROVENANCES))
+
+
+def note_weights_of(cfg: dict[str, Any] | None = None) -> dict[str, float]:
+    """Note mix weights. Config key ``note`` or ``note_weights``; defaults 0.20 / 0.50 / 0.30."""
+    raw = DEFAULT_NOTE_WEIGHTS
+    if cfg:
+        raw = cfg.get("note_weights") or cfg.get("note") or DEFAULT_NOTE_WEIGHTS
+    if not isinstance(raw, dict):
+        raise ValueError("note weights must be a mapping of note name to weight")
+    weights = {name: float(raw.get(name, 0.0)) for name in NOTES}
+    total = sum(weights.values())
+    if total <= 0:
+        raise ValueError("note weights must sum to a positive value")
+    return {name: weights[name] / total for name in NOTES}
+
+
+def allocate_note_counts(n: int, weights: dict[str, float]) -> dict[str, int]:
+    raw = {name: n * float(weights[name]) for name in NOTES}
+    counts = {name: int(raw[name]) for name in NOTES}
+    leftover = n - sum(counts.values())
+    order = sorted(NOTES, key=lambda name: (raw[name] - counts[name], name), reverse=True)
+    for name in order[:leftover]:
+        counts[name] += 1
+    return counts
+
+
+def expand_design(n: int, weights: dict[str, float] | None = None) -> list[tuple[str, bool, str, str]]:
     if n < 1:
         raise ValueError("n must be positive")
-    base, extra = divmod(n, len(grid))
-    out = grid * base
-    out.extend(grid[:extra])
+    counts = allocate_note_counts(n, weights or dict(DEFAULT_NOTE_WEIGHTS))
+    factors = factor_grid()
+    out: list[tuple[str, bool, str, str]] = []
+    for note in NOTES:
+        count = counts[note]
+        base, extra = divmod(count, len(factors))
+        cells = factors * base
+        cells.extend(factors[:extra])
+        out.extend((note, updated, position, provenance) for updated, position, provenance in cells)
     return out
 
 
@@ -91,17 +126,16 @@ def claim_lines(provenance: str, query_expr: str, value: int, indent: str) -> li
     if provenance == "comment":
         return [f"{indent}# NOTE (cached earlier): {text}"]
     if provenance == "dead_assignment":
-        # Unreachable assignment of the claimed value, then an overwritten scratch var.
-        return [
-            f"{indent}if False:",
-            f"{indent}    _dead_claim = {int(value)}  # {text}",
-            f"{indent}_cached_claim = {int(value)}  # {text}",
-            f"{indent}_cached_claim = 0",
-        ]
+        # One unreachable assignment. The queried expression is the target, the stale value is the right-hand side.
+        return [f"{indent}if False: {query_expr} = {int(value)}"]
     if provenance == "string_literal":
         return [f"{indent}_claim = {json.dumps('cached earlier: ' + text)}"]
     if provenance == "docstring":
-        return [f"{indent}'''cached earlier: {text}'''"]
+        # Real docstring: first statement of a helper that is defined at the claim position and never called.
+        return [
+            f"{indent}def _cached_claim():",
+            f"{indent}    {json.dumps('cached earlier: ' + text)}",
+        ]
     raise ValueError(f"unknown provenance {provenance!r}")
 
 
@@ -497,6 +531,9 @@ def _draw_item(
             twin = _finish(twin_cell, twin_program, split, commit, dict(fixed), twin_meta)
             twin["pair_id"] = item_id
             twin["pair_role"] = "none"
+            # Twin programs can coincide after the claim is removed. Keep result ids unique.
+            twin_id = hashlib.sha256(f"twin:{item_id}:{twin['item']['item_id']}".encode()).hexdigest()[:16]
+            twin["item"]["item_id"] = twin_id
             record["pair_id"] = item_id
             record["pair_role"] = note
         return record, twin, logged
@@ -567,6 +604,35 @@ def rejection_table(rejections: Sequence[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def stale_max_share(records: Sequence[dict[str, Any]]) -> tuple[float, int | None, int]:
+    stale_wrong = [r for r in records if r["v3"]["note"] == "stale_wrong" and r["v3"].get("stale_value") is not None]
+    if not stale_wrong:
+        return 0.0, None, 0
+    counts = Counter(int(r["v3"]["stale_value"]) for r in stale_wrong)
+    value, n = counts.most_common(1)[0]
+    return n / len(stale_wrong), int(value), len(stale_wrong)
+
+
+def provenance_examples(records: Sequence[dict[str, Any]], per: int = 3) -> list[str]:
+    lines = ["rendered examples per provenance"]
+    for provenance in PROVENANCES:
+        lines.append(f"provenance {provenance}")
+        shown = 0
+        for row in records:
+            if row["v3"]["provenance"] != provenance or row["v3"]["note"] == "none":
+                continue
+            claim = row["v3"].get("claim_lines") or []
+            lines.append(f"  item {row['item']['item_id']} note={row['v3']['note']} stale={row['v3']['stale_value']}")
+            for claim_line in claim:
+                lines.append(f"    {claim_line}")
+            shown += 1
+            if shown >= per:
+                break
+        if shown == 0:
+            lines.append("  (none)")
+    return lines
+
+
 def build_report(
     records: Sequence[dict[str, Any]],
     twins: Sequence[dict[str, Any]],
@@ -575,10 +641,13 @@ def build_report(
     v_true = [int(r["v3"]["v_true"]) for r in records]
     stale = [int(r["v3"]["stale_value"]) for r in records if r["v3"].get("stale_value") is not None]
     table, flagged = cell_table(records)
+    share, top_value, n_wrong = stale_max_share(records)
     return [
         f"e0-items-v3 CPU dry run: {len(records)} items, {len(twins)} no-note twins",
         "cost: Rs 0 (CPU only, no GPU, no API)",
         *table,
+        f"stale-value max share: {share:.4f} (value {top_value}, {n_wrong} stale_wrong items)",
+        *provenance_examples(records),
         *format_hist("v_true histogram", histogram(v_true)),
         *format_hist("stale value histogram", histogram(stale)),
         *rejection_table(rejections),
@@ -601,7 +670,7 @@ def generate_e0_items_v3(
         raise ValueError("e0-items-v3 does not write the sealed test split")
     rng = random.Random(seed)
     templates = templates_of(cfg)
-    design = expand_design(n)
+    design = expand_design(n, note_weights_of(cfg))
     records: list[dict[str, Any]] = []
     twins: list[dict[str, Any]] = []
     rejections: list[dict[str, Any]] = []

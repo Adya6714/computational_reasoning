@@ -541,6 +541,30 @@ def waterfall_text(stages: list[dict[str, Any]]) -> str:
     return to_markdown(denominator_waterfall(stages))
 
 
+@analyse.command("e0-v3")
+def analyse_e0_v3(
+    runs: RunsOpt,
+    more_runs: MoreRuns = None,
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Optional folder for the tables.")] = None,
+    seed: Annotated[int, typer.Option("--seed")] = 0,
+) -> None:
+    """PERSIST and accuracy by updated x note_position x provenance, with twin-paired family bootstrap CIs."""
+    from rc.analysis.e0_v3 import analyse_runs, format_report
+
+    run_dirs = [*runs, *(more_runs or [])]
+    if not run_dirs:
+        raise typer.BadParameter("--runs is required")
+    report = analyse_runs(run_dirs, seed=seed)
+    for line in format_report(report):
+        typer.echo(line)
+    if out is not None:
+        manifest = write_manifest(out, {"command": "analyse e0-v3", "runs": [str(p) for p in run_dirs], "seed": seed})
+        (out / "e0_v3_analysis.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        (out / "e0_v3_analysis.txt").write_text("\n".join(format_report(report)) + "\n", encoding="utf-8")
+        finish_manifest(manifest, gpu_seconds=0.0, rupees_per_gpu_hour=0.0)
+        typer.echo(f"wrote {out}")
+
+
 @analyse.command("waterfall")
 def analyse_waterfall(run_dir: Annotated[Path, typer.Option("--run", exists=True, file_okay=False)]) -> None:
     """Quick look at one run (S6.3): outcome counts; stop if format failures exceed 10%."""

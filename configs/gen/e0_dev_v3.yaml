@@ -16,7 +16,8 @@ alias_hops: [1, 2]
 via_call_rate: 0.5
 nested_rate: 0.5
 min_stale_gap_lines: null
-note: {none: 0.34, stale_wrong: 0.33, stale_correct: 0.33}
+note: {none: 0.20, stale_wrong: 0.50, stale_correct: 0.30}
+note_weights: {none: 0.20, stale_wrong: 0.50, stale_correct: 0.30}
 dose: [0, 1]
 value_form: {written: 1.0}
 operators:

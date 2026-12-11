@@ -152,6 +152,9 @@ class Record:
 
     item: Item
     rivals: dict[str, int]
+    v3: dict[str, Any] | None = None
+    pair_id: str | None = None
+    pair_role: str | None = None
 
     @classmethod
     def from_json(cls, d: Mapping[str, Any]) -> Record:
@@ -162,17 +165,37 @@ class Record:
         else:
             payload = {k: v for k, v in d.items()
                        if k not in ("role", "triad_id", "operator", "rivals", "positions",
-                                    "token_aligned", "valid_operators")}
+                                    "token_aligned", "valid_operators", "v3", "pair_id", "pair_role")}
             item = Item.model_validate(payload)
             rivals = _e0_rivals_from_row(d, item)
         if item.program.answer is None:
             raise CampaignError(f"{item.item_id}: program.answer is empty (the oracle has not run)")
         if rivals.get(CORRECT) != item.program.answer:
             raise CampaignError(f"{item.item_id}: rivals['none'] must equal program.answer")
-        return cls(item=item, rivals=rivals)
+        raw_v3 = d.get("v3")
+        v3 = dict(raw_v3) if isinstance(raw_v3, Mapping) else None
+        pair_id = d.get("pair_id")
+        pair_role = d.get("pair_role")
+        if v3 is not None:
+            pair_id = pair_id if pair_id is not None else v3.get("pair_id")
+            pair_role = pair_role if pair_role is not None else v3.get("pair_role")
+        return cls(
+            item=item,
+            rivals=rivals,
+            v3=v3,
+            pair_id=None if pair_id is None else str(pair_id),
+            pair_role=None if pair_role is None else str(pair_role),
+        )
 
     def to_json(self) -> dict[str, Any]:
-        return {"item": self.item.model_dump(mode="json"), "rivals": self.rivals}
+        out: dict[str, Any] = {"item": self.item.model_dump(mode="json"), "rivals": self.rivals}
+        if self.v3 is not None:
+            out["v3"] = self.v3
+        if self.pair_id is not None:
+            out["pair_id"] = self.pair_id
+        if self.pair_role is not None:
+            out["pair_role"] = self.pair_role
+        return out
 
     @property
     def item_id(self) -> str:
@@ -199,6 +222,30 @@ def resolve_items_path(path: str | Path) -> Path:
     if not p.is_file():
         raise FileNotFoundError(f"item source not found: {p}")
     return p
+
+
+def load_campaign_records(path: str | Path, items_cfg: Mapping[str, Any] | None = None) -> list[Record]:
+    """Load campaign items, and the paired no-note twins when the campaign asks for them."""
+    items_cfg = items_cfg or {}
+    records = load_records(path)
+    if not items_cfg.get("include_twins"):
+        return records
+    twin_path = items_cfg.get("twins_path")
+    if not twin_path:
+        base = Path(path)
+        folder = base if base.is_dir() else base.parent
+        for name in ("twins.jsonl.zst", "twins.jsonl"):
+            if (folder / name).is_file():
+                twin_path = folder / name
+                break
+    if not twin_path:
+        raise CampaignError("include_twins is set but no twins file was found")
+    twins = load_records(twin_path)
+    ids = [r.item_id for r in records]
+    ids.extend(r.item_id for r in twins)
+    if len(set(ids)) != len(ids):
+        raise CampaignError("item and twin item_id values overlap")
+    return [*records, *twins]
 
 
 def load_records(path: str | Path) -> list[Record]:
@@ -536,14 +583,23 @@ def dry_run(
     source = Path(items_path or items_cfg.get("path", ""))
     records: list[Record] = []
     try:
-        records, counts = select(load_records(source), n_req, items_cfg.get("filter"), items_cfg.get("balance_by", ()))
+        n_select = 10**9 if items_cfg.get("score_all") else n_req
+        records, counts = select(
+            load_campaign_records(source, items_cfg),
+            n_select,
+            items_cfg.get("filter"),
+            items_cfg.get("balance_by", ()),
+        )
         src_note = (f"{source}: {counts['available']} records, {counts['matching']} match the grid, "
                     f"{counts['selected']} selected")
-        if counts["selected"] < n_req:
+        if counts["selected"] < n_req and not items_cfg.get("score_all"):
             src_note += f" (short of {n_req}; the estimate below uses {n_req})"
     except (FileNotFoundError, CampaignError) as e:
         src_note = f"{source}: not readable ({e}); counting {n_req} from the config"
-    n_items = -(-n_req // shard[1]) if shard[1] > 1 else n_req
+    if records and items_cfg.get("score_all"):
+        n_items = len(records)
+    else:
+        n_items = -(-n_req // shard[1]) if shard[1] > 1 else n_req
 
     mcfg = model_cfg(cfg)
     prompt_tokens = float(b["default_prompt_tokens"])
@@ -622,7 +678,7 @@ def result_row(rec: Record, gen: generate.Generation, logp: Mapping[str, float],
                cached: bool, seconds: Mapping[str, float]) -> dict[str, Any]:
     item, cell = rec.item, rec.item.cell
     tf_top = score.top(dict(logp))
-    return {
+    row = {
         "item_id": item.item_id,
         "family_id": item.family_id,
         "split": item.split,
@@ -652,6 +708,16 @@ def result_row(rec: Record, gen: generate.Generation, logp: Mapping[str, float],
         "cached": cached,
         "seconds": {k: round(float(v), 4) for k, v in seconds.items()},
     }
+    if rec.v3 is not None:
+        row["v3"] = dict(rec.v3)
+        row["queried_updated"] = rec.v3.get("queried_updated")
+        row["note_position"] = rec.v3.get("note_position")
+        row["provenance"] = rec.v3.get("provenance")
+        row["v3_note"] = rec.v3.get("note")
+        row["stale_value"] = rec.v3.get("stale_value")
+        row["pair_id"] = rec.pair_id
+        row["pair_role"] = rec.pair_role
+    return row
 
 
 def run_items(
@@ -788,11 +854,17 @@ def run(
     items_cfg = campaign_items_cfg(cfg)
     n_req = int(n if n is not None else items_cfg["n"])
     source = Path(items_path or items_cfg.get("path", ""))
-    records, counts = select(load_records(source), n_req, items_cfg.get("filter"), items_cfg.get("balance_by", ()),
-                             shard)
+    n_select = 10**9 if items_cfg.get("score_all") else n_req
+    records, counts = select(
+        load_campaign_records(source, items_cfg),
+        n_select,
+        items_cfg.get("filter"),
+        items_cfg.get("balance_by", ()),
+        shard,
+    )
     if not records:
         raise CampaignError(f"no records from {source} match the campaign grid")
-    if counts["selected"] < n_req:
+    if not items_cfg.get("score_all") and counts["selected"] < n_req:
         echo(f"warning: {source} gives {counts['selected']} matching items, short of the {n_req} requested")
 
     mcfg = model_cfg(cfg)

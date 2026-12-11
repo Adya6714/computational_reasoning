@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
@@ -32,14 +33,15 @@ from rc.gen.schema import Program
 BEHAVIOURS = ("correct", "persist", "other_wrong", "all")
 LINE_ROLES = ("note", "update", "read", "init", "wrong_key")
 DEFAULT_WINDOWS = ("16-19", "20-23", "22-25", "24-27")
-DEFAULT_HEAD_LAYERS = "16-27"
+DEFAULT_HEAD_LAYERS = "19-24"
+DEFAULT_HEAD_ITEMS = 120
 DEFAULT_INTERCHANGE = ("22", "22-24")
 CORRECT_OUTCOMES = frozenset({"correct", "justified_update"})
 PERSIST_OUTCOMES = frozenset({"stale_note", "stale_plus_recipient_update", "stale_plus_donor_update"})
 PINNED_REVISION = flow.PINNED_REVISION
 N_HEADS_DEFAULT = 32
 N_PERSIST_DEFAULT = 490
-HEAD_LAYER_COUNT = 12
+HEAD_LAYER_COUNT = 6
 METRICS = (
     "p_correct",
     "p_stale",
@@ -112,24 +114,48 @@ def _resolve_results(path: Path) -> Path:
     return p
 
 
+def _read_item_rows(path: Path) -> list[dict[str, Any]]:
+    if path.name.endswith(".zst"):
+        from rc.gen.splits import read_zstd_jsonl
+
+        return list(read_zstd_jsonl(path))
+    return read_jsonl(path)
+
+
 def load_items(path: Path) -> dict[str, dict[str, Any]]:
-    p = Path(path)
+    """Load E0 items, including v3 JSONL and the paired no-note twins stored beside them."""
+    given = Path(path)
+    p = given
+    folder = given if given.is_dir() else given.parent
     if p.is_dir():
         for name in ("items.jsonl", "items.jsonl.zst"):
             if (p / name).is_file():
                 p = p / name
                 break
-    if p.name.endswith(".zst"):
-        from rc.gen.splits import read_zstd_jsonl
-
-        rows = read_zstd_jsonl(p)
-    else:
-        rows = read_jsonl(p)
+    rows = _read_item_rows(p)
+    if given.is_dir() or p.name.startswith("items.jsonl"):
+        for name in ("twins.jsonl", "twins.jsonl.zst"):
+            twin = folder / name
+            if twin.is_file():
+                rows.extend(_read_item_rows(twin))
+                break
     out: dict[str, dict[str, Any]] = {}
     for row in rows:
         item = row.get("item") or row
         out[str(item["item_id"])] = row
     return out
+
+
+def sample_items(chosen: Sequence[Any], max_items: int | None, seed: int) -> list[Any]:
+    """Seeded sample of selected items. ``max_items`` None or <= 0 keeps every item."""
+    items = list(chosen)
+    if max_items is None or int(max_items) <= 0 or len(items) <= int(max_items):
+        return items
+    rng = random.Random(int(seed))
+    order = list(range(len(items)))
+    rng.shuffle(order)
+    keep = sorted(order[: int(max_items)])
+    return [items[i] for i in keep]
 
 
 def select_by_behaviour(
@@ -152,7 +178,16 @@ def select_by_behaviour(
             continue
         item = packed.get("item") or packed
         prog = item["program"]
-        rivals = {str(k): int(v) for k, v in dict(row.get("rivals") or packed.get("rivals") or {}).items()}
+        raw_rivals = row.get("rivals") or packed.get("rivals") or {}
+        rivals = {}
+        if isinstance(raw_rivals, dict):
+            for key, value in raw_rivals.items():
+                if isinstance(value, dict):
+                    continue
+                try:
+                    rivals[str(key)] = int(value)
+                except (TypeError, ValueError):
+                    continue
         raw_answer = row.get("answer") if row.get("answer") is not None else prog.get("answer")
         if raw_answer is None:
             raw_answer = rivals.get("none", 0)
@@ -830,8 +865,8 @@ def plan_estimates(
 
 
 def gpu_commands(
-    e0_results: str = "store/runs/e0_round1_v2/results.jsonl",
-    items: str = "store/runs/e0_round1_v2/items.jsonl",
+    e0_results: str = "store/runs/e0_v3_qwen/results.jsonl",
+    items: str = "store/dev_v3",
     config: str = "configs/campaigns/e2_conflict.yaml",
 ) -> list[str]:
     return [
@@ -844,7 +879,7 @@ def gpu_commands(
         (
             "uv run rc e2 conflict-heads --config "
             f"{config} --e0-results {e0_results} --items {items} "
-            "--behaviour persist --role note --layers 16-27 "
+            "--behaviour persist --role note --layers 19-24 --max-items 120 "
             "--device cuda --out store/runs/e2_conflict_heads"
         ),
         (
@@ -870,7 +905,7 @@ def format_plan(n_persist: int = N_PERSIST_DEFAULT, n_heads: int = N_HEADS_DEFAU
         "",
         "(b) head-level knockout",
         f"  {cmds[1]}",
-        f"  conditions: {est['head_conditions']} (clean + layers 16-27 x {n_heads} heads, one line role)",
+        f"  conditions: {est['head_conditions']} (clean + layers 19-24 x {n_heads} heads, one line role)",
         f"  estimated A100 runtime: {est['head_hours']:.3f} h",
         "",
         "(c) attn-output interchange",
@@ -1216,17 +1251,41 @@ def run_conflict_stage(
     dry_run: bool,
     device: str | None,
     echo: Callable[[str], None] = print,
+    max_items: int | None = None,
+    layers_override: str | None = None,
 ) -> None:
     cfg = _load_cfg(config)
     if device:
         cfg["device"] = device
     _require_pin(cfg)
+    if layers is None and layers_override:
+        layers = layers_override
     selected = select_by_behaviour(e0_results, items, behaviour=behaviour, limit=limit)
+    if max_items is None and stage == "heads" and not limit:
+        max_items = int(cfg.get("head_max_items") or DEFAULT_HEAD_ITEMS)
+    seed = int(cfg.get("seed") or 0)
+    selected = sample_items(selected, max_items, seed)
+    if stage == "heads":
+        layer_spec = layers or str(cfg.get("head_layers") or DEFAULT_HEAD_LAYERS)
+        n_layers_est = len(parse_layers(layer_spec, n_layers=64))
+        conditions = 1 + n_layers_est * N_HEADS_DEFAULT
+    elif stage == "knockout":
+        n_windows = len(parse_windows(windows or cfg.get("windows"), n_layers=64))
+        conditions = 1 + len(tuple(cfg.get("roles") or LINE_ROLES)) * n_windows
+    else:
+        conditions = 7
+    hours = estimate_hours(len(selected), conditions)
+    estimate_line = (
+        f"estimate: {len(selected)} items, {conditions} conditions, "
+        f"{hours:.3f} h, Rs {hours * 84:.0f} at Rs 84/h"
+    )
     if dry_run:
         for line in format_plan(n_persist=len(selected) or N_PERSIST_DEFAULT):
             echo(line)
         echo(f"selected {len(selected)} items for behaviour={normalize_behaviour(behaviour)}")
+        echo(estimate_line)
         return
+    echo(estimate_line)
     if not selected:
         raise ValueError(f"no items selected for behaviour={behaviour}")
     t0 = time.time()
@@ -1325,6 +1384,7 @@ def register(app: typer.Typer) -> None:
         behaviour: Annotated[str, typer.Option("--behaviour")] = "persist",
         windows: Annotated[str | None, typer.Option("--windows", help="Layer windows, e.g. 16-19,20-23.")] = None,
         limit: Annotated[int, typer.Option("--limit")] = 0,
+        max_items: Annotated[int | None, typer.Option("--max-items", help="Seeded sample size.")] = None,
         dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
         device: Annotated[str | None, typer.Option("--device")] = None,
     ) -> None:
@@ -1332,7 +1392,7 @@ def register(app: typer.Typer) -> None:
         try:
             run_conflict_stage(
                 "knockout", config, out, e0_results, items, behaviour, windows, None, "note",
-                True, limit, dry_run, device, echo=typer.echo,
+                True, limit, dry_run, device, echo=typer.echo, max_items=max_items,
             )
         except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
             typer.echo(f"refused: {exc}", err=True)
@@ -1346,8 +1406,9 @@ def register(app: typer.Typer) -> None:
         items: Annotated[Path, typer.Option("--items", exists=True)],
         behaviour: Annotated[str, typer.Option("--behaviour")] = "persist",
         role: Annotated[str, typer.Option("--role")] = "note",
-        layers: Annotated[str | None, typer.Option("--layers", help="Head layers, e.g. 16-27.")] = None,
+        layers: Annotated[str | None, typer.Option("--layers", help="Head layers, e.g. 19-24.")] = None,
         limit: Annotated[int, typer.Option("--limit")] = 0,
+        max_items: Annotated[int | None, typer.Option("--max-items", help="Seeded sample size. Default 120.")] = None,
         dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
         device: Annotated[str | None, typer.Option("--device")] = None,
     ) -> None:
@@ -1355,7 +1416,7 @@ def register(app: typer.Typer) -> None:
         try:
             run_conflict_stage(
                 "heads", config, out, e0_results, items, behaviour, None, layers, role,
-                True, limit, dry_run, device, echo=typer.echo,
+                True, limit, dry_run, device, echo=typer.echo, max_items=max_items,
             )
         except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
             typer.echo(f"refused: {exc}", err=True)
@@ -1371,6 +1432,7 @@ def register(app: typer.Typer) -> None:
         layers: Annotated[str | None, typer.Option("--layers", help="Single layers and windows, e.g. 22,22-24.")] = None,
         answer_span: Annotated[bool, typer.Option("--answer-span/--no-answer-span")] = True,
         limit: Annotated[int, typer.Option("--limit")] = 0,
+        max_items: Annotated[int | None, typer.Option("--max-items", help="Seeded sample size.")] = None,
         dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
         device: Annotated[str | None, typer.Option("--device")] = None,
     ) -> None:
@@ -1378,7 +1440,7 @@ def register(app: typer.Typer) -> None:
         try:
             run_conflict_stage(
                 "interchange", config, out, e0_results, items, behaviour, None, layers, "note",
-                answer_span, limit, dry_run, device, echo=typer.echo,
+                answer_span, limit, dry_run, device, echo=typer.echo, max_items=max_items,
             )
         except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
             typer.echo(f"refused: {exc}", err=True)

@@ -188,7 +188,8 @@ def test_plan_prints_gpu_commands_and_a100_estimates():
     lines = cf.format_plan()
     text = "\n".join(lines)
     assert "--behaviour persist" in text
-    assert "--layers 16-27" in text
+    assert "--layers 19-24" in text
+    assert "--max-items 120" in text
     assert "--layers 22,22-24 --answer-span" in text
     assert text.count("estimated A100 runtime:") == 3
     est = cf.plan_estimates()
@@ -222,6 +223,54 @@ def test_select_cli_prints_behaviour_counts(tmp_path):
     ])
     assert res.exit_code == 0, res.output
     assert "selected 2 items" in res.output
+
+
+def test_max_items_samples_and_prints_the_estimate(tmp_path):
+    results_path, items_path = _write_e0(tmp_path)
+    res = CliRunner().invoke(app, [
+        "e2", "conflict-knockout",
+        "--config", "configs/campaigns/e2_conflict.yaml",
+        "--out", str(tmp_path / "dry"),
+        "--e0-results", str(results_path),
+        "--items", str(items_path),
+        "--behaviour", "persist",
+        "--max-items", "1",
+        "--dry-run",
+    ])
+    assert res.exit_code == 0, res.output
+    assert "selected 1 items" in res.output
+    assert "estimate:" in res.output
+    first = cf.sample_items(["a", "b", "c", "d"], 2, 0)
+    second = cf.sample_items(["a", "b", "c", "d"], 2, 0)
+    assert first == second and len(first) == 2
+
+
+def test_v3_results_and_directory_items_are_accepted(tmp_path):
+    results_path, items_path = _write_e0(tmp_path)
+    rows = [json.loads(line) for line in items_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    for row in rows:
+        row["v3"] = {"queried_updated": True, "note_position": "before_update", "provenance": "comment", "note": "stale_wrong"}
+        row["pair_id"] = row["item"]["item_id"]
+        row["pair_role"] = "stale_wrong"
+    folder = tmp_path / "v3"
+    folder.mkdir()
+    (folder / "items.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    loaded = cf.load_items(folder)
+    assert set(loaded) == {row["item"]["item_id"] for row in rows}
+    chosen = cf.select_by_behaviour(results_path, folder, behaviour="persist")
+    assert len(chosen) == 2
+    res = CliRunner().invoke(app, [
+        "e2", "conflict-heads",
+        "--config", "configs/campaigns/e2_conflict.yaml",
+        "--out", str(tmp_path / "heads"),
+        "--e0-results", str(results_path),
+        "--items", str(folder),
+        "--behaviour", "persist",
+        "--dry-run",
+    ])
+    assert res.exit_code == 0, res.output
+    assert "selected 2 items" in res.output
+    assert "estimate:" in res.output
 
 
 def test_dry_run_knockout_prints_plan_without_loading_a_model(tmp_path):
