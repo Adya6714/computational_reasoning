@@ -538,10 +538,13 @@ def require_v2_test_file(cfg: dict[str, Any]) -> str:
 
 
 def program_positions(
-    tok, prog: Program, prompt_id: str = PROMPT_ID,
+    tok, prog: Program, prompt_id: str = PROMPT_ID, chat_template: str | None = None,
 ) -> tuple[list[int], dict[str, int]]:
     """Prompt token ids for ``prog`` and the named token positions (see module docstring)."""
-    text = render(tok, prog.text, prompt_id=prompt_id)
+    if chat_template is None:
+        text = render(tok, prog.text, prompt_id=prompt_id)
+    else:
+        text = render(tok, prog.text, prompt_id=prompt_id, chat_template=chat_template)
     enc = tok(text, add_special_tokens=False, return_offsets_mapping=True)
     ids = list(enc["input_ids"])
     if ids != encode(tok, text):

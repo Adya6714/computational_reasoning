@@ -53,9 +53,14 @@ def knockout_windows(n_layers: int = 36) -> list[int]:
     return [start for start in WINDOWS if start < n_layers]
 
 
-def _render_offsets(tok, prog: Program, prompt_id: str) -> tuple[str, list[tuple[int, int]], int, str]:
+def _render_offsets(
+    tok, prog: Program, prompt_id: str, chat_template: str | None = None,
+) -> tuple[str, list[tuple[int, int]], int, str]:
     # Same unstripped rendering as e2.program_positions (E2 newline deviation).
-    text = render(tok, prog.text, prompt_id=prompt_id)
+    if chat_template is None:
+        text = render(tok, prog.text, prompt_id=prompt_id)
+    else:
+        text = render(tok, prog.text, prompt_id=prompt_id, chat_template=chat_template)
     enc = tok(text, add_special_tokens=False, return_offsets_mapping=True)
     offsets = [tuple(o) for o in enc["offset_mapping"]]
     body = prog.text.rstrip("\n")
@@ -78,8 +83,8 @@ def _overlap(offsets: Sequence[tuple[int, int]], lo: int, hi: int) -> list[int]:
     return [i for i, (a, b) in enumerate(offsets) if b > a and b > lo and a < hi]
 
 
-def line_tokens(tok, prog: Program, line_no: int, prompt_id: str) -> list[int]:
-    _text, offsets, start, body = _render_offsets(tok, prog, prompt_id)
+def line_tokens(tok, prog: Program, line_no: int, prompt_id: str, chat_template: str | None = None) -> list[int]:
+    _text, offsets, start, body = _render_offsets(tok, prog, prompt_id, chat_template)
     ranges = _line_ranges(body, start)
     if not 1 <= line_no <= len(ranges):
         return []
@@ -87,7 +92,7 @@ def line_tokens(tok, prog: Program, line_no: int, prompt_id: str) -> list[int]:
     return _overlap(offsets, lo, hi)
 
 
-def note_tokens(tok, prog: Program, prompt_id: str) -> list[int]:
+def note_tokens(tok, prog: Program, prompt_id: str, chat_template: str | None = None) -> list[int]:
     lines = set()
     for name, number in prog.lines.items():
         if name.startswith("note"):
@@ -97,7 +102,7 @@ def note_tokens(tok, prog: Program, prompt_id: str) -> list[int]:
             lines.add(i)
     out: list[int] = []
     for number in sorted(lines):
-        out.extend(line_tokens(tok, prog, number, prompt_id))
+        out.extend(line_tokens(tok, prog, number, prompt_id, chat_template))
     return sorted(set(out))
 
 

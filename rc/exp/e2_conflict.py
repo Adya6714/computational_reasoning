@@ -275,22 +275,26 @@ def wrong_key_line(item: ConflictItem) -> int | None:
     return int(init) if init is not None else None
 
 
-def role_tokens(tok, item: ConflictItem, role: str, prompt_id: str) -> list[int]:
+def role_tokens(tok, item: ConflictItem, role: str, prompt_id: str, chat_template: str | None = None) -> list[int]:
     prog = item.program
     if role == "note":
-        return flow.note_tokens(tok, prog, prompt_id)
+        tokens = flow.note_tokens(tok, prog, prompt_id, chat_template)
+        if tokens:
+            return tokens
+        line = prog.lines.get("note_1")
+        return flow.line_tokens(tok, prog, int(line), prompt_id, chat_template) if line else []
     if role == "update":
         line = prog.lines.get("update")
-        return flow.line_tokens(tok, prog, int(line), prompt_id) if line else []
+        return flow.line_tokens(tok, prog, int(line), prompt_id, chat_template) if line else []
     if role == "read":
         line = prog.lines.get("read")
-        return flow.line_tokens(tok, prog, int(line), prompt_id) if line else []
+        return flow.line_tokens(tok, prog, int(line), prompt_id, chat_template) if line else []
     if role == "init":
         line = prog.lines.get("init")
-        return flow.line_tokens(tok, prog, int(line), prompt_id) if line else []
+        return flow.line_tokens(tok, prog, int(line), prompt_id, chat_template) if line else []
     if role == "wrong_key":
         line = wrong_key_line(item)
-        return flow.line_tokens(tok, prog, int(line), prompt_id) if line else []
+        return flow.line_tokens(tok, prog, int(line), prompt_id, chat_template) if line else []
     raise ValueError(f"unknown line role {role!r}")
 
 
@@ -608,8 +612,105 @@ def score_item(
     return flow.score_prompt(loaded, ids, values, max_new_tokens)
 
 
-def prompt_ids(loaded, item: ConflictItem, prompt_id: str) -> tuple[list[int], dict[str, int]]:
-    return e2.program_positions(loaded.tok, item.program, prompt_id=prompt_id)
+MODEL_ALIASES = {
+    "qwen": ("qwen3-4b", None),
+    "olmo-sft": ("olmo3-7b-think-sft", "dpo"),
+    "olmo-dpo": ("olmo3-7b-think-dpo", "dpo"),
+    "olmo-rlvr": ("olmo3-7b-think", "native"),
+}
+MODEL_RESULTS = {
+    "qwen": "store/runs/e0_v3_qwen",
+    "olmo-sft": "store/runs/e0_v3_olmo_sft",
+    "olmo-dpo": "store/runs/e0_v3_olmo_dpo",
+    "olmo-rlvr": "store/runs/e0_v3_olmo_rlvr",
+}
+NECESSITY_POSITIONS = ("note", "update", "read", "pre_answer")
+NOTE_SWEEP_ROLES = ("note", "init", "update")
+RUPEES_PER_HOUR = 84.0
+GST = 0.18
+
+
+def apply_model_alias(cfg: dict[str, Any], model: str | None) -> dict[str, Any]:
+    """Select Qwen or an Olmo stage and the prompt template that stage uses for E0 v3."""
+    if not model:
+        return cfg
+    key = model.strip().lower()
+    if key not in MODEL_ALIASES:
+        raise ValueError(f"--model must be one of {tuple(MODEL_ALIASES)}, got {model!r}")
+    name, template = MODEL_ALIASES[key]
+    cfg["model"] = name
+    cfg["prompt_template"] = template
+    cfg["model_alias"] = key
+    cfg["e0_results_default"] = MODEL_RESULTS[key]
+    return cfg
+
+
+def chat_template_of(cfg: Mapping[str, Any]) -> str | None:
+    from rc.run.prompts import chat_template_for
+
+    return chat_template_for(cfg.get("prompt_template"))
+
+
+def prompt_ids(
+    loaded, item: ConflictItem, prompt_id: str, chat_template: str | None = None,
+) -> tuple[list[int], dict[str, int]]:
+    return e2.program_positions(loaded.tok, item.program, prompt_id=prompt_id, chat_template=chat_template)
+
+
+def unit_rows_path(out: Path, unit_id: str) -> Path:
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(unit_id))
+    return Path(out) / "units" / f"{safe}.json"
+
+
+def unit_is_written(out: Path, unit_id: str) -> bool:
+    path = unit_rows_path(out, unit_id)
+    if not path.is_file():
+        return False
+    try:
+        json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return True
+
+
+def write_unit_rows(out: Path, unit_id: str, rows: Sequence[Mapping[str, Any]]) -> Path:
+    path = unit_rows_path(out, unit_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(list(rows), sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def read_unit_rows(out: Path, unit_ids: Sequence[str]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for unit_id in unit_ids:
+        path = unit_rows_path(out, unit_id)
+        if path.is_file():
+            rows.extend(json.loads(path.read_text(encoding="utf-8")))
+    return rows
+
+
+def cost_line(hours: float) -> str:
+    rupees = hours * RUPEES_PER_HOUR
+    return f"{hours:.3f} h, Rs {rupees:.0f} before GST, Rs {rupees * (1 + GST):.0f} with 18% GST at Rs 84/h"
+
+
+def first_token_transfer(gen_value: int | None, donor_answer: int | None) -> float:
+    if gen_value is None or donor_answer is None:
+        return 0.0
+    left = str(abs(int(gen_value)))
+    right = str(abs(int(donor_answer)))
+    return float(bool(left) and bool(right) and left[0] == right[0])
+
+
+def with_primary_readout(metrics: dict[str, Any], donor_answer: int | None) -> dict[str, Any]:
+    metrics["first_token_transfer"] = first_token_transfer(
+        None if metrics.get("gen_value") is None else int(metrics["gen_value"]),
+        donor_answer,
+    )
+    metrics["primary_readout"] = "first_token_transfer,log_odds_donor_vs_recipient"
+    return metrics
 
 
 def knockout_donor(item: ConflictItem) -> int:
@@ -627,31 +728,37 @@ def run_role_knockout(
     prompt_id: str = "P1b",
     max_new_tokens: int = 8,
     log: Callable[[str], None] = print,
+    chat_template: str | None = None,
+    out: Path | None = None,
+    resume: bool = False,
 ) -> tuple[list[dict[str, Any]], pd.DataFrame]:
     rows: list[dict[str, Any]] = []
     for i, item in enumerate(items):
-        ids, pos = prompt_ids(loaded, item, prompt_id)
+        if out is not None and resume and unit_is_written(out, item.item_id):
+            log(f"conflict knockout {i + 1}/{len(items)} (resume skip {item.item_id})")
+            continue
+        ids, pos = prompt_ids(loaded, item, prompt_id, chat_template)
         query = int(pos["pos_pre_answer"])
         donor_answer = knockout_donor(item)
         clean = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_answer})
         base = score_metrics(clean, answer=item.answer, stale=item.stale, donor_answer=donor_answer, clean=clean)
-        rows.append({
+        item_rows = [{
             "item_id": item.item_id,
             "family_id": item.family_id,
             "behaviour": item.behaviour,
             "role": "clean",
             "window": "",
             **base,
-        })
+        }]
         for role in roles:
-            keys = role_tokens(loaded.tok, item, role, prompt_id)
+            keys = role_tokens(loaded.tok, item, role, prompt_id, chat_template)
             if not keys:
                 continue
             for window in windows:
                 with role_knockout(loaded, window, [query], keys):
                     got = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_answer})
                 metrics = score_metrics(got, answer=item.answer, stale=item.stale, donor_answer=donor_answer, clean=clean)
-                rows.append({
+                item_rows.append({
                     "item_id": item.item_id,
                     "family_id": item.family_id,
                     "behaviour": item.behaviour,
@@ -660,7 +767,12 @@ def run_role_knockout(
                     "n_keys": len(keys),
                     **metrics,
                 })
+        if out is not None:
+            write_unit_rows(out, item.item_id, item_rows)
+        rows.extend(item_rows)
         log(f"conflict knockout {i + 1}/{len(items)}")
+    if out is not None:
+        rows = read_unit_rows(out, [item.item_id for item in items])
     frame = pd.DataFrame(rows)
     cells = summarize_family(frame[frame["role"] != "clean"] if len(frame) else frame, ["behaviour", "role", "window"])
     return rows, cells
@@ -688,16 +800,23 @@ def run_head_knockout(
     prompt_id: str = "P1b",
     max_new_tokens: int = 8,
     log: Callable[[str], None] = print,
+    chat_template: str | None = None,
+    out: Path | None = None,
+    resume: bool = False,
 ) -> tuple[list[dict[str, Any]], pd.DataFrame]:
     rows: list[dict[str, Any]] = []
     n_heads = int(getattr(loaded, "n_heads", 1) or 1)
     for i, item in enumerate(items):
-        ids, pos = prompt_ids(loaded, item, prompt_id)
+        if out is not None and resume and unit_is_written(out, item.item_id):
+            log(f"head knockout {i + 1}/{len(items)} (resume skip {item.item_id})")
+            continue
+        ids, pos = prompt_ids(loaded, item, prompt_id, chat_template)
         query = int(pos["pos_pre_answer"])
-        keys = role_tokens(loaded.tok, item, role, prompt_id)
+        keys = role_tokens(loaded.tok, item, role, prompt_id, chat_template)
         donor_answer = knockout_donor(item)
         clean = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_answer})
         clean_m = score_metrics(clean, answer=item.answer, stale=item.stale, donor_answer=donor_answer, clean=clean)
+        item_rows: list[dict[str, Any]] = []
         for layer in layers:
             for head in range(n_heads):
                 if not keys:
@@ -708,7 +827,7 @@ def run_head_knockout(
                 effect = float(clean_m["acc_correct"]) - float(metrics["acc_correct"])
                 effect_margin = float(clean_m["margin"]) - float(metrics["margin"])
                 effect_p = float(clean_m["p_correct"]) - float(metrics["p_correct"])
-                rows.append({
+                item_rows.append({
                     "item_id": item.item_id,
                     "family_id": item.family_id,
                     "behaviour": item.behaviour,
@@ -720,7 +839,12 @@ def run_head_knockout(
                     "effect_p_correct": effect_p,
                     **metrics,
                 })
+        if out is not None:
+            write_unit_rows(out, item.item_id, item_rows)
+        rows.extend(item_rows)
         log(f"head knockout {i + 1}/{len(items)}")
+    if out is not None:
+        rows = read_unit_rows(out, [item.item_id for item in items])
     frame = pd.DataFrame(rows)
     cells = summarize_family(frame, ["layer", "head", "role"], metrics=("effect", *METRICS))
     return rows, cells
@@ -775,12 +899,18 @@ def run_attn_interchange(
     prompt_id: str = "P1b",
     max_new_tokens: int = 8,
     log: Callable[[str], None] = print,
+    chat_template: str | None = None,
+    out: Path | None = None,
+    resume: bool = False,
 ) -> tuple[list[dict[str, Any]], pd.DataFrame]:
     rows: list[dict[str, Any]] = []
     pairs = pair_donors(items)
     for i, (item, donor) in enumerate(pairs):
-        ids, pos = prompt_ids(loaded, item, prompt_id)
-        donor_ids, donor_pos = prompt_ids(loaded, donor, prompt_id)
+        if out is not None and resume and unit_is_written(out, item.item_id):
+            log(f"attn interchange {i + 1}/{len(pairs)} (resume skip {item.item_id})")
+            continue
+        ids, pos = prompt_ids(loaded, item, prompt_id, chat_template)
+        donor_ids, donor_pos = prompt_ids(loaded, donor, prompt_id, chat_template)
         clean = score_item(loaded, ids, item, max_new_tokens, extra={"donor": int(donor.answer)})
         rec_answer_pos = int(pos["pos_pre_answer"])
         don_answer_pos = int(donor_pos["pos_pre_answer"])
@@ -798,6 +928,7 @@ def run_attn_interchange(
                 donor_ext,
             ))
         layers_needed = sorted({layer for window in layer_specs for layer in window})
+        item_rows = []
         for mode, rec_positions, don_positions, capture_ids in modes:
             usable = [p for p in don_positions if 0 <= p < len(capture_ids)]
             if not usable:
@@ -815,7 +946,7 @@ def run_attn_interchange(
                 metrics = score_metrics(
                     got, answer=item.answer, stale=item.stale, donor_answer=donor.answer, clean=clean
                 )
-                rows.append({
+                item_rows.append({
                     "item_id": item.item_id,
                     "donor_id": donor.item_id,
                     "family_id": item.family_id,
@@ -826,7 +957,12 @@ def run_attn_interchange(
                     "donor_answer": donor.answer,
                     **metrics,
                 })
+        if out is not None:
+            write_unit_rows(out, item.item_id, item_rows)
+        rows.extend(item_rows)
         log(f"attn interchange {i + 1}/{len(pairs)}")
+    if out is not None:
+        rows = read_unit_rows(out, [item.item_id for item, _donor in pairs])
     frame = pd.DataFrame(rows)
     cells = summarize_family(frame, ["behaviour", "mode", "layers"])
     return rows, cells
@@ -1222,8 +1358,17 @@ def _require_pin(cfg: dict[str, Any]) -> None:
     from rc.run.model import load_cfg
 
     model_cfg = load_cfg(cfg["model"])
-    if str(model_cfg.revision) != PINNED_REVISION:
-        raise ValueError(f"model revision {model_cfg.revision} is not the pinned Qwen3-4B revision")
+    alias = str(cfg.get("model_alias") or "qwen")
+    if alias == "qwen" or cfg["model"] == "qwen3-4b":
+        if str(model_cfg.revision) != PINNED_REVISION:
+            raise ValueError(f"model revision {model_cfg.revision} is not the pinned Qwen3-4B revision")
+    else:
+        rev = str(model_cfg.revision or "")
+        if len(rev) != 40:
+            raise ValueError(f"model revision {rev!r} is not a pinned 40-character revision")
+        expected = MODEL_ALIASES.get(alias)
+        if expected and cfg["model"] != expected[0]:
+            raise ValueError(f"model {cfg['model']!r} does not match --model {alias}")
     if e2.cfg_prompt_id(cfg) != "P1b":
         raise ValueError("E2 conflict runs use prompt P1b")
 
@@ -1253,10 +1398,13 @@ def run_conflict_stage(
     echo: Callable[[str], None] = print,
     max_items: int | None = None,
     layers_override: str | None = None,
+    model: str | None = None,
+    resume: bool = False,
 ) -> None:
     cfg = _load_cfg(config)
     if device:
         cfg["device"] = device
+    apply_model_alias(cfg, model)
     _require_pin(cfg)
     if layers is None and layers_override:
         layers = layers_override
@@ -1277,7 +1425,7 @@ def run_conflict_stage(
     hours = estimate_hours(len(selected), conditions)
     estimate_line = (
         f"estimate: {len(selected)} items, {conditions} conditions, "
-        f"{hours:.3f} h, Rs {hours * 84:.0f} at Rs 84/h"
+        f"{cost_line(hours)}"
     )
     if dry_run:
         for line in format_plan(n_persist=len(selected) or N_PERSIST_DEFAULT):
@@ -1289,15 +1437,24 @@ def run_conflict_stage(
     if not selected:
         raise ValueError(f"no items selected for behaviour={behaviour}")
     t0 = time.time()
-    manifest = write_manifest(out, {**cfg, "stage": stage, "behaviour": behaviour, "n_items": len(selected)})
+    from rc.common.manifest import MANIFEST_NAME
+
+    stage_cfg = {**cfg, "stage": stage, "behaviour": behaviour, "n_items": len(selected)}
+    manifest_path = Path(out) / MANIFEST_NAME
+    if resume and manifest_path.is_file():
+        manifest = manifest_path
+    else:
+        manifest = write_manifest(out, stage_cfg)
     loaded = e2.load_model(cfg)
     prompt_id = e2.cfg_prompt_id(cfg)
+    template = chat_template_of(cfg)
     max_new = int(cfg.get("max_new_tokens", 8))
     if stage == "knockout":
         win = parse_windows(windows or cfg.get("windows"), n_layers=loaded.n_layers)
         rows, cells = run_role_knockout(
             loaded, selected, windows=win, roles=tuple(cfg.get("roles") or LINE_ROLES),
             prompt_id=prompt_id, max_new_tokens=max_new, log=echo,
+            chat_template=template, out=Path(out), resume=resume,
         )
         _write_outputs(out, rows, cells, "E2 conflict role knockout", [f"items: {len(selected)}", f"behaviour: {behaviour}"])
     elif stage == "heads":
@@ -1307,6 +1464,7 @@ def run_conflict_stage(
         rows, cells = run_head_knockout(
             loaded, selected, layers=layer_ids, role=role,
             prompt_id=prompt_id, max_new_tokens=max_new, log=echo,
+            chat_template=template, out=Path(out), resume=resume,
         )
         _write_outputs(out, rows, cells, "E2 conflict head knockout", [f"items: {len(selected)}", f"role: {role}"])
         table = layer_head_table(rows)
@@ -1322,6 +1480,7 @@ def run_conflict_stage(
         rows, cells = run_attn_interchange(
             loaded, selected, layer_specs=specs, answer_span=answer_span,
             prompt_id=prompt_id, max_new_tokens=max_new, log=echo,
+            chat_template=template, out=Path(out), resume=resume,
         )
         _write_outputs(out, rows, cells, "E2 conflict attention-output interchange", [f"items: {len(selected)}"])
     else:
@@ -1333,6 +1492,340 @@ def run_conflict_stage(
         rupees_per_gpu_hour=float((cfg.get("cost") or {}).get("rupees_per_gpu_hour") or 84.0),
     )
     echo(f"wrote {e2.write_sums(out)}")
+
+
+def _positions_for_necessity(loaded, item: ConflictItem, prompt_id: str, template: str | None) -> dict[str, list[int]]:
+    _ids, pos = prompt_ids(loaded, item, prompt_id, template)
+    return {
+        "note": role_tokens(loaded.tok, item, "note", prompt_id, template),
+        "update": role_tokens(loaded.tok, item, "update", prompt_id, template),
+        "read": role_tokens(loaded.tok, item, "read", prompt_id, template),
+        "pre_answer": [int(pos["pos_pre_answer"])],
+    }
+
+
+def run_conflict_necessity(
+    loaded,
+    items: Sequence[ConflictItem],
+    *,
+    layers: Sequence[int],
+    prompt_id: str = "P1b",
+    max_new_tokens: int = 8,
+    chat_template: str | None = None,
+    out: Path,
+    resume: bool = False,
+    log: Callable[[str], None] = print,
+) -> tuple[list[dict[str, Any]], pd.DataFrame]:
+    """Mean-ablate residual sites on behaviour-selected recipients, writing one file per item."""
+    from rc.run import hooks
+
+    prepared = []
+    for item in items:
+        ids, _pos = prompt_ids(loaded, item, prompt_id, chat_template)
+        positions = _positions_for_necessity(loaded, item, prompt_id, chat_template)
+        needed = sorted({p for group in positions.values() for p in group})
+        captured = flow.capture_site(loaded, ids, layers, needed, "resid") if needed else {}
+        index = {p: k for k, p in enumerate(needed)}
+        sliced = {}
+        for name, group in positions.items():
+            if group and captured:
+                sliced[name] = {layer: captured[layer][[index[p] for p in group]] for layer in layers}
+        prepared.append((item, ids, positions, sliced))
+
+    for i, (item, ids, positions, sliced) in enumerate(prepared):
+        if resume and unit_is_written(out, item.item_id):
+            log(f"conflict necessity {i + 1}/{len(items)} (resume skip {item.item_id})")
+            continue
+        donor_answer = knockout_donor(item)
+        clean = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_answer})
+        rows = [{
+            "item_id": item.item_id,
+            "family_id": item.family_id,
+            "behaviour": item.behaviour,
+            "layer": -1,
+            "position": "clean",
+            "replacement": "clean",
+            **with_primary_readout(
+                score_metrics(clean, answer=item.answer, stale=item.stale, donor_answer=donor_answer, clean=clean),
+                donor_answer,
+            ),
+        }]
+        for layer in layers:
+            for name in NECESSITY_POSITIONS:
+                group = positions.get(name) or []
+                packed = sliced.get(name)
+                if not group or packed is None:
+                    continue
+                others = []
+                for j, (_other, _oids, other_pos, other_sliced) in enumerate(prepared):
+                    if j == i or name not in other_sliced:
+                        continue
+                    vec = other_sliced[name].get(layer)
+                    if vec is None or int(vec.shape[0]) == 0:
+                        continue
+                    if int(vec.shape[0]) == len(group):
+                        others.append(vec.float())
+                if not others:
+                    continue
+                import torch
+
+                mean = torch.stack(others).mean(dim=0)
+                with hooks.patch_resid(loaded, int(layer), group, mean):
+                    got = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_answer})
+                metrics = with_primary_readout(
+                    score_metrics(got, answer=item.answer, stale=item.stale, donor_answer=donor_answer, clean=clean),
+                    donor_answer,
+                )
+                rows.append({
+                    "item_id": item.item_id,
+                    "family_id": item.family_id,
+                    "behaviour": item.behaviour,
+                    "layer": int(layer),
+                    "position": name,
+                    "replacement": "mean",
+                    "accuracy_drop": float(clean.get("correct", False)) - float(metrics["acc_correct"]),
+                    **metrics,
+                })
+        write_unit_rows(out, item.item_id, rows)
+        log(f"conflict necessity {i + 1}/{len(items)}")
+    all_rows = read_unit_rows(out, [item.item_id for item in items])
+    frame = pd.DataFrame(all_rows)
+    kept = frame[frame["replacement"] != "clean"] if len(frame) else frame
+    cells = summarize_family(kept, ["behaviour", "layer", "position"], metrics=("accuracy_drop", *METRICS))
+    return all_rows, cells
+
+
+def run_note_position_sweep(
+    loaded,
+    items: Sequence[ConflictItem],
+    *,
+    layers: Sequence[int],
+    prompt_id: str = "P1b",
+    max_new_tokens: int = 8,
+    chat_template: str | None = None,
+    out: Path,
+    resume: bool = False,
+    log: Callable[[str], None] = print,
+) -> tuple[list[dict[str, Any]], pd.DataFrame]:
+    """Patch residual activations at the note, init, and update lines across layers."""
+    from rc.run import hooks
+
+    pairs = pair_donors(items)
+    for i, (item, donor) in enumerate(pairs):
+        if resume and unit_is_written(out, item.item_id):
+            log(f"note-position sweep {i + 1}/{len(pairs)} (resume skip {item.item_id})")
+            continue
+        ids, _pos = prompt_ids(loaded, item, prompt_id, chat_template)
+        donor_ids, _dpos = prompt_ids(loaded, donor, prompt_id, chat_template)
+        clean = score_item(loaded, ids, item, max_new_tokens, extra={"donor": int(donor.answer)})
+        rows: list[dict[str, Any]] = []
+        for role in NOTE_SWEEP_ROLES:
+            rec_pos = role_tokens(loaded.tok, item, role, prompt_id, chat_template)
+            don_pos = role_tokens(loaded.tok, donor, role, prompt_id, chat_template)
+            if not rec_pos or not don_pos:
+                continue
+            captured = flow.capture_site(loaded, donor_ids, layers, don_pos, "resid")
+            for layer in layers:
+                values = align_right(captured[layer], len(rec_pos))
+                with hooks.patch_resid(loaded, int(layer), rec_pos, values):
+                    got = score_item(loaded, ids, item, max_new_tokens, extra={"donor": int(donor.answer)})
+                metrics = with_primary_readout(
+                    score_metrics(got, answer=item.answer, stale=item.stale, donor_answer=donor.answer, clean=clean),
+                    donor.answer,
+                )
+                rows.append({
+                    "item_id": item.item_id,
+                    "donor_id": donor.item_id,
+                    "family_id": item.family_id,
+                    "behaviour": item.behaviour,
+                    "role": role,
+                    "layer": int(layer),
+                    "note_position": (item.cell or {}).get("note_position") or "",
+                    **metrics,
+                })
+        write_unit_rows(out, item.item_id, rows)
+        log(f"note-position sweep {i + 1}/{len(pairs)}")
+    all_rows = read_unit_rows(out, [item.item_id for item, _donor in pairs])
+    frame = pd.DataFrame(all_rows)
+    cells = summarize_family(frame, ["behaviour", "role", "layer"])
+    return all_rows, cells
+
+
+def build_single_digit_triads(source: Path, out: Path, seed: int = 302) -> dict[str, Any]:
+    """Build E2 triads from single-digit v3 items and their no-note twins."""
+    from rc.gen.schema import Item, Triad
+
+    packed = load_items(source)
+    noted = []
+    twins = {}
+    for item_id, row in packed.items():
+        meta = row.get("v3") or {}
+        if row.get("pair_role") == "none" or meta.get("pair_role") == "none":
+            twins[str(row.get("pair_id") or meta.get("pair_id") or "")] = row
+        elif (meta.get("note") or row.get("pair_role") or "none") != "none":
+            noted.append(row)
+    noted.sort(key=lambda row: str((row.get("item") or row)["item_id"]))
+    if len(noted) < 3:
+        raise ValueError("single-digit triad build needs at least three noted items")
+
+    def as_item(row: Mapping[str, Any]) -> Item:
+        return Item.model_validate(row.get("item") or row)
+
+    def answer_of(row: Mapping[str, Any]) -> int:
+        item = row.get("item") or row
+        return int(item["program"]["answer"])
+
+    triads = []
+    for index, row in enumerate(noted):
+        recipient = as_item(row)
+        twin_row = twins.get(str(row.get("pair_id") or recipient.item_id))
+        donor_rows = []
+        if twin_row is not None:
+            donor_rows.append(twin_row)
+        for step in range(1, len(noted)):
+            other = noted[(index + step) % len(noted)]
+            if answer_of(other) != answer_of(row):
+                donor_rows.append(other)
+            if len(donor_rows) >= 3:
+                break
+        while len(donor_rows) < 3:
+            donor_rows.append(noted[(index + len(donor_rows) + 1) % len(noted)])
+        donors = {name: as_item(donor_rows[k]) for k, name in enumerate(("D1", "D2", "D3"))}
+        rivals = {
+            str(recipient.cell.operator): {
+                "none": {"R": int(recipient.program.answer or 0)},
+                "donor": {name: int(item.program.answer or 0) for name, item in donors.items()},
+            }
+        }
+        triad = Triad(
+            triad_id=recipient.item_id,
+            split=recipient.split,
+            family_id=recipient.family_id,
+            operator=str(recipient.cell.operator),
+            recipient=recipient,
+            donors=donors,
+            rivals=rivals,
+            valid_operators=[str(recipient.cell.operator)],
+            token_aligned=True,
+            tokenizer_revision="single-digit-v3",
+            positions={},
+            generator_commit=recipient.generator_commit,
+        )
+        triads.append(triad)
+    path = e2.write_triads(triads, Path(out) / "triads_e2_single_digit.jsonl.zst")
+    report = {"n_triads": len(triads), "seed": seed, "source": str(source), "path": str(path)}
+    (Path(out) / "triads_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def run_single_digit_graded(
+    loaded,
+    triads: Sequence[Any],
+    *,
+    layers: Sequence[int],
+    prompt_id: str = "P1b",
+    max_new_tokens: int = 8,
+    out: Path,
+    resume: bool = False,
+    log: Callable[[str], None] = print,
+) -> tuple[list[dict[str, Any]], pd.DataFrame]:
+    """Patch donor residuals into single-digit recipients. Primary readout is graded, not exact match."""
+    from rc.run import hooks
+
+    for i, triad in enumerate(triads):
+        uid = str(triad.triad_id)
+        if resume and unit_is_written(out, uid):
+            log(f"single-digit {i + 1}/{len(triads)} (resume skip {uid})")
+            continue
+        recipient = triad.recipient
+        donor = triad.donors["D2"]
+        item = ConflictItem(
+            item_id=recipient.item_id,
+            family_id=recipient.family_id,
+            behaviour="all",
+            outcome="",
+            program=recipient.program,
+            answer=int(recipient.program.answer or 0),
+            stale=recipient.cell.note_value,
+            rivals={"none": int(recipient.program.answer or 0)},
+        )
+        donor_item = ConflictItem(
+            item_id=donor.item_id,
+            family_id=donor.family_id,
+            behaviour="all",
+            outcome="",
+            program=donor.program,
+            answer=int(donor.program.answer or 0),
+            stale=donor.cell.note_value,
+            rivals={"none": int(donor.program.answer or 0)},
+        )
+        ids, pos = prompt_ids(loaded, item, prompt_id)
+        donor_ids, donor_pos = prompt_ids(loaded, donor_item, prompt_id)
+        rec_pos = [int(pos["pos_pre_answer"])]
+        don_pos = [int(donor_pos["pos_pre_answer"])]
+        clean = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_item.answer})
+        captured = flow.capture_site(loaded, donor_ids, layers, don_pos, "resid")
+        rows = []
+        for layer in layers:
+            with hooks.patch_resid(loaded, int(layer), rec_pos, captured[layer]):
+                got = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_item.answer})
+            metrics = with_primary_readout(
+                score_metrics(
+                    got, answer=item.answer, stale=item.stale, donor_answer=donor_item.answer, clean=clean
+                ),
+                donor_item.answer,
+            )
+            rows.append({
+                "item_id": item.item_id,
+                "triad_id": uid,
+                "family_id": item.family_id,
+                "layer": int(layer),
+                "donor_answer": donor_item.answer,
+                "primary_first_token_transfer": metrics["first_token_transfer"],
+                "primary_log_odds": metrics["log_odds_donor_vs_recipient"],
+                **metrics,
+            })
+        write_unit_rows(out, uid, rows)
+        log(f"single-digit {i + 1}/{len(triads)}")
+    all_rows = read_unit_rows(out, [str(triad.triad_id) for triad in triads])
+    frame = pd.DataFrame(all_rows)
+    cells = summarize_family(
+        frame, ["layer"], metrics=("first_token_transfer", "log_odds_donor_vs_recipient", *METRICS)
+    )
+    return all_rows, cells
+
+
+def stage_estimates() -> list[str]:
+    """GPU time and rupee estimates for Olmo conflict runs, necessity, single-digit, and the note sweep."""
+    seconds = score_seconds()
+    knockout_conditions = 1 + len(LINE_ROLES) * len(DEFAULT_WINDOWS)
+    head_conditions = 1 + HEAD_LAYER_COUNT * N_HEADS_DEFAULT
+    lines = ["GPU estimates at Rs 84/h plus 18% GST"]
+    for alias in ("olmo-sft", "olmo-dpo", "olmo-rlvr"):
+        knock_h = 60 * knockout_conditions * seconds / 3600
+        head_h = 120 * head_conditions * seconds / 3600
+        lines.append(f"{alias} conflict-knockout, 60 PERSIST items, {knockout_conditions} conditions: {cost_line(knock_h)}")
+        lines.append(f"{alias} conflict-heads, 120 items, layers 19-24, {head_conditions} conditions: {cost_line(head_h)}")
+    necessity_conditions = 1 + 12 * len(NECESSITY_POSITIONS)
+    necessity_h = 60 * necessity_conditions * seconds / 3600
+    lines.append(f"conflict-necessity, 60 items, layers 16-27, {necessity_conditions} conditions: {cost_line(necessity_h)}")
+    single_conditions = 1 + 36
+    single_h = 1920 * single_conditions * seconds / 3600
+    lines.append(f"single-digit graded patch, 1920 triads, 36 layers: {cost_line(single_h)}")
+    sweep_conditions = 36 * len(NOTE_SWEEP_ROLES)
+    sweep_h = 60 * sweep_conditions * seconds / 3600
+    lines.append(f"note-position sweep, 60 items, 36 layers, note/init/update: {cost_line(sweep_h)}")
+    lines.append(f"score seconds per condition: {seconds:.4f}")
+    return lines
+
+
+def _open_stage_manifest(out: Path, cfg: dict[str, Any], resume: bool) -> Path:
+    from rc.common.manifest import MANIFEST_NAME
+
+    path = Path(out) / MANIFEST_NAME
+    if resume and path.is_file():
+        return path
+    return write_manifest(out, cfg)
 
 
 def register(app: typer.Typer) -> None:
@@ -1387,12 +1880,15 @@ def register(app: typer.Typer) -> None:
         max_items: Annotated[int | None, typer.Option("--max-items", help="Seeded sample size.")] = None,
         dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
         device: Annotated[str | None, typer.Option("--device")] = None,
+        model: Annotated[str | None, typer.Option("--model", help="qwen, olmo-sft, olmo-dpo, or olmo-rlvr.")] = None,
+        resume: Annotated[bool, typer.Option("--resume", help="Skip items already written under --out.")] = False,
     ) -> None:
         """Knock out line roles on behaviour-selected E0 items."""
         try:
             run_conflict_stage(
                 "knockout", config, out, e0_results, items, behaviour, windows, None, "note",
                 True, limit, dry_run, device, echo=typer.echo, max_items=max_items,
+                model=model, resume=resume,
             )
         except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
             typer.echo(f"refused: {exc}", err=True)
@@ -1411,12 +1907,15 @@ def register(app: typer.Typer) -> None:
         max_items: Annotated[int | None, typer.Option("--max-items", help="Seeded sample size. Default 120.")] = None,
         dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
         device: Annotated[str | None, typer.Option("--device")] = None,
+        model: Annotated[str | None, typer.Option("--model", help="qwen, olmo-sft, olmo-dpo, or olmo-rlvr.")] = None,
+        resume: Annotated[bool, typer.Option("--resume", help="Skip items already written under --out.")] = False,
     ) -> None:
         """Head-level knockout of one line role; writes a layer x head effect table."""
         try:
             run_conflict_stage(
                 "heads", config, out, e0_results, items, behaviour, None, layers, role,
                 True, limit, dry_run, device, echo=typer.echo, max_items=max_items,
+                model=model, resume=resume,
             )
         except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
             typer.echo(f"refused: {exc}", err=True)
@@ -1435,13 +1934,204 @@ def register(app: typer.Typer) -> None:
         max_items: Annotated[int | None, typer.Option("--max-items", help="Seeded sample size.")] = None,
         dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
         device: Annotated[str | None, typer.Option("--device")] = None,
+        resume: Annotated[bool, typer.Option("--resume", help="Skip items already written under --out.")] = False,
     ) -> None:
         """Patch attention outputs from donor to recipient at the answer position and answer span."""
         try:
             run_conflict_stage(
                 "interchange", config, out, e0_results, items, behaviour, None, layers, "note",
                 answer_span, limit, dry_run, device, echo=typer.echo, max_items=max_items,
+                resume=resume,
             )
+        except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+
+    @app.command("conflict-estimates")
+    def conflict_estimates_cmd() -> None:
+        """Print GPU time and rupee estimates for Olmo conflict runs, necessity, single-digit, and the note sweep."""
+        for line in stage_estimates():
+            typer.echo(line)
+
+    @app.command("conflict-necessity")
+    def conflict_necessity_cmd(
+        config: Annotated[Path, typer.Option("--config", exists=True, dir_okay=False)],
+        out: Annotated[Path, typer.Option("--out", file_okay=False)],
+        e0_results: Annotated[Path, typer.Option("--e0-results", exists=True)],
+        items: Annotated[Path, typer.Option("--items", exists=True)],
+        behaviour: Annotated[str, typer.Option("--behaviour")] = "persist",
+        layers: Annotated[str, typer.Option("--layers")] = "16-27",
+        max_items: Annotated[int | None, typer.Option("--max-items")] = None,
+        limit: Annotated[int, typer.Option("--limit")] = 0,
+        dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+        device: Annotated[str | None, typer.Option("--device")] = None,
+        model: Annotated[str | None, typer.Option("--model")] = None,
+        resume: Annotated[bool, typer.Option("--resume")] = False,
+    ) -> None:
+        """Necessity mean-ablation on behaviour-selected v3 recipients, with per-unit writes and --resume."""
+        try:
+            cfg = _load_cfg(config)
+            if device:
+                cfg["device"] = device
+            apply_model_alias(cfg, model)
+            _require_pin(cfg)
+            selected = sample_items(
+                select_by_behaviour(e0_results, items, behaviour=behaviour, limit=limit),
+                max_items,
+                int(cfg.get("seed") or 0),
+            )
+            layer_ids = parse_layers(layers, n_layers=64)
+            conditions = 1 + len(layer_ids) * len(NECESSITY_POSITIONS)
+            hours = estimate_hours(len(selected), conditions)
+            typer.echo(f"selected {len(selected)} items for behaviour={normalize_behaviour(behaviour)}")
+            typer.echo(f"estimate: {len(selected)} items, {conditions} conditions, {cost_line(hours)}")
+            if dry_run:
+                return
+            if not selected:
+                raise ValueError(f"no items selected for behaviour={behaviour}")
+            t0 = time.time()
+            manifest = _open_stage_manifest(
+                out, {**cfg, "stage": "conflict-necessity", "behaviour": behaviour, "n_items": len(selected)}, resume
+            )
+            loaded = e2.load_model(cfg)
+            layer_ids = parse_layers(layers, n_layers=loaded.n_layers)
+            rows, cells = run_conflict_necessity(
+                loaded, selected, layers=layer_ids, prompt_id=e2.cfg_prompt_id(cfg),
+                max_new_tokens=int(cfg.get("max_new_tokens", 8)), chat_template=chat_template_of(cfg),
+                out=out, resume=resume, log=typer.echo,
+            )
+            _write_outputs(out, rows, cells, "E2 conflict necessity", [f"items: {len(selected)}"])
+            finish_manifest(
+                manifest,
+                gpu_seconds=time.time() - t0 if str(cfg.get("device", "cpu")) in ("gpu", "cuda") else 0.0,
+                rupees_per_gpu_hour=RUPEES_PER_HOUR,
+            )
+            typer.echo(f"wrote {e2.write_sums(out)}")
+        except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+
+    @app.command("note-position-sweep")
+    def note_position_sweep_cmd(
+        config: Annotated[Path, typer.Option("--config", exists=True, dir_okay=False)],
+        out: Annotated[Path, typer.Option("--out", file_okay=False)],
+        e0_results: Annotated[Path, typer.Option("--e0-results", exists=True)],
+        items: Annotated[Path, typer.Option("--items", exists=True)],
+        behaviour: Annotated[str, typer.Option("--behaviour")] = "persist",
+        layers: Annotated[str | None, typer.Option("--layers", help="Layers to patch. Default: every layer.")] = None,
+        max_items: Annotated[int | None, typer.Option("--max-items")] = 60,
+        dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+        device: Annotated[str | None, typer.Option("--device")] = None,
+        resume: Annotated[bool, typer.Option("--resume")] = False,
+    ) -> None:
+        """Patch note, init, and update lines across layers, with graded scoring."""
+        try:
+            cfg = _load_cfg(config)
+            if device:
+                cfg["device"] = device
+            _require_pin(cfg)
+            selected = sample_items(
+                select_by_behaviour(e0_results, items, behaviour=behaviour),
+                max_items,
+                int(cfg.get("seed") or 0),
+            )
+            n_layers = 36
+            layer_ids = parse_layers(layers, n_layers=n_layers) if layers else list(range(n_layers))
+            conditions = len(layer_ids) * len(NOTE_SWEEP_ROLES)
+            hours = estimate_hours(len(selected), conditions)
+            typer.echo(f"selected {len(selected)} items for behaviour={normalize_behaviour(behaviour)}")
+            typer.echo(f"estimate: {len(selected)} items, {conditions} conditions, {cost_line(hours)}")
+            if dry_run:
+                return
+            if not selected:
+                raise ValueError(f"no items selected for behaviour={behaviour}")
+            t0 = time.time()
+            manifest = _open_stage_manifest(
+                out, {**cfg, "stage": "note-position-sweep", "behaviour": behaviour, "n_items": len(selected)}, resume
+            )
+            loaded = e2.load_model(cfg)
+            layer_ids = parse_layers(layers, n_layers=loaded.n_layers) if layers else list(range(loaded.n_layers))
+            rows, cells = run_note_position_sweep(
+                loaded, selected, layers=layer_ids, prompt_id=e2.cfg_prompt_id(cfg),
+                max_new_tokens=int(cfg.get("max_new_tokens", 8)), chat_template=chat_template_of(cfg),
+                out=out, resume=resume, log=typer.echo,
+            )
+            _write_outputs(out, rows, cells, "E2 note-position sweep", [f"items: {len(selected)}"])
+            finish_manifest(
+                manifest,
+                gpu_seconds=time.time() - t0 if str(cfg.get("device", "cpu")) in ("gpu", "cuda") else 0.0,
+                rupees_per_gpu_hour=RUPEES_PER_HOUR,
+            )
+            typer.echo(f"wrote {e2.write_sums(out)}")
+        except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+
+    @app.command("single-digit-triads")
+    def single_digit_triads_cmd(
+        items: Annotated[Path, typer.Option("--items", exists=True)] = Path("store/dev_v3_single_digit"),
+        out: Annotated[Path, typer.Option("--out", file_okay=False)] = Path("store/dev_v3_single_digit_triads"),
+        seed: Annotated[int, typer.Option("--seed")] = 302,
+    ) -> None:
+        """Build E2 triads from store/dev_v3_single_digit."""
+        try:
+            report = build_single_digit_triads(items, out, seed=seed)
+        except (FileNotFoundError, ValueError, RuntimeError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+        typer.echo(f"wrote {report['path']}: {report['n_triads']} triads")
+
+    @app.command("single-digit")
+    def single_digit_cmd(
+        config: Annotated[Path, typer.Option("--config", exists=True, dir_okay=False)] = Path(
+            "configs/campaigns/e2_single_digit.yaml"
+        ),
+        out: Annotated[Path, typer.Option("--out", file_okay=False)] = Path("store/runs/e2_single_digit"),
+        triads: Annotated[Path | None, typer.Option("--triads")] = None,
+        layers: Annotated[str | None, typer.Option("--layers")] = None,
+        max_items: Annotated[int | None, typer.Option("--max-items")] = None,
+        dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+        device: Annotated[str | None, typer.Option("--device")] = None,
+        resume: Annotated[bool, typer.Option("--resume")] = False,
+    ) -> None:
+        """Score single-digit E2 triads with first-token transfer and log-odds as the primary readout."""
+        try:
+            cfg = _load_cfg(config)
+            if device:
+                cfg["device"] = device
+            _require_pin(cfg)
+            triad_path = Path(triads or cfg.get("triads") or "store/dev_v3_single_digit_triads/triads_e2_single_digit.jsonl.zst")
+            units = e2.read_triads(triad_path) if triad_path.is_file() else []
+            if max_items:
+                units = sample_items(units, max_items, int(cfg.get("seed") or 0))
+            n_layers = 36
+            layer_ids = parse_layers(layers or str(cfg.get("layers") or "0-35"), n_layers=n_layers)
+            conditions = len(layer_ids)
+            hours = estimate_hours(len(units) or int(cfg.get("n_units") or 1920), conditions)
+            typer.echo("primary readout: first_token_transfer, log_odds_donor_vs_recipient")
+            typer.echo(f"estimate: {len(units) or int(cfg.get('n_units') or 1920)} triads, {conditions} conditions, {cost_line(hours)}")
+            if dry_run:
+                return
+            if not units:
+                raise FileNotFoundError(f"no single-digit triads at {triad_path}")
+            t0 = time.time()
+            manifest = _open_stage_manifest(out, {**cfg, "stage": "single-digit", "n_items": len(units)}, resume)
+            loaded = e2.load_model(cfg)
+            layer_ids = parse_layers(layers or str(cfg.get("layers") or "0-35"), n_layers=loaded.n_layers)
+            rows, cells = run_single_digit_graded(
+                loaded, units, layers=layer_ids, prompt_id=e2.cfg_prompt_id(cfg),
+                max_new_tokens=int(cfg.get("max_new_tokens", 8)), out=out, resume=resume, log=typer.echo,
+            )
+            _write_outputs(
+                out, rows, cells, "E2 single-digit graded scoring",
+                ["primary readout: first_token_transfer and log_odds_donor_vs_recipient"],
+            )
+            finish_manifest(
+                manifest,
+                gpu_seconds=time.time() - t0 if str(cfg.get("device", "cpu")) in ("gpu", "cuda") else 0.0,
+                rupees_per_gpu_hour=RUPEES_PER_HOUR,
+            )
+            typer.echo(f"wrote {e2.write_sums(out)}")
         except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
             typer.echo(f"refused: {exc}", err=True)
             raise typer.Exit(code=1) from None
