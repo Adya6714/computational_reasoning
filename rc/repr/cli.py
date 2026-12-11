@@ -125,6 +125,9 @@ def jlens_fit_cmd(
     prompts = jlens.generic_prompt_ids(loaded.tok, n=n_prompts, seed=seed)
     token_ids = jlens.default_target_token_ids(loaded.tok)
     lenses = jlens.estimate_jlens_on_prompts(loaded, prompts, token_ids=token_ids)
+    unembed = loaded.model.get_output_embeddings().weight.detach().float().cpu().numpy()
+    np.save(out / "wu.npy", unembed.astype(np.float32))
+    _echo_sha(out / "wu.npy")
     files_meta: dict[str, dict[str, str]] = {}
     meta: dict[str, Any] = {
         "token_ids": token_ids, "n_prompts": n_prompts, "layers": sorted(lenses), "files": files_meta,
@@ -270,17 +273,25 @@ def race_cmd(
         if layer is not None and L != layer:
             continue
         lenses[L] = jlens.load_jlens(jlens_dir, L)
-    # W_U placeholder from meta or identity-sized zeros; race uses lens rows primarily.
-    d = next(iter(lenses.values())).d_model if lenses else 8
-    W_U = np.zeros((max((max(lens.token_ids) for lens in lenses.values()), default=32) + 1, d))
+    W_U = jlens.load_unembed(jlens_dir, model_name=_model_name(cfg))
     table = jlens.number_race_table(W_U, lenses, filtered["kept"])
     summary = {
         "filter": filtered["log"],
         "n_scores": len(table),
         "by_layer": {},
+        "logit_lens_by_layer": {},
+        "sanity": jlens.jlens_sanity_check(table),
     }
     for L in sorted(lenses):
         summary["by_layer"][str(L)] = jlens.compare_persist_vs_switch(table, layer=L, n_boot=400, seed=0)
+        summary["logit_lens_by_layer"][str(L)] = jlens.compare_persist_vs_switch(
+            table, layer=L, method=jlens.LOGIT_LENS, n_boot=400, seed=0,
+        )
+    typer.echo(f"jlens sanity: {summary['sanity']['status']} ({summary['sanity']['reason']})")
+    sanity_path = out / "jlens_sanity.json"
+    if not sanity_path.is_file():
+        _write_json(sanity_path, summary["sanity"])
+    _echo_sha(sanity_path)
     out_scores = out / "race_scores.jsonl"
     done = read_jsonl_ids(out_scores)
     pending = filter_pending_rows(
@@ -577,6 +588,10 @@ def neurons_ablate_cmd(
             top_k=top_k, seed=seed, n_items=n_items,
             prompt_id=str(cfg.get("prompt_id", "P1b")), echo=typer.echo,
         )
+    data = prep.ablation_provenance(data, ranked, top_k=top_k, seed=seed)
+    written = prep.write_ablation_outcomes(out, data)
+    _echo_sha(written)
+    if not outcomes.is_file():
         outcomes.write_text(json.dumps(data) + "\n", encoding="utf-8")
     contrast = neurons.compare_top_k_vs_random_ablation(
         data["persist_clean"], data["persist_topk"], data["persist_random"], data["families"],
@@ -595,6 +610,8 @@ def neurons_ablate_cmd(
     summary_path = out / "ablation_summary.json"
     if summary_path.is_file():
         typer.echo("resume: skip neurons-ablate; ablation_summary.json already present")
+        if not (out / "ablation_outcomes.json").is_file():
+            prep.write_ablation_outcomes(out, data)
         finish_manifest(manifest)
         return
     payload = {"persist": contrast, "switch_justified": switch, "j_share": jshare, "top_k": top_k}

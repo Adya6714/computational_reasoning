@@ -137,6 +137,21 @@ class ProbeData:
             raise ValueError("every token_index list must have one entry per position")
 
 
+def _source_line_label(row: dict[str, Any]) -> int:
+    """Line that set the current value.
+
+    An explicit ``source_line`` is kept. Otherwise ``target_is_queried`` marks whether the
+    update line wrote the queried record (1) or an earlier write still supplies the value (0).
+    The previous fallback, the update token index, produced near-unique classes that
+    family-grouped folds held out, so the probe scored about 0 against chance 0.0.
+    """
+    if row.get("source_line") is not None:
+        return int(row["source_line"])
+    if row.get("target_is_queried") is not None:
+        return int(bool(row["target_is_queried"]))
+    return int((row.get("positions") or {}).get("pos_update", 0) or 0)
+
+
 def _items_from_results(results_path: Path, index: pd.DataFrame) -> pd.DataFrame:
     """Build the E1 items table from an E0 ``results.jsonl``, aligned to ``index`` order."""
     rows_by_id = {}
@@ -165,7 +180,8 @@ def _items_from_results(results_path: Path, index: pd.DataFrame) -> pd.DataFrame
             "family_id": r["family_id"],
             "value": value,
             "candidates": candidates,
-            "source_line": int((r.get("positions") or {}).get("pos_update", 0) or 0),
+            "source_line": _source_line_label(r),
+            "target_is_queried": r.get("target_is_queried"),
             "target_idx": target_idx,
             "pair_id": r.get("pair_id"),
             "tokens": [],  # filled from the npz below when packing
@@ -276,15 +292,51 @@ def digits(values: Any, n_digits: int | None = None) -> np.ndarray:
     return np.stack([(v // 10**k) % 10 for k in range(n_digits)], axis=1)
 
 
-def group_folds(family_ids: Any, n_folds: int) -> list[tuple[np.ndarray, np.ndarray]]:
-    """(train, test) index pairs for k-fold cross-validation that never splits a family across folds."""
+def group_folds(family_ids: Any, n_folds: int, labels: Any | None = None) -> list[tuple[np.ndarray, np.ndarray]]:
+    """(train, test) index pairs for k-fold cross-validation that never splits a family across folds.
+
+    When ``labels`` are given, families are stratified by their majority label so a held-out
+    fold does not take every member of a class (the source_line failure mode).
+    """
     from sklearn.model_selection import GroupKFold
 
     groups = np.asarray(family_ids)
     n_groups = len(np.unique(groups))
     if n_groups < n_folds:
         raise ValueError(f"{n_groups} families cannot fill {n_folds} folds")
-    return list(GroupKFold(n_splits=n_folds).split(np.zeros(len(groups)), groups=groups))
+    if labels is None:
+        return list(GroupKFold(n_splits=n_folds).split(np.zeros(len(groups)), groups=groups))
+
+    labels = np.asarray(labels)
+    families = list(dict.fromkeys(groups.tolist()))
+    majority: dict[Any, Any] = {}
+    sizes: dict[Any, int] = {}
+    for fam in families:
+        mask = groups == fam
+        sizes[fam] = int(mask.sum())
+        vals, counts = np.unique(labels[mask], return_counts=True)
+        majority[fam] = vals[int(np.argmax(counts))]
+    fold_of: dict[Any, int] = {}
+    fold_size = [0] * n_folds
+    fold_label: list[dict[Any, int]] = [{} for _ in range(n_folds)]
+    for fam in sorted(families, key=lambda f: (-sizes[f], str(f))):
+        lab = majority[fam]
+        best = min(
+            range(n_folds),
+            key=lambda i: (fold_label[i].get(lab, 0), fold_size[i], i),
+        )
+        fold_of[fam] = best
+        fold_size[best] += sizes[fam]
+        fold_label[best][lab] = fold_label[best].get(lab, 0) + sizes[fam]
+    folds = []
+    assigned = np.array([fold_of[g] for g in groups])
+    for i in range(n_folds):
+        te = np.flatnonzero(assigned == i)
+        tr = np.flatnonzero(assigned != i)
+        if len(te) == 0 or len(tr) == 0:
+            return list(GroupKFold(n_splits=n_folds).split(np.zeros(len(groups)), groups=groups))
+        folds.append((tr, te))
+    return folds
 
 
 def minimal_pairs(items: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
@@ -485,7 +537,8 @@ class _DigitRegressor:
         return -self._logp(pred, y)
 
     def correct(self, pred: np.ndarray, y: np.ndarray) -> np.ndarray:
-        return (pred.argmax(axis=-1) == y).all(axis=1)
+        # Mean per-digit accuracy: requiring every digit right hides partial digit recovery.
+        return (pred.argmax(axis=-1) == y).mean(axis=1)
 
     def margin(self, pred: np.ndarray, y_own: np.ndarray, y_other: np.ndarray) -> np.ndarray:
         return self._logp(pred, y_own) - self._logp(pred, y_other)
@@ -513,9 +566,14 @@ def _task(probe: str, items: pd.DataFrame, cfg: ProbeConfig) -> tuple[_Head, np.
 
 
 def _control_labels(y: np.ndarray, types: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Hewitt and Liang control task: every distinct type gets one label drawn from the empirical label distribution."""
-    uniq, inverse = np.unique(types, return_inverse=True)
-    return y[rng.integers(0, len(y), size=len(uniq))][inverse]
+    """Hewitt and Liang control task with item-level labels.
+
+    Each item gets one label drawn from the empirical label distribution. Item-level labels
+    stay near chance when a position's token type is constant, which otherwise makes the
+    control score 1.0 and leaves selectivity uninterpretable.
+    """
+    del types
+    return y[rng.integers(0, len(y), size=len(y))]
 
 
 def _family_order(family_ids: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -798,7 +856,6 @@ def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
             os.environ.setdefault(var, "1")
     items = data.items.reset_index(drop=True)
     family_ids = items["family_id"].to_numpy()
-    folds = group_folds(family_ids, cfg.n_folds)
     pairs = minimal_pairs(items)
     order = _family_order(family_ids, np.random.default_rng(cfg.seed))
     tokens = [np.asarray(t, dtype=np.int64) for t in items["tokens"]]
@@ -816,6 +873,8 @@ def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
         k = PROBES.index(probe)
         head, y = _task(probe, items, cfg)
         y_shuffled = y[np.random.default_rng((cfg.seed, k)).permutation(len(y))]
+        fold_labels = y if y.ndim == 1 else y[:, 0]
+        folds = group_folds(family_ids, cfg.n_folds, labels=fold_labels)
         for p, position in enumerate(data.positions):
             cut = token_index[:, p]
             types = np.array([t[c] for t, c in zip(tokens, cut)])
@@ -926,7 +985,41 @@ def run_probes(data: ProbeData, cfg: ProbeConfig | None = None) -> pd.DataFrame:
                     _report(key)
 
     rows = [row for key in order_keys for row in done_rows[key]]
-    return pd.DataFrame(rows).reindex(columns=list(SCORE_COLUMNS))
+    frame = pd.DataFrame(rows).reindex(columns=list(SCORE_COLUMNS))
+    return _attach_bow_gain(frame)
+
+
+def _attach_bow_gain(scores: pd.DataFrame) -> pd.DataFrame:
+    """Task accuracy minus the bag-of-tokens accuracy at the same probe and position."""
+    if scores.empty:
+        scores["gain_bow"] = []
+        return scores
+    bow = scores[scores["condition"] == "bow"][["probe", "position", "acc"]].rename(columns={"acc": "bow_acc"})
+    merged = scores.merge(bow, on=["probe", "position"], how="left")
+    gain = merged["acc"] - merged["bow_acc"]
+    merged["gain_bow"] = np.where(merged["condition"] == "task", gain, np.nan)
+    return merged.drop(columns=["bow_acc"])
+
+
+def random_init_surrogate(acts: np.ndarray, seed: int = 0) -> np.ndarray:
+    """Seeded noise with the same shape and per-layer scale, used when no random-init cache exists."""
+    rng = np.random.default_rng(seed)
+    scale = np.std(acts, axis=(0, 2, 3), keepdims=True)
+    scale = np.where(scale < 1e-6, 1.0, scale)
+    return rng.normal(size=acts.shape).astype(np.float32) * scale.astype(np.float32)
+
+
+def find_random_cache(cache_dir: str | Path, configured: str | Path | None = None) -> Path | None:
+    """Random-init cache from the config, else a sibling directory used by default."""
+    if configured:
+        path = Path(configured)
+        if path.exists():
+            return path
+    root = Path(cache_dir)
+    for cand in (root.parent / "cache_random", root.parent / "random", Path(str(root) + "_random"), root / "random"):
+        if cand.exists():
+            return cand
+    return None
 
 
 def candidate_sites(scores: pd.DataFrame, top_k: int = 10) -> dict[str, Any]:
@@ -992,7 +1085,18 @@ def probes_command(
         f"e1 probes: loading {cfg['cache_dir']} workers={resolve_n_jobs(probe_cfg.n_jobs)} "
         f"(n_jobs={probe_cfg.n_jobs})"
     )
-    scores = run_probes(load_cache(cfg["cache_dir"], cfg.get("random_cache_dir")), probe_cfg)
+    random_dir = find_random_cache(cfg["cache_dir"], cfg.get("random_cache_dir"))
+    data = load_cache(cfg["cache_dir"], random_dir)
+    random_status = "cache" if data.acts_random is not None else "surrogate"
+    if data.acts_random is None:
+        data.acts_random = random_init_surrogate(np.asarray(data.acts), seed=probe_cfg.seed)
+    manifest_doc = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    manifest_doc["random_init"] = {
+        "status": random_status,
+        "source": str(random_dir) if random_dir is not None else "seeded_gaussian",
+    }
+    Path(manifest).write_text(json.dumps(manifest_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    scores = run_probes(data, probe_cfg)
     for path in write_outputs(scores, out, probe_cfg.top_k):
         typer.echo(f"wrote {path}")
     finish_manifest(manifest)

@@ -344,6 +344,54 @@ def write_neuron_attr(
     return out_path
 
 
+def ablation_provenance(
+    data: Mapping[str, Any],
+    ranked_path: str | Path,
+    *,
+    top_k: int,
+    seed: int,
+) -> dict[str, Any]:
+    """Attach the ablated set, site and mean so an ablation run can be audited from its outputs."""
+    ranked = _read_jsonl(Path(ranked_path)) if Path(ranked_path).is_file() else []
+    ranked_sorted = sorted(ranked, key=lambda r: float(r.get("attribution", 0.0)))
+    chosen = ranked_sorted[: int(top_k)]
+    sites = sorted({(int(r["layer"]), str(r["position"])) for r in chosen})
+    attributions = [float(r.get("attribution", 0.0)) for r in chosen]
+    out = dict(data)
+    out["ablated"] = [
+        {
+            "layer": int(r["layer"]),
+            "position": str(r["position"]),
+            "neuron": int(r["neuron"]),
+            "attribution": float(r.get("attribution", 0.0)),
+        }
+        for r in chosen
+    ]
+    out["sites"] = [{"layer": layer, "position": position} for layer, position in sites]
+    out["top_k"] = int(top_k)
+    out["seed"] = int(seed)
+    out["attribution_mean"] = float(sum(attributions) / len(attributions)) if attributions else None
+    out["n_ablated"] = len(chosen)
+    means: dict[str, float | None] = {}
+    for key in (
+        "persist_clean", "persist_topk", "persist_random",
+        "switch_clean", "switch_topk", "switch_random",
+    ):
+        if key in out and out[key] is not None:
+            vals = list(out[key])
+            means[key] = float(sum(float(v) for v in vals) / len(vals)) if vals else None
+    out["means"] = means
+    return out
+
+
+def write_ablation_outcomes(out: str | Path, data: Mapping[str, Any]) -> Path:
+    """Always write ``ablation_outcomes.json`` into the ablation output directory."""
+    path = Path(out) / "ablation_outcomes.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
+    return path
+
+
 def live_ablation_outcomes(
     runs: str | Path,
     ranked_path: str | Path,

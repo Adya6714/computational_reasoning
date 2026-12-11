@@ -122,6 +122,8 @@ def test_pipeline_sweep_localize_and_site_proposal(L, tmp_path):
     import pandas as pd
 
     labels = pd.read_parquet(loc / "labels.parquet")
-    assert set(labels["condition"]) == {"clean", *e2.CONDITIONS} - {"unrelated", "snapshot", "reverse"}
+    assert set(labels["condition"]) == {"clean", *e2.CONDITIONS}
+    shares = pd.read_parquet(loc / "prediction_controls.parquet")
+    assert len(shares) > 0 and set(shares["condition"]) <= set(e2.PREDICTION_CONTROLS)
     assert set(labels["unit_id"]) == {e2.make_unit_id(t.triad_id, t.operator) for t in dev}
     hooks.assert_no_hooks(L.model)

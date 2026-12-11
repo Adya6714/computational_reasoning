@@ -329,8 +329,11 @@ def program_text(item: Item) -> str:
     return item.program.text.rstrip("\n")
 
 
-def prompt_for(tok, item: Item, prompt_id: str = prompts.PROMPT_ID) -> tuple[str, list[int]]:
-    text = prompts.render(tok, program_text(item), prompt_id=prompt_id)
+def prompt_for(
+    tok, item: Item, prompt_id: str = prompts.PROMPT_ID, prompt_template: str | None = None,
+) -> tuple[str, list[int]]:
+    template = prompts.chat_template_for(prompt_template)
+    text = prompts.render(tok, program_text(item), prompt_id=prompt_id, chat_template=template)
     return text, prompts.encode(tok, text)
 
 
@@ -399,6 +402,9 @@ def check_campaign(cfg: Mapping[str, Any]) -> None:
     pid = cfg.get("prompt_id", prompts.PROMPT_ID)
     if pid not in prompts.KNOWN_PROMPTS:
         raise CampaignError(f"campaign asks for prompt {pid!r}; known: {prompts.KNOWN_PROMPTS}")
+    prompt_template = cfg.get("prompt_template")
+    if prompt_template not in (None, "", "native", "sft", "dpo"):
+        raise CampaignError(f"unknown prompt_template {prompt_template!r}; known: native, dpo")
     campaign_items_cfg(cfg)
 
 
@@ -548,7 +554,10 @@ def dry_run(
         tok, tok_src = _cached_tokenizer(mcfg)
         if tok is not None:
             pid = str(cfg.get("prompt_id", prompts.PROMPT_ID))
-            lengths = [len(prompt_for(tok, r.item, prompt_id=pid)[1]) for r in records]
+            lengths = [
+                len(prompt_for(tok, r.item, prompt_id=pid, prompt_template=cfg.get("prompt_template"))[1])
+                for r in records
+            ]
             prompt_tokens = sum(lengths) / len(lengths)
             tok_note = f"mean {prompt_tokens:.0f}, max {max(lengths)} over {len(lengths)} items ({tok_src})"
         else:
@@ -655,6 +664,7 @@ def run_items(
     progress_every: int = 20,
     stop_check: Callable[[int, float], str | None] | None = None,
     prompt_id: str = prompts.PROMPT_ID,
+    prompt_template: str | None = None,
 ) -> int:
     """Score, generate and log every record not yet in results.jsonl; returns the number of new rows."""
     out = Path(out)
@@ -669,7 +679,7 @@ def run_items(
     t_start = time.perf_counter()
     for k, rec in enumerate(todo, start=1):
         t0 = time.perf_counter()
-        text, ids = prompt_for(loaded.tok, rec.item, prompt_id=prompt_id)
+        text, ids = prompt_for(loaded.tok, rec.item, prompt_id=prompt_id, prompt_template=prompt_template)
         kept, collisions, scorable = resolve_rivals(rec.rivals, rec.item.cell.note)
         logp = score.score(loaded, ids, kept)
         t1 = time.perf_counter()
@@ -821,6 +831,7 @@ def run(
         loaded, records, out, max_new, log_pass=bool(per_item.get("log_pass", True)), echo=echo,
         stop_check=_budget_stop(cfg, len(records)),
         prompt_id=str(cfg.get("prompt_id", prompts.PROMPT_ID)),
+        prompt_template=cfg.get("prompt_template"),
     )
     wall = time.perf_counter() - t_run + t_load
 

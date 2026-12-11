@@ -12,6 +12,7 @@ device: cuda
 seed: 0
 deterministic: true
 prompt_id: P1b
+# prompt_template: dpo  # optional: render the SFT prompt with the DPO chat template (B9)
 enable_thinking: false
 max_new_tokens: 8
 requires_freeze: G0-v2

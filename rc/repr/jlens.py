@@ -283,20 +283,97 @@ def number_race_table(
             out.append({
                 **scores, "layer": int(layer), "method": JLENS,
                 "trial": r.get(trial_key), "family": r.get(family_key),
-                "item_id": r.get("item_id"),
+                "item_id": r.get("item_id"), "outcome": r.get("outcome"),
             })
         if include_logit_lens:
-            vec = h[-1] if h.ndim == 2 else h
-            scores = number_race_scores(
-                W_U, None, vec, int(r[true_token_key]), int(r[stale_token_key]),
-                do_norm=do_norm, method=LOGIT_LENS,
-            )
-            out.append({
-                **scores, "layer": -1, "method": LOGIT_LENS,
-                "trial": r.get(trial_key), "family": r.get(family_key),
-                "item_id": r.get("item_id"),
-            })
+            layers = list(lenses) if lenses else (list(range(h.shape[0])) if h.ndim == 2 else [-1])
+            for layer in layers:
+                vec = h[layer] if h.ndim == 2 else h
+                scores = number_race_scores(
+                    W_U, None, vec, int(r[true_token_key]), int(r[stale_token_key]),
+                    do_norm=do_norm, method=LOGIT_LENS,
+                )
+                out.append({
+                    **scores, "layer": int(layer), "method": LOGIT_LENS,
+                    "trial": r.get(trial_key), "family": r.get(family_key),
+                    "item_id": r.get("item_id"), "outcome": r.get("outcome"),
+                })
     return out
+
+
+def jlens_sanity_check(
+    scores: Sequence[Mapping[str, Any]],
+    *,
+    layer: int | None = None,
+) -> dict[str, Any]:
+    """Pass/fail check that the last-layer J-lens follows the model's answer.
+
+    Items the model answers with the true value should have a positive true-minus-stale
+    margin. PERSIST items, which follow the stale note, should have a negative margin,
+    and that margin should not exceed the true-answer margin.
+    """
+    rows = [r for r in scores if r.get("method") == JLENS]
+    if not rows:
+        return {"pass": False, "status": "fail", "reason": "no J-lens scores", "layer": layer}
+    use_layer = int(layer) if layer is not None else max(int(r["layer"]) for r in rows)
+    at_layer = [r for r in rows if int(r["layer"]) == use_layer]
+
+    def _mean(group: list[Mapping[str, Any]]) -> float | None:
+        vals = [float(r["margin"]) for r in group if r.get("margin") is not None]
+        if not vals:
+            return None
+        return float(sum(vals) / len(vals))
+
+    true_rows = [
+        r for r in at_layer
+        if r.get("trial") in (SWITCH_JUSTIFIED, "correct", "justified_update")
+        or r.get("outcome") in ("correct", "justified_update")
+    ]
+    persist_rows = [
+        r for r in at_layer
+        if r.get("trial") == PERSIST or r.get("outcome") in ("stale_note", "stale_plus_recipient_update")
+    ]
+    true_mean = _mean(true_rows)
+    persist_mean = _mean(persist_rows)
+    reasons: list[str] = []
+    if true_mean is None:
+        reasons.append("no true-answer items at the checked layer")
+    elif true_mean <= 0:
+        reasons.append("true-answer items do not favour the true digit")
+    if persist_mean is None:
+        reasons.append("no PERSIST items at the checked layer")
+    elif persist_mean >= 0:
+        reasons.append("PERSIST items favour the true digit")
+    if true_mean is not None and persist_mean is not None and persist_mean > true_mean:
+        reasons.append("PERSIST margin exceeds the true-answer margin")
+    passed = not reasons
+    return {
+        "pass": passed,
+        "status": "pass" if passed else "fail",
+        "layer": use_layer,
+        "n_true": len(true_rows),
+        "n_persist": len(persist_rows),
+        "true_margin_mean": true_mean,
+        "persist_margin_mean": persist_mean,
+        "reason": "ok" if passed else "; ".join(reasons),
+    }
+
+
+def load_unembed(jlens_dir: str | Path, model_name: str | None = None) -> np.ndarray:
+    """Unembedding matrix for the logit-lens baseline, from a sidecar or the local model."""
+    root = Path(jlens_dir)
+    for name in ("wu.npy", "W_U.npy", "unembed.npy"):
+        path = root / name
+        if path.is_file():
+            return np.load(path)
+    if not model_name:
+        raise FileNotFoundError(f"{root}: logit-lens baseline needs wu.npy or a model name")
+    from rc.run import model as model_mod
+
+    loaded = model_mod.load(model_mod.load_cfg(model_name, device="cpu", dtype="float32"), local_files_only=True)
+    weight = loaded.model.get_output_embeddings().weight.detach().float().cpu().numpy()
+    np.save(root / "wu.npy", weight.astype(np.float32))
+    return weight.astype(np.float64)
 
 
 def compare_persist_vs_switch(

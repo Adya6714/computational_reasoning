@@ -84,28 +84,59 @@ def p1b_prefill(text: str) -> str:
     return PREFILL
 
 
-def render(tok, program: str, prompt_id: str = PROMPT_ID) -> str:
+_DPO_TEMPLATE: str | None = None
+DPO_TOKENIZER_ID = "allenai/Olmo-3-7B-Think-DPO"
+DPO_TOKENIZER_REVISION = "7b18bf927b430ff06376fdfa5610eb3b1b6a5c38"
+
+
+def dpo_chat_template() -> str:
+    """Chat template of the pinned Olmo Think DPO tokenizer."""
+    global _DPO_TEMPLATE
+    if _DPO_TEMPLATE is not None:
+        return _DPO_TEMPLATE
+    from transformers import AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(
+        DPO_TOKENIZER_ID, revision=DPO_TOKENIZER_REVISION, local_files_only=True,
+    )
+    template = tok.chat_template
+    if not template:
+        raise ValueError("DPO tokenizer has no chat template")
+    _DPO_TEMPLATE = str(template)
+    return _DPO_TEMPLATE
+
+
+def chat_template_for(prompt_template: str | None) -> str | None:
+    """Return an override chat template, or None to keep the tokenizer's own template."""
+    if prompt_template in (None, "", "native", "sft"):
+        return None
+    if prompt_template == "dpo":
+        return dpo_chat_template()
+    raise ValueError(f"unknown prompt_template {prompt_template!r}; known: native, dpo")
+
+
+def render(tok, program: str, prompt_id: str = PROMPT_ID, chat_template: str | None = None) -> str:
     """Render P1 or P1b through the chat template (thinking off), or raw text if there is none.
 
     P1b appends the assistant prefill (closing an Olmo ``<think>`` block when present, then
     ``Answer: ``) after the generation prompt so free generation and teacher-forced scoring share
     one sequence whose last token is ``pos_pre_answer``.
+
+    ``chat_template`` overrides the tokenizer template when set, so an SFT prompt can be rendered
+    with the DPO template.
     """
     if prompt_id not in KNOWN_PROMPTS:
         raise ValueError(f"unknown prompt_id {prompt_id!r}; known: {KNOWN_PROMPTS}")
     msg = user_text(program)
-    if getattr(tok, "chat_template", None):
+    if chat_template is not None or getattr(tok, "chat_template", None):
+        kwargs: dict = {"tokenize": False, "add_generation_prompt": True, "enable_thinking": False}
+        if chat_template is not None:
+            kwargs["chat_template"] = chat_template
         try:
-            text = tok.apply_chat_template(
-                [{"role": "user", "content": msg}],
-                tokenize=False,
-                add_generation_prompt=True,
-                enable_thinking=False,
-            )
+            text = tok.apply_chat_template([{"role": "user", "content": msg}], **kwargs)
         except TypeError:
-            text = tok.apply_chat_template(
-                [{"role": "user", "content": msg}], tokenize=False, add_generation_prompt=True
-            )
+            kwargs.pop("enable_thinking", None)
+            text = tok.apply_chat_template([{"role": "user", "content": msg}], **kwargs)
     else:
         text = msg + "\n"
     if prompt_id == PROMPT_ID_P1B:

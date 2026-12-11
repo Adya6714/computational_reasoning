@@ -137,6 +137,11 @@ DEFAULTS: dict[str, Any] = {
     "random_seeds": hooks.N_CONTROL_SEEDS,
     "non_candidate_lines": ["note_1", "snap"],
     "conditions": list(CONDITIONS),
+    "prediction_controls": {
+        "enabled": True,
+        "conditions": list(PREDICTION_CONTROLS),
+        "source": "derived",
+    },
     "max_rows": 64,
     "max_new_tokens": 8,
     "n_secondary": 2,
@@ -592,6 +597,170 @@ class Prepared:
         return all(position in self.pos.get(r, {}) for r in roles)
 
 
+def _replace_query(prog: Program, new_query: str) -> Program:
+    lines = prog.text.splitlines(keepends=True)
+    n = int(prog.lines["read"])
+    line = lines[n - 1]
+    if prog.query_expr not in line:
+        raise ValueError(f"query_expr {prog.query_expr!r} not on the read line")
+    lines[n - 1] = line.replace(prog.query_expr, new_query, 1)
+    return prog.model_copy(update={"text": "".join(lines), "query_expr": new_query})
+
+
+def _other_key(triad: Triad) -> str:
+    cell = triad.recipient.cell
+    queried = cell.queried
+    if cell.target and cell.target != queried:
+        return str(cell.target)
+    for key in cell.keys:
+        if key != queried:
+            return str(key)
+    return str(queried)
+
+
+def _unrelated_query(query: str, queried: str, other: str) -> str:
+    if f'"{queried}"' in query:
+        return query.replace(f'"{queried}"', f'"{other}"')
+    if f"'{queried}'" in query:
+        return query.replace(f"'{queried}'", f"'{other}'")
+    return re.sub(rf"\b{re.escape(queried)}\b", other, query)
+
+
+def _snapshot_queries(prog: Program) -> list[str]:
+    """Snapshot read, plus the inner-key form used when the snapshot copies a nested mapping."""
+    primary = _snapshot_query(prog)
+    out = [primary]
+    match = re.match(r"([A-Za-z_]\w*)\[[^\]]+\](.*)", primary)
+    if match is not None and match.group(2):
+        out.append(match.group(1) + match.group(2))
+    return out
+
+
+def _snapshot_program(prog: Program) -> tuple[Program, int]:
+    last: Exception | None = None
+    for query in _snapshot_queries(prog):
+        try:
+            rewritten = _replace_query(prog, query)
+            return rewritten, _exec_int(rewritten.text)
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+    raise RuntimeError(f"snapshot rewrite failed: {last}")
+
+
+def _snapshot_query(prog: Program) -> str:
+    if "snap" not in prog.lines:
+        raise ValueError("program has no snap line")
+    lines = prog.text.splitlines()
+    snap_line = lines[int(prog.lines["snap"]) - 1].strip()
+    match = re.match(r"([A-Za-z_]\w*)\s*=\s*(.+)", snap_line)
+    if match is None:
+        raise ValueError(f"cannot read snapshot assignment from {snap_line!r}")
+    name, rhs = match.group(1), match.group(2).strip()
+    query = prog.query_expr
+    if rhs == query or rhs.endswith(query):
+        return name
+    if '["people"]' in query:
+        return name + query.split('["people"]', 1)[1]
+    lead = re.match(r"[A-Za-z_]\w*(.*)", query)
+    if lead is None:
+        return name
+    return name + lead.group(1)
+
+
+def _exec_int(text: str) -> int:
+    from rc.gen.render import run_program
+
+    return int(run_program(text))
+
+
+def _repeat(value: int, n: int) -> list[int]:
+    return [int(value)] * n
+
+
+def derive_prediction_controls(
+    triad: Triad,
+) -> tuple[dict[str, Program], dict[str, dict[str, list[int]]], list[str]]:
+    """Build unrelated, snapshot and reverse controls from one triad.
+
+    Unrelated replaces the queried key with the other key. Snapshot reads the pre-update
+    snapshot. Reverse scores R patched into D1. Predictions come from executing the rewritten
+    programs. A control whose rewrite or execution fails is omitted and named in the failure list.
+    """
+    programs: dict[str, Program] = {}
+    predictions: dict[str, dict[str, list[int]]] = {}
+    failures: list[str] = []
+    rec = triad.recipient.program
+    queried = str(triad.recipient.cell.queried)
+    other = _other_key(triad)
+
+    try:
+        unrelated_q = _unrelated_query(rec.query_expr, queried, other)
+        unrelated = _replace_query(rec, unrelated_q)
+        none = _exec_int(unrelated.text)
+        values = []
+        for name in DONORS:
+            donor = triad.donors[name].program
+            dq = _unrelated_query(donor.query_expr, queried, other)
+            values.append(_exec_int(_replace_query(donor, dq).text))
+        programs["unrelated"] = unrelated
+        predictions["unrelated"] = {
+            "none": _repeat(none, 3),
+            "value": values,
+            "instruction": _repeat(none, 3),
+            "binding": _repeat(none, 3),
+        }
+    except Exception as exc:  # noqa: BLE001
+        failures.append(f"unrelated: {exc}")
+
+    try:
+        snapshot, none = _snapshot_program(rec)
+        values = []
+        for name in DONORS:
+            values.append(_snapshot_program(triad.donors[name].program)[1])
+        programs["snapshot"] = snapshot
+        predictions["snapshot"] = {
+            "none": _repeat(none, 3),
+            "value": values,
+            "instruction": _repeat(none, 3),
+            "binding": _repeat(none, 3),
+        }
+    except Exception as exc:  # noqa: BLE001
+        failures.append(f"snapshot: {exc}")
+
+    try:
+        d1 = _exec_int(triad.donors["D1"].program.text)
+        recipient = _exec_int(rec.text)
+        predictions["reverse"] = {
+            "none": [d1],
+            "value": [recipient],
+            "instruction": [d1],
+            "binding": [recipient],
+        }
+    except Exception as exc:  # noqa: BLE001
+        failures.append(f"reverse: {exc}")
+    return programs, predictions, failures
+
+
+def _control_sidecar(out: Path) -> Path:
+    return out / "control_predictions.json"
+
+
+def write_control_predictions(out: Path, unit_id: str, predictions: dict[str, dict[str, list[int]]]) -> None:
+    path = _control_sidecar(out)
+    data: dict[str, Any] = {}
+    if path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8"))
+    data[unit_id] = predictions
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def load_control_predictions(out: Path) -> dict[str, dict[str, dict[str, list[int]]]]:
+    path = _control_sidecar(out)
+    if not path.is_file():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def prepare(
     loaded,
     triad: Triad,
@@ -600,16 +769,32 @@ def prepare(
     control_programs: dict[str, Program] | None = None,
     control_predictions: dict[str, dict[str, list[int]]] | None = None,
     prompt_id: str = PROMPT_ID,
+    derive_controls: bool = False,
 ) -> Prepared:
     """One capture pass per program at every named position, for ``sites`` at ``layers``."""
     import torch
 
     programs = _triad_programs(triad)
+    derived_roles: set[str] = set()
     if control_programs:
         programs.update(control_programs)
+    elif derive_controls:
+        derived, derived_preds, _failures = derive_prediction_controls(triad)
+        programs.update(derived)
+        derived_roles = set(derived)
+        if control_predictions is None:
+            control_predictions = derived_preds
     ids, pos, acts, order = {}, {}, {}, {}
     for role, prog in programs.items():
-        ids[role], pos[role] = program_positions(loaded.tok, prog, prompt_id=prompt_id)
+        try:
+            ids[role], pos[role] = program_positions(loaded.tok, prog, prompt_id=prompt_id)
+        except Exception:
+            if role in derived_roles:
+                if control_predictions and role in control_predictions:
+                    control_predictions = dict(control_predictions)
+                    control_predictions.pop(role, None)
+                continue
+            raise
         order[role] = list(pos[role])
         store: dict = {}
         if layers:
@@ -1805,6 +1990,18 @@ def measure_speed(loaded, ids: Sequence[int], rows: int = 8, repeats: int = 3) -
 # ---------------------------------------------------------------------------------------------------------------
 
 
+def prediction_controls_enabled(cfg: dict[str, Any] | None) -> bool:
+    """Prediction controls run unless the config sets prediction_controls to false."""
+    if not cfg:
+        return True
+    flag = cfg.get("prediction_controls", True)
+    if flag is False:
+        return False
+    if isinstance(flag, dict) and flag.get("enabled") is False:
+        return False
+    return True
+
+
 def merge_config(cfg: dict[str, Any]) -> dict[str, Any]:
     out = copy.deepcopy(DEFAULTS)
     for k, v in (cfg or {}).items():
@@ -1814,6 +2011,18 @@ def merge_config(cfg: dict[str, Any]) -> dict[str, Any]:
             out[k] = v
     # Validate filter policy at load time so bad YAMLs fail before any GPU work.
     resolve_filter_recipients(out, log=lambda _s: None)
+    if not prediction_controls_enabled(out):
+        out["conditions"] = [c for c in out["conditions"] if c not in PREDICTION_CONTROLS]
+        out["prediction_controls"] = {"enabled": False, "conditions": [], "source": "disabled"}
+    else:
+        for cond in PREDICTION_CONTROLS:
+            if cond not in out["conditions"]:
+                out["conditions"].append(cond)
+        out["prediction_controls"] = {
+            "enabled": True,
+            "conditions": [c for c in PREDICTION_CONTROLS if c in out["conditions"]],
+            "source": "derived",
+        }
     return out
 
 
@@ -2002,7 +2211,8 @@ def run_localize(
     engine = Engine(loaded, int(cfg["max_new_tokens"]), int(cfg["max_rows"]))
     layers = sorted({iv.layer for iv in ivs})
     pid = cfg_prompt_id(cfg)
-    preps = [prepare(loaded, t, layers, prompt_id=pid) for t in triads]
+    derive = prediction_controls_enabled(cfg)
+    preps = [prepare(loaded, t, layers, prompt_id=pid, derive_controls=derive) for t in triads]
     if resolve_filter_recipients(cfg, log=log):
         kept, filt = filter_competent_recipients(engine, preps, log=log)
     else:
@@ -2011,6 +2221,9 @@ def run_localize(
                                    "skipped": True, "test_only_bypass": True}
     (out / "recipient_filter.json").write_text(json.dumps(filt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     kept_ids = {make_unit_id(p.triad.triad_id, p.triad.operator): p.triad for p in kept}
+    for prep in kept:
+        write_control_predictions(out, make_unit_id(prep.triad.triad_id, prep.triad.operator), prep.control_predictions)
+    record_manifest_fields(out, prediction_controls=cfg.get("prediction_controls"))
     t0 = time.time()
     for k, prep in enumerate(kept):
         t = prep.triad
@@ -2031,7 +2244,7 @@ def run_localize(
 def summarize_localize(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad], model_cfg: Any) -> dict[str, Any]:
     """Labels, evaluations and the S7.5 proposal from a localize directory (offline, deterministic)."""
     rows = _concat(sorted((out / "rows").glob("*.parquet")))
-    labels = label_table(rows, by_id)
+    labels = label_table(rows, by_id, load_control_predictions(out))
     if _recipient_filter_applied(out):
         assert_clean_gen_labels_none(labels)
     labels.to_parquet(out / "labels.parquet")
@@ -2208,7 +2421,8 @@ def run_test(loaded, cfg: dict[str, Any], triads: Sequence[Triad], iv: Intervent
     rows_dir = out / "rows"
     rows_dir.mkdir(parents=True, exist_ok=True)
     pid = cfg_prompt_id(cfg)
-    preps = [prepare(loaded, t, [iv.layer], [iv.site], prompt_id=pid) for t in triads]
+    derive = prediction_controls_enabled(cfg)
+    preps = [prepare(loaded, t, [iv.layer], [iv.site], prompt_id=pid, derive_controls=derive) for t in triads]
     if resolve_filter_recipients(cfg, log=log):
         kept, filt = filter_competent_recipients(engine, preps, log=log)
     else:
@@ -2217,6 +2431,9 @@ def run_test(loaded, cfg: dict[str, Any], triads: Sequence[Triad], iv: Intervent
                                    "skipped": True, "test_only_bypass": True}
     (out / "recipient_filter.json").write_text(json.dumps(filt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     by_id = {make_unit_id(p.triad.triad_id, p.triad.operator): p.triad for p in kept}
+    for prep in kept:
+        write_control_predictions(out, make_unit_id(prep.triad.triad_id, prep.triad.operator), prep.control_predictions)
+    record_manifest_fields(out, prediction_controls=cfg.get("prediction_controls"))
     for k, prep in enumerate(kept):
         t = prep.triad
         uid = make_unit_id(t.triad_id, t.operator)
@@ -2234,7 +2451,7 @@ def run_test(loaded, cfg: dict[str, Any], triads: Sequence[Triad], iv: Intervent
 def summarize_test(out: Path, cfg: dict[str, Any], by_id: dict[str, Triad]) -> dict[str, Any]:
     """Tables for the G1 analysis (S7.8 applies the frozen verdict): shares, controls, splits, agreement."""
     rows = _concat(sorted((out / "rows").glob("*.parquet")))
-    labels = label_table(rows, by_id)
+    labels = label_table(rows, by_id, load_control_predictions(out))
     if _recipient_filter_applied(out):
         assert_clean_gen_labels_none(labels)
     labels.to_parquet(out / "labels.parquet")
