@@ -43,7 +43,7 @@ TIERS: tuple[tuple[str, str], ...] = (
 TIER_IDS = tuple(tier for tier, _slug in TIERS)
 # T4 swaps two lines, so index-aligned counts differ even when the token total matches.
 SWAP_TIERS = frozenset({"T4"})
-DEFAULT_N_PER_TIER = 24
+DEFAULT_N_PER_TIER = 80
 PROMPT_ID = PROMPT_ID_P1B
 COUNT_MODEL = Path(__file__).resolve().parents[2] / "configs" / "models" / "qwen3-4b.yaml"
 
@@ -448,6 +448,7 @@ def generate_exec_status(
                     program = _program(lines, tags, query, printed)
                     meta = {
                         "generator": "exec_status",
+                        "set": "exec_status_short",
                         "tier": tier,
                         "tier_name": tier_template(tier),
                         "role": role,
@@ -604,9 +605,15 @@ def rendered_examples(records: Sequence[dict[str, Any]], per_tier: int = 3) -> l
     return lines
 
 
-def build_report(records: Sequence[dict[str, Any]], token_report: dict[str, Any]) -> list[str]:
+def build_report(
+    records: Sequence[dict[str, Any]],
+    token_report: dict[str, Any],
+    *,
+    title: str = "exec_status",
+    examples_per_tier: int = 3,
+) -> list[str]:
     lines = [
-        f"exec_status CPU dry run: {len(records)} items ({token_report['n_pairs']} pairs)",
+        f"{title} CPU dry run: {len(records)} items ({token_report['n_pairs']} pairs)",
         "cost: Rs 0 (CPU only, no GPU, no API)",
         *cell_table(records),
         f"tokenizer: {token_report['tokenizer']}",
@@ -637,5 +644,5 @@ def build_report(records: Sequence[dict[str, Any]], token_report: dict[str, Any]
             "line-index mismatches with matching totals and role spans "
             f"(T4 swaps the assignment and the return): {token_report['n_line_index_only']}"
         )
-    lines.extend(rendered_examples(records, per_tier=3))
+    lines.extend(rendered_examples(records, per_tier=examples_per_tier))
     return lines

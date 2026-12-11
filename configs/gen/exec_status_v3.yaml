@@ -1,0 +1,17 @@
+# exec_status_v3: the same T0-T5 assignment embedded in E0 v3 programs, at the read of query_expr.
+# CPU only. Does not freeze anything.
+#
+#   uv run rc gen exec-status --config configs/gen/exec_status_v3.yaml --set v3 --n-per-tier 80 --seed 401 \
+#       --out store/exec_status_v3
+#   uv run rc gen exec-status --config configs/gen/exec_status_v3.yaml --set v3 --single-digit \
+#       --n-per-tier 80 --seed 402 --out store/exec_status_v3_single_digit
+
+generator: exec_status_v3
+host_config: configs/gen/e0_dev_v3.yaml
+families: [R1, R2, R3]
+tiers: [T0, T1, T2, T3, T4, T5]
+n_per_tier: 80
+single_digit: false
+out_default: store/exec_status_v3
+out_single_digit: store/exec_status_v3_single_digit
+seed: 401

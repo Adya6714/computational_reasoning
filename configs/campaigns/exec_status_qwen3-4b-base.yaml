@@ -2,7 +2,7 @@
 # CPU:
 #   uv run rc run score --config configs/campaigns/exec_status_qwen3-4b-base.yaml --dry-run
 # GPU:
-#   uv run rc run score --config configs/campaigns/exec_status_qwen3-4b-base.yaml --device cuda --offline \
+#   uv run rc run score --config configs/campaigns/exec_status_qwen3-4b-base.yaml --device cuda \
 #       --out store/runs/exec_status_qwen3-4b-base
 #   uv run rc analyse exec-status --runs store/runs/exec_status_qwen3-4b-base
 
@@ -17,17 +17,16 @@ prompt_id: P1b
 enable_thinking: false
 max_new_tokens: 8
 requires_freeze: G0-v2
-gen_config: configs/gen/exec_status.yaml
+gen_config: configs/gen/exec_status_v3.yaml
 gen_seed: 401
 
 items:
-  path: store/exec_status
+  path: store/exec_status_v3
   split: dev
-  n: 288
+  n: 960
   score_all: true
   balance_by: []
-  filter:
-    family: [E0]
+  filter: {}
 
 per_item:
   generate: true
@@ -45,7 +44,7 @@ budget:
   mfu: 0.35
   seconds_per_pass_overhead: 0.03
   log_seconds_per_item: 0
-  default_prompt_tokens: 65  # measured mean LIVE prompt tokens on the cached Qwen3-4B tokenizer
+  default_prompt_tokens: 272  # measured mean LIVE tokens, exec_status_v3
   answer_tokens: 3
   default_rivals: 2
   setup_hours: 0.5

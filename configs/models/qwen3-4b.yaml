@@ -11,5 +11,8 @@ family: qwen3
 layers_path: model.layers
 n_layers: 36
 hidden_size: 2560
+n_heads: 32
+n_kv_heads: 8
+n_params: 4.02e9
 chat_template: non_thinking   # apply_chat_template(..., enable_thinking=False)
 device: cuda

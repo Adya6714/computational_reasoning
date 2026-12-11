@@ -392,21 +392,20 @@ def plan_lines(
     return cost, format_cost(cost, title)
 
 
-def gpu_commands(score_configs: Sequence[str], mech_config: str) -> list[str]:
-    """The CUDA commands. They are printed, not executed, by the CPU dry run."""
-    lines = [
-        "uv run rc gen exec-status --config configs/gen/exec_status.yaml --n-per-tier 24 --seed 401 "
-        "--out store/exec_status",
+def gpu_commands(score_configs: Sequence[str], mech_config: str, model: str | None = None) -> list[str]:
+    """The CUDA commands. They are printed, not executed, by the CPU dry run.
+
+    No ``--offline``: a fresh machine downloads the pinned revision.
+    """
+    del score_configs
+    mech_out = "store/runs/" + Path(mech_config).stem
+    run = f"uv run rc exec-status run --config {mech_config} --device cuda --out {mech_out}"
+    if model:
+        run += f" --model {model}"
+    return [
+        "bash scripts/run_exec_status_stage1.sh",
+        run,
     ]
-    for cfg in score_configs:
-        name = Path(cfg).stem
-        lines.append(f"uv run rc run score --config {cfg} --device cuda --offline --out store/runs/{name}")
-        lines.append(f"uv run rc analyse exec-status --runs store/runs/{name}")
-    lines.append(
-        f"uv run rc exec-status run --config {mech_config} --device cuda --offline "
-        "--out store/runs/exec_status_mech_qwen3_4b_base"
-    )
-    return lines
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -432,15 +431,18 @@ def _span(tok, program, tag: str, prompt_id: str) -> list[int]:
 @app.command("plan")
 def plan_cmd(
     config: Path = typer.Option(  # noqa: B008
-        Path("configs/campaigns/exec_status_mech_qwen3_4b_base.yaml"),
+        Path("configs/campaigns/exec_status_mech_qwen3_4b.yaml"),
         "--config",
         exists=True,
         dir_okay=False,
     ),
     models: str = typer.Option(
-        "qwen3-4b-base,qwen3-0.6b,qwen3-1.7b,qwen3-8b",
+        "qwen3-4b,qwen3-4b-base,qwen3-0.6b,qwen3-1.7b,qwen3-8b",
         "--models",
-        help="Comma-separated model names to cost. The run command uses the config model.",
+        help="Comma-separated model names to cost. The run command uses --model or the config model.",
+    ),
+    model: str | None = typer.Option(
+        None, "--model", help="Model config for the run command. Default: the campaign model (qwen3-4b).",
     ),
 ) -> None:
     """Print step-4 GPU hours and rupees. Load no weights."""
@@ -475,7 +477,9 @@ def plan_cmd(
     score_configs = sorted(str(p.relative_to(root)) for p in (root / "configs" / "campaigns").glob("exec_status_*.yaml")
                            if not p.name.startswith("exec_status_mech"))
     typer.echo("GPU commands (not run here)")
-    for line in gpu_commands(score_configs, str(config if config.is_absolute() else config)):
+    mech = str(config if config.is_absolute() else config)
+    run_model = model or str(cfg.get("model") or "")
+    for line in gpu_commands(score_configs, mech, run_model if model else None):
         typer.echo(f"  {line}")
 
 
@@ -487,12 +491,13 @@ def run_cmd(
     offline: bool = typer.Option(False, "--offline"),
     max_pairs: int = typer.Option(0, "--max-pairs", help="0 means every pair."),
     layers: str = typer.Option("all", "--layers"),
+    model: str | None = typer.Option(None, "--model", help="Model config, replacing the campaign model."),
 ) -> None:
-    """Run patch, probe, and head knockout. Requires the pinned weights."""
+    """Run patch, probe, and head knockout. Downloads the pinned revision unless --offline."""
     from rc.run.model import load, load_cfg
 
     cfg = _read_yaml(config)
-    facts_name = str(cfg["model"])
+    facts_name = model or str(cfg["model"])
     items = Path(str(cfg["items"]))
     pairs = group_pairs(load_exec_records(items))
     if max_pairs > 0:

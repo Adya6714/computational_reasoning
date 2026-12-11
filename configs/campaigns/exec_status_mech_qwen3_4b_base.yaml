@@ -3,12 +3,12 @@
 #   uv run rc exec-status plan --config configs/campaigns/exec_status_mech_qwen3_4b_base.yaml
 # GPU:
 #   uv run rc exec-status run --config configs/campaigns/exec_status_mech_qwen3_4b_base.yaml \
-#       --device cuda --offline --out store/runs/exec_status_mech_qwen3_4b_base
+#       --device cuda --out store/runs/exec_status_mech_qwen3_4b_base
 
 experiment: exec_status_mechanism
 name: exec_status_mech_qwen3_4b_base
 model: qwen3-4b-base
-items: store/exec_status
+items: store/exec_status_v3
 prompt_id: P1b
 device: cuda
 sites: [resid, attn]
@@ -16,8 +16,8 @@ loci: [condition, assign]
 directions: [live_into_dead, dead_into_live]
 layers: all
 heads: all
-n_pairs: 144
-prompt_tokens: 65  # measured mean LIVE prompt tokens on the cached Qwen3-4B tokenizer
+n_pairs: 480
+prompt_tokens: 272
 budget:
   gpu: A100-40GB
   rupees_per_hour: 84

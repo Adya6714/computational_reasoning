@@ -216,20 +216,79 @@ def test_model_pins_and_olmo_stage_spacing():
 def test_campaigns_are_e0_and_plan_prints_rupees():
     campaigns = sorted((ROOT / "configs" / "campaigns").glob("exec_status_*.yaml"))
     score = [p for p in campaigns if "mech" not in p.name]
-    assert len(score) == 12
+    assert len(score) == 16
     for path in score:
         cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
         e0.check_campaign(cfg)
         assert cfg["enable_thinking"] is False
-        assert cfg["items"]["filter"]["family"] == ["E0"]
+        assert cfg["items"]["n"] == 960
+        assert cfg["items"]["path"] == "store/exec_status_v3"
+        assert cfg["items"].get("filter") in ({}, None)
         assert cfg["requires_freeze"] == "G0-v2"
+        assert "--offline" not in path.read_text(encoding="utf-8")
         facts = model_facts(cfg["model"])
         assert facts["hf_id"]
-    result = CliRunner().invoke(app, ["exec-status", "plan", "--models", "qwen3-4b-base"])
+    sft = yaml.safe_load((ROOT / "configs/campaigns/exec_status_olmo3-7b-think-sft.yaml").read_text())
+    dpo = yaml.safe_load((ROOT / "configs/campaigns/exec_status_olmo3-7b-think-dpo.yaml").read_text())
+    rlvr = yaml.safe_load((ROOT / "configs/campaigns/exec_status_olmo3-7b-think.yaml").read_text())
+    qwen = yaml.safe_load((ROOT / "configs/campaigns/exec_status_qwen3-4b.yaml").read_text())
+    assert sft["prompt_template"] == "dpo" and sft["model"] == "olmo3-7b-think-sft"
+    assert dpo.get("prompt_template") in (None, "native") and dpo["model"] == "olmo3-7b-think-dpo"
+    assert rlvr["prompt_template"] == "native" and rlvr["model"] == "olmo3-7b-think"
+    assert qwen["model"] == "qwen3-4b"
+    assert load_cfg("qwen3-4b").revision.startswith("1cfa9a72")
+    result = CliRunner().invoke(app, ["exec-status", "plan", "--models", "qwen3-4b"])
     assert result.exit_code == 0, result.output
     assert "Rs" in result.output and "forwards" in result.output
-    assert "uv run rc run score" in result.output
+    assert "scripts/run_exec_status_stage1.sh" in result.output
     assert "uv run rc exec-status run" in result.output
+    assert "--offline" not in result.output
+    switched = CliRunner().invoke(
+        app, ["exec-status", "plan", "--models", "qwen3-4b-base", "--model", "qwen3-4b-base"],
+    )
+    assert switched.exit_code == 0, switched.output
+    assert "--model qwen3-4b-base" in switched.output
+
+
+def test_embedded_pairs_use_v3_families_and_execution(tmp_path: Path):
+    from rc.gen.exec_status_v3 import generate_exec_status_v3
+
+    result = generate_exec_status_v3(
+        {}, out_dir=tmp_path, n_per_tier=1, seed=11, split="dev", commit="test", single_digit=True,
+    )
+    assert len(result.records) == 12
+    by_pair: dict[str, dict[str, dict]] = {}
+    for row in result.records:
+        by_pair.setdefault(row["pair_id"], {})[row["pair_role"]] = row
+        assert row["item"]["cell"]["family"] in {"R1", "R2", "R3"}
+        assert row["v3"]["set"] == "exec_status_v3"
+        assert row["v3"]["note_position"] == "before_read"
+    for pair in by_pair.values():
+        live, dead = pair["live"], pair["dead"]
+        assert live["item"]["family_id"] == dead["item"]["family_id"]
+        query, value = live["v3"]["query_expr"], live["v3"]["v"]
+        assert f"{query} = {value}" in live["item"]["program"]["text"]
+        assert f"{query} = {value}" in dead["item"]["program"]["text"]
+        live_hit, live_printed = execute(live["item"]["program"]["text"])
+        dead_hit, dead_printed = execute(dead["item"]["program"]["text"])
+        assert live["item"]["program"]["lines"]["assign"] in live_hit
+        assert dead["item"]["program"]["lines"]["assign"] not in dead_hit
+        assert live_printed == value and dead_printed == live["v3"]["baseline"]
+
+
+def test_stage1_runner_downloads_pinned_revisions():
+    script = (ROOT / "scripts" / "run_exec_status_stage1.sh").read_text(encoding="utf-8")
+    assert "--offline" not in script
+    order = "\n".join(
+        f"  {name}" for name in (
+            "qwen3-4b", "qwen3-4b-base", "olmo3-7b-think-sft", "olmo3-7b-think-dpo",
+            "olmo3-7b-think", "olmo3-7b-base", "qwen3-0.6b", "qwen3-1.7b", "qwen3-8b",
+            "llama3.1-8b-instruct",
+        )
+    )
+    assert order in script
+    assert "STAGE1_DONE" in script and "access denied" in script
+    assert "--offline" not in (ROOT / "scripts" / "exec_status_gpu.sh").read_text(encoding="utf-8")
 
 
 def test_cli_rejects_the_sealed_split(tmp_path: Path):

@@ -384,12 +384,17 @@ def gen_exec_status(
     out: Annotated[
         Path | None, typer.Option("--out", file_okay=False, help="Directory for exec_status items.")
     ] = None,
-    n_per_tier: Annotated[int, typer.Option("--n-per-tier", help="LIVE/DEAD pairs in each tier T0..T5.")] = 24,
+    n_per_tier: Annotated[
+        int | None, typer.Option("--n-per-tier", help="LIVE/DEAD pairs in each tier. Default: the config.")
+    ] = None,
     seed: Annotated[int, typer.Option(help="Seed for values.")] = 401,
     split: Annotated[str, typer.Option(help="Name pool. dev only; test is refused.")] = "dev",
     single_digit: Annotated[
-        bool, typer.Option("--single-digit", help="Draw v and the baseline from 0..9.")
+        bool, typer.Option("--single-digit", help="Draw v and the baseline from 0..9. For v3 this is the embedded set.")
     ] = False,
+    item_set: Annotated[
+        str | None, typer.Option("--set", help="short (bare programs) or v3 (embedded in E0 v3 programs).")
+    ] = None,
     config: Annotated[
         Path,
         typer.Option("--config", exists=True, dir_okay=False, help="Generator YAML."),
@@ -398,6 +403,7 @@ def gen_exec_status(
     """Generate exec_status LIVE/DEAD pairs. CPU only. Writes the store dir and prints the dry-run tables."""
     from rc.common.hashing import sha256_file
     from rc.gen.exec_status import ExecStatusError, generate_exec_status, try_count_tokenizer
+    from rc.gen.exec_status_v3 import generate_exec_status_v3
     from rc.gen.factors import load_config as load_gen_config
     from rc.gen.render import git_commit
     from rc.gen.splits import SPLITS
@@ -407,19 +413,30 @@ def gen_exec_status(
     if split == "test":
         raise typer.BadParameter("exec-status does not write the sealed test split")
     cfg = load_gen_config(config)
-    dest = out or Path(cfg.get("out_default") or "store/exec_status")
-    if single_digit and out is None:
-        dest = Path(cfg.get("out_single_digit") or "store/exec_status_single_digit")
+    chosen = (item_set or str(cfg.get("generator") or "exec_status")).replace("-", "_")
+    embedded = chosen in {"v3", "exec_status_v3"}
+    count = int(cfg.get("n_per_tier") or 80) if n_per_tier is None else n_per_tier
+    if embedded:
+        dest = out or Path(cfg.get("out_default") or "store/exec_status_v3")
+        if single_digit and out is None:
+            dest = Path(cfg.get("out_single_digit") or "store/exec_status_v3_single_digit")
+        generate = generate_exec_status_v3
+    else:
+        dest = out or Path(cfg.get("out_default") or "store/exec_status_short")
+        if single_digit and out is None:
+            dest = Path(cfg.get("out_single_digit") or "store/exec_status_short_single_digit")
+        generate = generate_exec_status
     tok, tok_note = try_count_tokenizer()
     run_config = {
-        **cfg, "command": "exec-status", "seed": seed, "split": split, "n_per_tier": n_per_tier,
-        "device": "cpu", "single_digit": single_digit, "tokenizer": tok_note,
+        **cfg, "command": "exec-status", "seed": seed, "split": split, "n_per_tier": count,
+        "device": "cpu", "single_digit": single_digit, "set": "exec_status_v3" if embedded else "exec_status_short",
+        "tokenizer": tok_note,
     }
     manifest = write_manifest(dest, run_config)
     typer.echo(f"manifest: {manifest}")
     try:
-        result = generate_exec_status(
-            cfg, out_dir=dest, n_per_tier=n_per_tier, seed=seed, split=split, commit=git_commit(),
+        result = generate(
+            cfg, out_dir=dest, n_per_tier=count, seed=seed, split=split, commit=git_commit(),
             single_digit=single_digit, tok=tok, tokenizer_note=tok_note,
         )
     except (ExecStatusError, RuntimeError, ValueError) as exc:
