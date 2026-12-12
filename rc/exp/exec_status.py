@@ -72,17 +72,24 @@ def mechanism_forwards(
     n_sites: int = 2,
     n_directions: int = 2,
     n_loci: int = 2,
+    head_cells: bool = False,
 ) -> dict[str, int]:
     """Forward passes for the combined run.
 
-    One capture per program records every layer and site. Each patch is then one scored forward.
-    Head knockout is one forward per head, layer, and program. The probe reuses the capture.
+    One capture per program records every selected layer and site. Each patch is then one scored
+    forward. With ``head_cells`` false, head knockout is one forward per head at every selected
+    layer, per program. With ``head_cells`` true, ``n_heads`` is a count of ``(layer, head)`` cells
+    and each cell is one forward per program. ``n_heads`` 0 skips knockout. The probe reuses the
+    capture.
     """
-    if n_pairs < 0 or n_layers < 1 or n_heads < 1:
-        raise ValueError("n_pairs, n_layers and n_heads must be positive (n_pairs may be 0)")
+    if n_pairs < 0 or n_layers < 1 or n_heads < 0:
+        raise ValueError("n_pairs and n_heads must be non-negative, and n_layers at least 1")
+    if n_sites < 1 or n_directions < 1 or n_loci < 1:
+        raise ValueError("n_sites, n_directions and n_loci must be positive")
     capture = 2 * n_pairs
     patches = n_pairs * n_layers * n_sites * n_directions * n_loci
-    heads = n_pairs * 2 * n_layers * n_heads
+    per_program = n_heads if head_cells or n_heads == 0 else n_layers * n_heads
+    heads = n_pairs * 2 * per_program
     return {
         "capture": capture,
         "patch": patches,
@@ -102,6 +109,7 @@ def mechanism_cost(
     n_sites: int = 2,
     n_directions: int = 2,
     n_loci: int = 2,
+    head_cells: bool = False,
     peak_tflops: float = 312.0,
     mfu: float = 0.35,
     seconds_per_pass_overhead: float = 0.03,
@@ -112,6 +120,7 @@ def mechanism_cost(
     """A100 hours and rupees. Loads nothing. Overhead is the house 0.03 s/pass upper bound."""
     counts = mechanism_forwards(
         n_pairs, n_layers, n_heads, n_sites=n_sites, n_directions=n_directions, n_loci=n_loci,
+        head_cells=head_cells,
     )
     forwards = int(counts["total"])
     tokens = forwards * float(prompt_tokens)
@@ -126,6 +135,7 @@ def mechanism_cost(
         "n_pairs": n_pairs,
         "n_layers": n_layers,
         "n_heads": n_heads,
+        "head_cells": bool(head_cells),
         "n_params": float(n_params),
         "prompt_tokens": float(prompt_tokens),
         "hours_compute": hours_compute,
@@ -143,7 +153,8 @@ def mechanism_cost(
 def format_cost(cost: Mapping[str, Any], title: str) -> list[str]:
     return [
         title,
-        f"  pairs {cost['n_pairs']}  layers {cost['n_layers']}  heads {cost['n_heads']}  "
+        f"  pairs {cost['n_pairs']}  layers {cost['n_layers']}  "
+        f"heads {cost['n_heads']}{' cells' if cost.get('head_cells') else ''}  "
         f"prompt tokens {float(cost['prompt_tokens']):.0f}",
         f"  forwards  capture {cost['capture']:,}  patch {cost['patch']:,}  "
         f"heads {cost['heads']:,}  probe {cost['probe']:,}  total {cost['total']:,}",
@@ -368,38 +379,224 @@ def _layers_of(spec: str | Sequence[int] | None, n_layers: int) -> list[int]:
     return [int(i) for i in spec if 0 <= int(i) < n_layers]
 
 
+def parse_names(spec: str | Sequence[str] | None, allowed: Sequence[str], label: str) -> list[str]:
+    """Split a comma list, or accept ``all``, and keep only names in ``allowed``."""
+    if spec is None or spec == "all":
+        return list(allowed)
+    if isinstance(spec, str):
+        parts = [part.strip() for part in spec.split(",") if part.strip()]
+    else:
+        parts = [str(part).strip() for part in spec if str(part).strip()]
+    if not parts or parts == ["all"]:
+        return list(allowed)
+    unknown = [part for part in parts if part not in allowed]
+    if unknown:
+        raise ValueError(f"{label}: {', '.join(unknown)} not in {', '.join(allowed)}")
+    return parts
+
+
+_HEAD_RANK = ("effect", "effect_margin", "effect_p_correct", "attribution")
+
+
+def select_head_cells(
+    path: str | Path,
+    *,
+    k: int,
+    layers: Sequence[int],
+    n_model_heads: int,
+) -> list[tuple[int, int]]:
+    """Top ``k`` ``(layer, head)`` cells inside ``layers``, ranked by absolute effect.
+
+    ``k <= 0`` keeps every cell in the window. A heads file is the ``cells.parquet`` written by
+    ``rc e2 conflict-heads`` (columns ``layer``, ``head``, and ``effect``).
+    """
+    import pandas as pd
+
+    file = Path(path)
+    if file.suffix == ".parquet":
+        frame = pd.read_parquet(file)
+    elif file.suffix == ".jsonl":
+        frame = pd.read_json(file, lines=True)
+    else:
+        frame = pd.read_json(file)
+    if "layer" not in frame.columns or "head" not in frame.columns:
+        raise ValueError(f"{file} needs layer and head columns")
+    rank = next((name for name in _HEAD_RANK if name in frame.columns), None)
+    work = frame.copy()
+    if rank is None:
+        work["_rank"] = 0.0
+    else:
+        work["_rank"] = pd.to_numeric(work[rank], errors="coerce").abs().fillna(0.0)
+    grouped = work.groupby(["layer", "head"], as_index=False)["_rank"].mean()
+    keep = {int(layer) for layer in layers}
+    grouped = grouped[
+        grouped["layer"].astype(int).isin(keep)
+        & grouped["head"].astype(int).ge(0)
+        & grouped["head"].astype(int).lt(int(n_model_heads))
+    ]
+    grouped = grouped.sort_values(["_rank", "layer", "head"], ascending=[False, True, True], kind="mergesort")
+    if k > 0:
+        grouped = grouped.head(int(k))
+    return [(int(row.layer), int(row.head)) for row in grouped.itertuples(index=False)]
+
+
+def head_plan(
+    spec: str | None,
+    *,
+    k: int,
+    layers: Sequence[int],
+    n_model_heads: int,
+) -> dict[str, Any]:
+    """Resolve ``--heads``.
+
+    ``all`` knocks out every head at each selected layer. ``none`` skips knockout. A file path
+    selects top-k ``(layer, head)`` cells. A missing file with ``k > 0`` is a count-only estimate.
+    """
+    text = (spec or "all").strip()
+    if text in ("", "all"):
+        return {
+            "mode": "all", "n_heads": int(n_model_heads), "head_cells": False, "cells": None,
+            "note": f"all {n_model_heads} heads at each layer",
+        }
+    if text in ("none", "0"):
+        return {"mode": "none", "n_heads": 0, "head_cells": False, "cells": [], "note": "no head knockout"}
+    path = Path(text)
+    if not path.is_file():
+        if k > 0:
+            return {
+                "mode": "count", "n_heads": int(k), "head_cells": True, "cells": None,
+                "note": f"{path} not found; costing the top {k} (layer, head) cells",
+            }
+        raise ValueError(f"heads file not found: {path}")
+    cells = select_head_cells(path, k=k, layers=layers, n_model_heads=n_model_heads)
+    return {
+        "mode": "cells", "n_heads": len(cells), "head_cells": True, "cells": cells,
+        "note": f"{len(cells)} (layer, head) cells from {path}",
+    }
+
+
+def resolve_grid(
+    cfg: Mapping[str, Any],
+    *,
+    layers: str | None,
+    n_pairs: int,
+    sites: str | None,
+    loci: str | None,
+    directions: str | None,
+    heads: str | None,
+    heads_k: int,
+    n_model_layers: int,
+    n_model_heads: int,
+    measured_pairs: int | None = None,
+) -> dict[str, Any]:
+    """The patch and knockout grid shared by ``plan`` and ``run``."""
+    layer_spec = layers if layers not in (None, "") else str(cfg.get("layers") or "all")
+    layer_ids = _layers_of(layer_spec, n_model_layers)
+    if not layer_ids:
+        raise ValueError(f"layers {layer_spec!r} selects nothing in 0..{n_model_layers - 1}")
+    site_names = parse_names(sites if sites not in (None, "") else cfg.get("sites"), SITES, "sites")
+    locus_names = parse_names(loci if loci not in (None, "") else cfg.get("loci"), LOCI, "loci")
+    direction_names = parse_names(
+        directions if directions not in (None, "") else cfg.get("directions"), DIRECTIONS, "directions",
+    )
+    if n_pairs > 0:
+        pairs_n = int(n_pairs)
+    elif measured_pairs:
+        pairs_n = int(measured_pairs)
+    else:
+        pairs_n = int(cfg.get("n_pairs") or 0)
+    head_spec = heads if heads not in (None, "") else str(cfg.get("heads") or "all")
+    chosen = head_plan(head_spec, k=heads_k, layers=layer_ids, n_model_heads=n_model_heads)
+    return {
+        "layers": layer_ids,
+        "layer_spec": layer_spec,
+        "sites": site_names,
+        "loci": locus_names,
+        "directions": direction_names,
+        "n_pairs": pairs_n,
+        "heads": chosen,
+    }
+
+
+def _budget_kwargs(cfg: Mapping[str, Any]) -> dict[str, float]:
+    budget = cfg.get("budget") or {}
+    return {
+        "peak_tflops": float(budget.get("peak_tflops", 312.0)),
+        "mfu": float(budget.get("mfu", 0.35)),
+        "seconds_per_pass_overhead": float(budget.get("seconds_per_pass_overhead", 0.03)),
+        "setup_hours": float(budget.get("setup_hours", 0.5)),
+        "rupees_per_hour": float(budget.get("rupees_per_hour", RUPEES_PER_HOUR)),
+        "gst": float(budget.get("gst", GST)),
+    }
+
+
 def plan_lines(
     model_name: str,
     *,
     n_pairs: int,
     prompt_tokens: float,
+    n_layers: int | None = None,
+    n_heads: int | None = None,
     n_sites: int = 2,
     n_directions: int = 2,
     n_loci: int = 2,
+    head_cells: bool = False,
+    budget: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     facts = model_facts(model_name)
+    money = _budget_kwargs({"budget": budget or {}})
     cost = mechanism_cost(
         n_pairs=n_pairs,
-        n_layers=int(facts["n_layers"]),
-        n_heads=int(facts["n_heads"]),
+        n_layers=int(facts["n_layers"] if n_layers is None else n_layers),
+        n_heads=int(facts["n_heads"] if n_heads is None else n_heads),
         n_params=float(facts["n_params"]),
         prompt_tokens=prompt_tokens,
         n_sites=n_sites,
         n_directions=n_directions,
         n_loci=n_loci,
+        head_cells=head_cells,
+        **money,
     )
     title = f"{facts['name']}  {facts['hf_id']}@{facts['revision'][:12]}"
     return cost, format_cost(cost, title)
 
 
-def gpu_commands(score_configs: Sequence[str], mech_config: str, model: str | None = None) -> list[str]:
+def _shell_arg(value: str) -> str:
+    if value and all(ch.isalnum() or ch in "._,/:-" for ch in value):
+        return value
+    return "'" + value.replace("'", "'\"'\"'") + "'"
+
+
+def _run_flags(grid: Mapping[str, Any], *, heads_spec: str, heads_k: int, n_pairs_flag: int) -> str:
+    """Flags that make the printed GPU command match this grid. Defaults are omitted."""
+    parts: list[str] = []
+    if str(grid["layer_spec"]) not in ("", "all"):
+        parts.append(f"--layers {grid['layer_spec']}")
+    if list(grid["sites"]) != list(SITES):
+        parts.append("--sites " + ",".join(grid["sites"]))
+    if list(grid["loci"]) != list(LOCI):
+        parts.append("--loci " + ",".join(grid["loci"]))
+    if list(grid["directions"]) != list(DIRECTIONS):
+        parts.append("--directions " + ",".join(grid["directions"]))
+    if n_pairs_flag > 0:
+        parts.append(f"--n-pairs {n_pairs_flag}")
+    if heads_spec not in ("", "all"):
+        parts.append("--heads " + _shell_arg(heads_spec))
+        if heads_k > 0 and grid["heads"]["mode"] in ("cells", "count"):
+            parts.append(f"--heads-k {heads_k}")
+    return (" " + " ".join(parts)) if parts else ""
+
+
+def gpu_commands(
+    score_configs: Sequence[str], mech_config: str, model: str | None = None, run_flags: str = "",
+) -> list[str]:
     """The CUDA commands. They are printed, not executed, by the CPU dry run.
 
     No ``--offline``: a fresh machine downloads the pinned revision.
     """
     del score_configs
     mech_out = "store/runs/" + Path(mech_config).stem
-    run = f"uv run rc exec-status run --config {mech_config} --device cuda --out {mech_out}"
+    run = f"uv run rc exec-status run --config {mech_config} --device cuda --out {mech_out}{run_flags}"
     if model:
         run += f" --model {model}"
     return [
@@ -437,39 +634,78 @@ def plan_cmd(
         dir_okay=False,
     ),
     models: str = typer.Option(
-        "qwen3-4b,qwen3-4b-base,qwen3-0.6b,qwen3-1.7b,qwen3-8b",
+        "qwen3-4b",
         "--models",
-        help="Comma-separated model names to cost. The run command uses --model or the config model.",
+        help="Comma-separated model names to cost. Default: qwen3-4b.",
     ),
     model: str | None = typer.Option(
         None, "--model", help="Model config for the run command. Default: the campaign model (qwen3-4b).",
     ),
+    layers: str = typer.Option("", "--layers", help="Layer spec, for example 16-27. Default: config, or all."),
+    heads: str = typer.Option(
+        "", "--heads",
+        help="all, none, or a cells.parquet from e2 conflict-heads. Default: config, or all.",
+    ),
+    heads_k: int = typer.Option(
+        0, "--heads-k", help="Top-k (layer, head) cells from --heads, ranked by |effect|.",
+    ),
+    n_pairs: int = typer.Option(0, "--n-pairs", help="Cap pairs. 0 uses the items file, else the config."),
+    sites: str = typer.Option("", "--sites", help="Comma-separated resid,attn. Default: config."),
+    loci: str = typer.Option("", "--loci", help="Comma-separated condition,assign. Default: config."),
+    directions: str = typer.Option(
+        "", "--directions", help="Comma-separated live_into_dead,dead_into_live. Default: config.",
+    ),
 ) -> None:
     """Print step-4 GPU hours and rupees. Load no weights."""
     cfg = _read_yaml(config)
-    n_pairs = int(cfg.get("n_pairs") or 144)
     prompt_tokens = float(cfg.get("prompt_tokens") or 70)
+    measured_pairs = None
     items = cfg.get("items")
     if items and Path(str(items)).exists():
         pairs = group_pairs(load_exec_records(items))
         if pairs:
-            n_pairs = len(pairs)
-            totals = [
-                float((p["live"].v3 or {}).get("token_total_live") or 0)
-                for p in pairs
-            ]
+            measured_pairs = len(pairs)
+            totals = [float((p["live"].v3 or {}).get("token_total_live") or 0) for p in pairs]
             measured = [t for t in totals if t > 0]
             if measured:
                 prompt_tokens = sum(measured) / len(measured)
-    n_sites = len(cfg.get("sites") or SITES)
-    n_loci = len(cfg.get("loci") or LOCI)
-    n_directions = len(cfg.get("directions") or DIRECTIONS)
+    names = [part.strip() for part in models.split(",") if part.strip()]
+    if not names:
+        raise typer.BadParameter("--models is empty")
+    try:
+        first = model_facts(names[0])
+        grid = resolve_grid(
+            cfg, layers=layers, n_pairs=n_pairs, sites=sites, loci=loci, directions=directions,
+            heads=heads, heads_k=heads_k, n_model_layers=int(first["n_layers"]),
+            n_model_heads=int(first["n_heads"]), measured_pairs=measured_pairs,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     typer.echo("exec_status mechanism dry run (nothing is loaded or written)")
-    typer.echo(f"grid  sites {n_sites}  loci {n_loci}  directions {n_directions}  pairs {n_pairs}")
-    for name in [part.strip() for part in models.split(",") if part.strip()]:
+    typer.echo(
+        f"grid  sites {','.join(grid['sites'])} ({len(grid['sites'])})  "
+        f"loci {','.join(grid['loci'])} ({len(grid['loci'])})  "
+        f"directions {','.join(grid['directions'])} ({len(grid['directions'])})  "
+        f"pairs {grid['n_pairs']}  layers {grid['layer_spec']} ({len(grid['layers'])})  "
+        f"heads {grid['heads']['note']}"
+    )
+    budget = cfg.get("budget") or {}
+    for name in names:
+        facts = model_facts(name)
+        try:
+            model_grid = resolve_grid(
+                cfg, layers=layers, n_pairs=n_pairs, sites=sites, loci=loci, directions=directions,
+                heads=heads, heads_k=heads_k, n_model_layers=int(facts["n_layers"]),
+                n_model_heads=int(facts["n_heads"]), measured_pairs=measured_pairs,
+            )
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        chosen = model_grid["heads"]
         _cost, lines = plan_lines(
-            name, n_pairs=n_pairs, prompt_tokens=prompt_tokens,
-            n_sites=n_sites, n_directions=n_directions, n_loci=n_loci,
+            name, n_pairs=int(model_grid["n_pairs"]), prompt_tokens=prompt_tokens,
+            n_layers=len(model_grid["layers"]), n_heads=int(chosen["n_heads"]),
+            n_sites=len(model_grid["sites"]), n_directions=len(model_grid["directions"]),
+            n_loci=len(model_grid["loci"]), head_cells=bool(chosen["head_cells"]), budget=budget,
         )
         for line in lines:
             typer.echo(line)
@@ -478,8 +714,9 @@ def plan_cmd(
                            if not p.name.startswith("exec_status_mech"))
     typer.echo("GPU commands (not run here)")
     mech = str(config if config.is_absolute() else config)
+    flags = _run_flags(grid, heads_spec=heads or str(cfg.get("heads") or "all"), heads_k=heads_k, n_pairs_flag=n_pairs)
     run_model = model or str(cfg.get("model") or "")
-    for line in gpu_commands(score_configs, mech, run_model if model else None):
+    for line in gpu_commands(score_configs, mech, run_model if model else None, flags):
         typer.echo(f"  {line}")
 
 
@@ -489,8 +726,21 @@ def run_cmd(
     out: Path = typer.Option(..., "--out"),  # noqa: B008
     device: str = typer.Option("cuda", "--device"),
     offline: bool = typer.Option(False, "--offline"),
-    max_pairs: int = typer.Option(0, "--max-pairs", help="0 means every pair."),
-    layers: str = typer.Option("all", "--layers"),
+    max_pairs: int = typer.Option(0, "--max-pairs", help="0 means every pair. Overridden by --n-pairs."),
+    n_pairs: int = typer.Option(0, "--n-pairs", help="Cap pairs. 0 uses --max-pairs, else every pair."),
+    layers: str = typer.Option("", "--layers", help="Layer spec, for example 16-27. Default: config, or all."),
+    heads: str = typer.Option(
+        "", "--heads",
+        help="all, none, or a cells.parquet from e2 conflict-heads. Default: config, or all.",
+    ),
+    heads_k: int = typer.Option(
+        0, "--heads-k", help="Top-k (layer, head) cells from --heads, ranked by |effect|.",
+    ),
+    sites: str = typer.Option("", "--sites", help="Comma-separated resid,attn. Default: config."),
+    loci: str = typer.Option("", "--loci", help="Comma-separated condition,assign. Default: config."),
+    directions: str = typer.Option(
+        "", "--directions", help="Comma-separated live_into_dead,dead_into_live. Default: config.",
+    ),
     model: str | None = typer.Option(None, "--model", help="Model config, replacing the campaign model."),
 ) -> None:
     """Run patch, probe, and head knockout. Downloads the pinned revision unless --offline."""
@@ -500,23 +750,50 @@ def run_cmd(
     facts_name = model or str(cfg["model"])
     items = Path(str(cfg["items"]))
     pairs = group_pairs(load_exec_records(items))
-    if max_pairs > 0:
-        pairs = pairs[:max_pairs]
+    cap = n_pairs if n_pairs > 0 else max_pairs
+    if cap > 0:
+        pairs = pairs[:cap]
     if not pairs:
         raise typer.BadParameter(f"no exec_status pairs in {items}")
+    facts = model_facts(facts_name)
+    try:
+        grid = resolve_grid(
+            cfg, layers=layers, n_pairs=len(pairs), sites=sites, loci=loci, directions=directions,
+            heads=heads, heads_k=heads_k, n_model_layers=int(facts["n_layers"]),
+            n_model_heads=int(facts["n_heads"]),
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    chosen = grid["heads"]
+    if chosen["mode"] == "count":
+        raise typer.BadParameter(chosen["note"])
     mcfg = load_cfg(facts_name, device=device)
-    manifest = write_manifest(out, {**cfg, "command": "exec-status run", "device": device, "n_pairs": len(pairs)})
     loaded = load(mcfg, local_files_only=offline)
-    layer_ids = _layers_of(layers, loaded.n_layers)
-    summary = run_all(loaded, pairs, out, layers=layer_ids, prompt_id=str(cfg.get("prompt_id") or "P1b"),
-                      echo=typer.echo)
+    manifest = write_manifest(out, {
+        **cfg, "command": "exec-status run", "device": device, "n_pairs": len(pairs),
+        "layers": grid["layers"], "sites": grid["sites"], "loci": grid["loci"],
+        "directions": grid["directions"], "heads": chosen["note"],
+    })
+    summary = run_all(
+        loaded, pairs, out, layers=grid["layers"], prompt_id=str(cfg.get("prompt_id") or "P1b"),
+        sites=grid["sites"], loci=grid["loci"], directions=grid["directions"],
+        heads=None if chosen["mode"] == "all" else list(chosen["cells"]), echo=typer.echo,
+    )
     (out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     finish_manifest(manifest)
     typer.echo(f"wrote {out} ({summary['n_pairs']} pairs)")
 
 
-def run_all(loaded, pairs, out: Path, *, layers: Sequence[int], prompt_id: str, echo: Callable[[str], None] = print) -> dict[str, Any]:
-    """Capture once per program, patch, fit the probe, then knock out heads."""
+def run_all(
+    loaded, pairs, out: Path, *, layers: Sequence[int], prompt_id: str,
+    sites: Sequence[str] = SITES, loci: Sequence[str] = LOCI, directions: Sequence[str] = DIRECTIONS,
+    heads: Sequence[tuple[int, int]] | None = None, echo: Callable[[str], None] = print,
+) -> dict[str, Any]:
+    """Capture once per program, patch the requested grid, fit the probe, then knock out heads.
+
+    ``heads`` None knocks out every head at each selected layer. An empty list skips knockout.
+    A list of ``(layer, head)`` cells knocks out only those cells.
+    """
     out.mkdir(parents=True, exist_ok=True)
     probe_x: list[np.ndarray] = []
     probe_y: list[int] = []
@@ -524,6 +801,20 @@ def run_all(loaded, pairs, out: Path, *, layers: Sequence[int], prompt_id: str, 
     patch_path = out / "patch.jsonl"
     head_path = out / "heads.jsonl"
     n_patch = n_head = 0
+    site_names = list(sites)
+    locus_names = list(loci)
+    direction_names = set(directions)
+    capture_sites_needed = list(dict.fromkeys([*site_names, "resid"]))
+    span_loci = list(dict.fromkeys([*locus_names, "assign", "condition"]))
+    head_pairs: list[tuple[int, int]]
+    if heads is None:
+        head_pairs = [(int(layer), head) for layer in layers for head in range(int(loaded.n_heads))]
+    else:
+        head_pairs = [(int(layer), int(head)) for layer, head in heads]
+    patch_directions = (
+        ("live_into_dead", "live", "dead"),
+        ("dead_into_live", "dead", "live"),
+    )
     for index, pair in enumerate(pairs):
         live, dead = pair["live"], pair["dead"]
         v = int(live.v3["v"])
@@ -533,10 +824,10 @@ def run_all(loaded, pairs, out: Path, *, layers: Sequence[int], prompt_id: str, 
         spans = {}
         for role, rec in (("live", live), ("dead", dead)):
             ids[role] = _prompt_ids(loaded.tok, rec.item.program, prompt_id)
-            captured[role] = capture_sites(loaded, ids[role], layers)
+            captured[role] = capture_sites(loaded, ids[role], layers, capture_sites_needed)
             spans[role] = {
                 locus: _span(loaded.tok, rec.item.program, "assign" if locus == "assign" else "condition", prompt_id)
-                for locus in LOCI
+                for locus in span_loci
             }
             last = spans[role]["assign"][-1]
             resid_rows = []
@@ -546,16 +837,17 @@ def run_all(loaded, pairs, out: Path, *, layers: Sequence[int], prompt_id: str, 
             probe_x.append(np.stack(resid_rows, axis=0))
             probe_y.append(1 if role == "live" else 0)
             probe_fam.append(str(rec.item.family_id))
-        for locus in LOCI:
+        for locus in locus_names:
             live_pos, dead_pos = spans["live"][locus], spans["dead"][locus]
             if not live_pos or len(live_pos) != len(dead_pos):
                 continue
             for layer in layers:
-                for site in SITES:
-                    for direction, src, tgt, src_pos, tgt_pos in (
-                        ("live_into_dead", "live", "dead", live_pos, dead_pos),
-                        ("dead_into_live", "dead", "live", dead_pos, live_pos),
-                    ):
+                for site in site_names:
+                    for direction, src, tgt in patch_directions:
+                        if direction not in direction_names:
+                            continue
+                        src_pos = spans[src][locus]
+                        tgt_pos = spans[tgt][locus]
                         values = captured[src][(site, layer)][0, src_pos]
                         with _patched(loaded, layer, site, tgt_pos, values):
                             graded = graded_continuations(loaded, ids[tgt], v, baseline)
@@ -571,17 +863,16 @@ def run_all(loaded, pairs, out: Path, *, layers: Sequence[int], prompt_id: str, 
             queries, keys = spans[role]["assign"], spans[role]["condition"]
             if not queries or not keys:
                 continue
-            for layer in layers:
-                for head in range(int(loaded.n_heads)):
-                    with _head_block(loaded, layer, head, queries, keys):
-                        graded = graded_continuations(loaded, ids[role], v, baseline)
-                    row = {
-                        "pair_id": rec.pair_id, "family_id": rec.item.family_id, "tier": rec.v3["tier"],
-                        "role": role, "layer": int(layer), "head": int(head), **graded,
-                    }
-                    with head_path.open("a", encoding="utf-8") as fh:
-                        fh.write(json.dumps(row, sort_keys=True) + "\n")
-                    n_head += 1
+            for layer, head in head_pairs:
+                with _head_block(loaded, layer, head, queries, keys):
+                    graded = graded_continuations(loaded, ids[role], v, baseline)
+                row = {
+                    "pair_id": rec.pair_id, "family_id": rec.item.family_id, "tier": rec.v3["tier"],
+                    "role": role, "layer": int(layer), "head": int(head), **graded,
+                }
+                with head_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(row, sort_keys=True) + "\n")
+                n_head += 1
         echo(f"pair {index + 1}/{len(pairs)}")
     acts = np.stack(probe_x, axis=0) if probe_x else np.zeros((0, len(layers), 1))
     probe_rows = probe_layers(acts, np.asarray(probe_y), probe_fam) if probe_x else []

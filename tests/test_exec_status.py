@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 import yaml
@@ -21,6 +23,7 @@ from rc.exp.exec_status import (
     mechanism_cost,
     mechanism_forwards,
     model_facts,
+    select_head_cells,
 )
 from rc.gen.exec_status import (
     TIERS,
@@ -152,6 +155,80 @@ def test_mechanism_cost_uses_gst_and_forward_counts():
     cost = mechanism_cost(n_pairs=144, n_layers=36, n_heads=32, n_params=4.0e9, prompt_tokens=70)
     assert cost["rupees_with_gst"] == pytest.approx(cost["rupees_before_gst"] * 1.18)
     assert cost["hours"] > 0
+    skipped = mechanism_forwards(120, 12, 0, n_sites=2, n_directions=1, n_loci=2)
+    assert skipped["heads"] == 0
+    assert skipped["patch"] == 120 * 12 * 2 * 1 * 2
+    cells = mechanism_forwards(120, 12, 32, n_sites=2, n_directions=1, n_loci=2, head_cells=True)
+    assert cells["heads"] == 120 * 2 * 32
+    assert cells["total"] < mechanism_forwards(120, 12, 32, n_sites=2, n_directions=1, n_loci=2)["total"]
+
+
+def _total_hours(output: str) -> float:
+    found = re.findall(r"total (\d+\.\d+)", output)
+    assert found, output
+    return float(found[-1])
+
+
+def test_select_head_cells_ranks_inside_the_layer_window(tmp_path: Path):
+    frame = pd.DataFrame({
+        "layer": [19, 20, 30, 22, 19],
+        "head": [0, 1, 2, 3, 0],
+        "effect": [0.9, -0.4, 5.0, 0.2, 0.9],
+    })
+    path = tmp_path / "cells.parquet"
+    frame.to_parquet(path)
+    # Layer 30 is outside 16-27. The two layer-19 rows average |effect| to 0.9, ahead of layer 20.
+    chosen = select_head_cells(path, k=2, layers=list(range(16, 28)), n_model_heads=32)
+    assert chosen == [(19, 0), (20, 1)]
+
+
+def test_shrunk_mechanism_plan_is_under_two_hours(tmp_path: Path):
+    full = CliRunner().invoke(app, ["exec-status", "plan", "--models", "qwen3-4b"])
+    assert full.exit_code == 0, full.output
+    assert _total_hours(full.output) > 10
+
+    base = [
+        "exec-status", "plan", "--models", "qwen3-4b",
+        "--layers", "16-27", "--sites", "resid,attn", "--loci", "condition,assign",
+        "--directions", "live_into_dead", "--n-pairs", "120",
+    ]
+    patches = CliRunner().invoke(app, [*base, "--heads", "none"])
+    assert patches.exit_code == 0, patches.output
+    assert "heads 0" in patches.output
+    assert "no head knockout" in patches.output
+    assert _total_hours(patches.output) < 2
+    assert "--layers 16-27" in patches.output
+    assert "--heads none" in patches.output
+    assert "--n-pairs 120" in patches.output
+    assert "--directions live_into_dead" in patches.output
+    assert "--offline" not in patches.output
+
+    missing = tmp_path / "e2_conflict_heads" / "cells.parquet"
+    counted = CliRunner().invoke(app, [*base, "--heads", str(missing), "--heads-k", "32"])
+    assert counted.exit_code == 0, counted.output
+    assert "not found" in counted.output
+    assert "heads 7,680" in counted.output
+    assert "heads 32 cells" in counted.output
+    assert _total_hours(counted.output) < 2
+    assert "--heads-k 32" in counted.output
+
+    frame = pd.DataFrame({
+        "layer": list(range(19, 25)) * 8,
+        "head": [h for h in range(8) for _ in range(6)],
+        "effect": [float(i + 1) for i in range(48)],
+    })
+    # 6 layers x 8 heads. Top 3 by |effect| are the last three rows of the construction.
+    path = tmp_path / "cells.parquet"
+    frame.to_parquet(path)
+    top = select_head_cells(path, k=3, layers=list(range(16, 28)), n_model_heads=32)
+    assert len(top) == 3
+    present = CliRunner().invoke(app, [*base, "--heads", str(path), "--heads-k", "3"])
+    assert present.exit_code == 0, present.output
+    assert "heads 720" in present.output  # 120 pairs * 2 programs * 3 cells
+    assert _total_hours(present.output) < 2
+
+    refused = CliRunner().invoke(app, ["exec-status", "plan", "--models", "qwen3-4b", "--directions", "sideways"])
+    assert refused.exit_code != 0
 
 
 def test_probe_separates_executed_from_not():
