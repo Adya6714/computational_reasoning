@@ -1,8 +1,0 @@
-{
-  "epochs": 4,
-  "label": "toy, tiny trained model, synthetic (harness validation)",
-  "model": "tiny-neox-4L-128d",
-  "n_train": 3000,
-  "name": "e5b_tiny_harness_validation",
-  "seed": 5
-}

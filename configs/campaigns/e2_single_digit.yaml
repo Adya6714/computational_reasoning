@@ -1,0 +1,32 @@
+# E2 single-digit path. Builds from store/dev_v3_single_digit and uses graded scoring as the primary readout.
+# Config only. This file does not edit the preregistration and does not freeze anything.
+#
+# A preregistration for this path would need to fix:
+# - the item set: store/dev_v3_single_digit, generator e0-items-v3 --single-digit, n 1920, seed 302
+# - the triad rule: recipient is a noted item; D1 is its no-note twin; D2 and D3 are later noted items with a different answer
+# - the primary readout: first_token_transfer and log_odds_donor_vs_recipient, with exact match secondary
+# - the patch site: residual stream at pos_pre_answer, donor D2 into the recipient, every layer
+# - the model pin: Qwen3-4B revision 1cfa9a7208912126459214e8b04321603b3df60c, prompt P1b
+# - the sample size, inclusion rule, family-cluster interval, and the success threshold
+# - the freeze name and spend approval, which this config does not create
+#
+#   uv run rc gen e0-items-v3 --config configs/gen/e0_dev_v3.yaml --single-digit --n 1920 --seed 302 \
+#       --out store/dev_v3_single_digit --dry-run
+#   uv run rc e2 single-digit-triads --items store/dev_v3_single_digit --out store/dev_v3_single_digit_triads
+#   uv run rc e2 single-digit --config configs/campaigns/e2_single_digit.yaml --dry-run
+#   uv run rc e2 single-digit --config configs/campaigns/e2_single_digit.yaml --device cuda --out store/runs/e2_single_digit
+
+experiment: e2_single_digit
+model: qwen3-4b
+prompt_id: P1b
+device: cuda
+seed: 302
+max_new_tokens: 8
+items: store/dev_v3_single_digit
+triads: store/dev_v3_single_digit_triads/triads_e2_single_digit.jsonl.zst
+layers: "0-35"
+n_units: 1920
+primary_readout: [first_token_transfer, log_odds_donor_vs_recipient]
+cost:
+  rupees_per_gpu_hour: 84.0
+  gst: 0.18

@@ -1,0 +1,52 @@
+# E2 test run on Qwen3-4B at the frozen site (runbook S7.7). Needs the G1 freeze covering prereg/sites.yaml.
+# The sealed units are opened only through rc.analysis.sealed.open_test; triads_file names the file inside it.
+# G0-v2 test triads use a distinct sealed name so this run cannot open the old long-program file.
+# PI creates them (writes sealed files and ledger hashes; do not run from an agent lane):
+#
+#   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split test \
+#       --families 100 --per-family 5 --seed 0 --out store/test_v2 --no-traces
+#
+# That writes short_v2_triads.jsonl.zst (sealed_prefix short_v2_ on the v2 generator). e2 test
+# refuses any other name, including the old long-program triads_e2.jsonl.zst.
+# Selection keeps per_family 3 rendered-operator units per test family (about 300 units).
+#
+#   uv run rc e2 write-sites --run store/runs/e2_big_loc_refit
+#   uv run rc e2 test --config configs/campaigns/e2_test.yaml --freeze G1 --out store/runs/e2_test --dry-run
+#   uv run rc e2 test --config configs/campaigns/e2_test.yaml --freeze G1 \
+#       --das-from store/runs/e2_big_loc_refit/das --out store/runs/e2_test
+#
+# --das-from is required when the frozen primary site is DAS. The test applies that frozen basis
+# and refuses to refit. Unstripped E2 program text is kept (PI deviation note).
+
+experiment: e2
+model: qwen3-4b
+prompt_id: P1b
+thresholds_file: prereg/thresholds_v2_proposed.yaml
+gen_config: configs/gen/tier1_short_v2.yaml
+device: cuda
+seed: 0
+filter_recipients: true
+per_family: 3
+pick: 1
+test_families: 100
+
+triads_file: short_v2_triads.jsonl.zst
+random_seeds: 20
+non_candidate_lines: [note_1, snap]
+max_rows: 64
+max_new_tokens: 8
+
+# Same train units and DAS settings as the dev localize, so --das-from hash checks can run.
+train_units: store/train_v2/e2_units/triads_e2_train.jsonl.zst
+das:
+  top_sites: 5
+  ranks: [1, 4, 16]
+  lr: 1.0e-3
+  batch_size: 32
+  steps: 200
+
+cost:
+  n_test_units: 300
+  instances: 1
+  setup_hours_per_instance: 0.17
+  rupees_per_gpu_hour: 84.0

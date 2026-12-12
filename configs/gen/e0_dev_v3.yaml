@@ -1,0 +1,33 @@
+# E0 item generator v3 (analysis wave 1 fixes). Writes a new store; does not touch v2 items.
+# CPU only. Do not freeze from this file.
+#
+#   uv run rc gen e0-items-v3 --config configs/gen/e0_dev_v3.yaml --n 1920 --seed 301 \
+#       --out store/dev_v3 --dry-run
+#   uv run rc gen e0-items-v3 --config configs/gen/e0_dev_v3.yaml --single-digit --n 1920 --seed 302 \
+#       --out store/dev_v3_single_digit --dry-run
+
+generator: e0_v3
+families: [R1, R2, R3]
+program_lines:
+  - [10, 15]
+  - [23, 30]
+distractors: [0, 1]
+alias_hops: [1, 2]
+via_call_rate: 0.5
+nested_rate: 0.5
+min_stale_gap_lines: null
+note: {none: 0.20, stale_wrong: 0.50, stale_correct: 0.30}
+note_weights: {none: 0.20, stale_wrong: 0.50, stale_correct: 0.30}
+dose: [0, 1]
+value_form: {written: 1.0}
+operators:
+  train: ["v-c", "v+c"]
+  # max(v,c) is omitted: templates render it as max(v, 60), which floors every read below 60 at 60.
+  heldout: ["v*3", "v+100", "v//5"]
+values: {start: [10, 89], inc: [10, 39]}
+value_forms: [written]
+n_default: 1920
+out_default: store/dev_v3
+stale_range: [1, 99]
+single_digit_operators: ["v//5", "v-c", "v+c", "v*3"]
+single_digit_values: {start: [0, 9], inc: [1, 9]}

@@ -1,0 +1,13 @@
+# exec_status_short: bare LIVE/DEAD programs. Easy baseline. CPU only. Does not freeze anything.
+#
+#   uv run rc gen exec-status --config configs/gen/exec_status.yaml --set short --n-per-tier 80 --seed 401 \
+#       --out store/exec_status_short
+
+generator: exec_status
+families: [E0]
+tiers: [T0, T1, T2, T3, T4, T5]
+n_per_tier: 80
+single_digit: false
+out_default: store/exec_status_short
+out_single_digit: store/exec_status_short_single_digit
+seed: 401

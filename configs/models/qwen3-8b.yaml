@@ -1,0 +1,18 @@
+# Qwen3-8B (post-trained). HF id and revision verified 2026-12-11.
+# config.json: 36 layers, hidden 4096, 32 query heads, 8 KV heads. Model card: 8.2B.
+name: qwen3-8b
+hf_id: Qwen/Qwen3-8B
+revision: b968826d9c46dd6066d109eabc6255188de91218
+tokenizer_revision: b968826d9c46dd6066d109eabc6255188de91218
+dtype: bfloat16
+enable_thinking: false
+max_new_tokens: 8
+family: qwen3
+layers_path: model.layers
+n_layers: 36
+hidden_size: 4096
+n_heads: 32
+n_kv_heads: 8
+n_params: 8.2e9
+chat_template: non_thinking
+device: cuda

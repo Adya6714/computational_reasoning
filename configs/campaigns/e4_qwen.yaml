@@ -1,0 +1,124 @@
+# E4 train-for-recovery, Qwen3-4B (design E4, runbook S9.9–S9.14).
+# Price it before any GPU launch. Nothing here loads a model:
+#
+#   uv run rc analyse arms --config configs/campaigns/e4_qwen.yaml --dry-run
+#
+# Training items come only from the train split, via rc gen items. Never dev or test:
+#
+#   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split train \
+#       --families 60 --per-family 25 --out store/train_v2 --no-traces
+#   uv run rc gen e4-items --items store/train_v2 --out store/train_v2/e4_items.jsonl
+#
+# That writes store/train_v2/items.jsonl.zst. E4 training reads the E4 item schema
+# (id, context, question, answer, options, entity, entities) at the path below,
+# built from that train file only. Each item has exactly 3 candidate keys.
+# Cue-free test families stay sealed until G2 is signed. S9.13 dev gate items are
+# a separate cue-free file, never mixed with training:
+#
+#   uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split dev \
+#       --families 50 --per-family 8 --seed 303 --out store/dev_v2_gate --no-traces
+#   uv run rc gen e4-items --split dev --n 500 --seed 303 --items store/dev_v2_gate \
+#       --e2-units store/dev_v2/e2_units/triads_e2.jsonl.zst \
+#       --out store/dev_v2/e4_gate_items.jsonl
+#
+# `grid` is the campaign. `rc e4 train` launches exactly these runs (never the cartesian product).
+
+experiment: e4
+model: qwen3-4b
+prompt_id: P1b
+device: cuda
+local_files_only: false
+
+item_split: train
+items: ../../store/train_v2/e4_items.jsonl
+eval_items: ../../store/dev_v2/e4_gate_items.jsonl
+items_n: 6000
+items_gen: "uv run rc gen items --config configs/gen/tier1_short_v2.yaml --split train --families 60 --per-family 25 --out store/train_v2 && uv run rc gen e4-items --items store/train_v2 --out store/train_v2/e4_items.jsonl"
+
+# SHUF draws the cue key uniformly from the item's 3 keys (rc.exp.e4_train._shuffled_entities),
+# independent of the true key, so about one third of cues are correct. Not a within-group derangement.
+shuf:
+  scheme: uniform
+  n_keys: 3
+
+# Listed for documentation / cartesian contrast only. The trainer reads `grid`.
+data_arms: [BIND, SHUF, NEUTRAL]
+module_arms: [FULL, QK, OV, MLP]
+seeds: [0, 1, 2, 3, 4]
+
+# 15 FULL x {BIND,SHUF,NEUTRAL} x seeds 0-4 + 18 {QK,OV,MLP} x {BIND,NEUTRAL} x seeds 0-2 = 33.
+# Method-1 gain per arm = BIND minus NEUTRAL within arm and seed (rc.analysis.arms).
+grid:
+  full:
+    data_arms: [BIND, SHUF, NEUTRAL]
+    module_arms: [FULL]
+    seeds: [0, 1, 2, 3, 4]
+  restricted:
+    data_arms: [BIND, NEUTRAL]
+    module_arms: [QK, OV, MLP]
+    seeds: [0, 1, 2]
+
+# PI decisions for this campaign: AdamW, 3% linear warmup, cosine decay, grad clip 1.0,
+# weight decay 0.01, alpha = 2 × rank. alpha_rule ratio keeps alpha = 2 × the restricted rank.
+lora:
+  rank: 16
+  alpha: 32
+  dropout: 0.0
+  alpha_rule: ratio
+  match_tolerance: 0.05
+
+train:
+  optimizer: AdamW
+  lr: 1.0e-4
+  epochs: 3
+  batch_size: 16
+  weight_decay: 0.01
+  warmup_fraction: 0.03
+  lr_schedule: cosine
+  grad_clip: 1.0
+  max_steps: null
+  dtype: bfloat16
+
+# Default schedule for every run (design / runbook).
+checkpoint_fractions: [0.0, 0.10, 0.25, 0.50, 1.0]
+# Direction 12: denser saves for ONE FULL-BIND seed only; other runs keep checkpoint_fractions.
+# SVD of each LoRA delta (rc.analysis.lowrank) is a cheaper stand-in for SPD on these checkpoints.
+checkpoint_dense:
+  data_arm: BIND
+  module_arm: FULL
+  seed: 0
+  every: 0.02
+  eval_n: 200          # fixed cue-free dev slice for the recovery curve
+
+gate:
+  min_parse_rate: 0.98
+  max_clean_acc_delta_points: 2.0
+  max_new_tokens: 8          # configs/models/qwen3-4b.yaml
+
+determinism:
+  steps: 50
+  data_arm: BIND
+  module_arm: FULL
+
+cost:
+  gpu: A100-40GB
+  rupees_per_gpu_hour: 84.0     # JarvisLabs on-demand, before GST (6 Dec 2026)
+  gst: 0.18
+  budget_rupees: 892            # design stage table: 9 A100 hours × Rs 84 × 1.18
+  n_params: 4.02e9
+  peak_tflops: 312              # A100 bf16
+  mfu: 0.35                     # E0 assumption; replace after the first timed E4 step
+  tokens_per_item: 600
+  flops_per_token_factor: 6     # forward and backward through the frozen base
+  design_hours_per_run: 0.25    # design stage table
+  setup_hours: 0.17
+
+dry_run:
+  n_items: 6000
+  batch_size: 16
+  epochs: 3
+
+# Printed by --dry-run.
+reference:
+  s9_12_runs: 33
+  s9_12_note: "this campaign grid: 15 FULL x {BIND,SHUF,NEUTRAL} x seeds 0-4 plus 18 {QK,OV,MLP} x {BIND,NEUTRAL} x seeds 0-2; method-1 gain = BIND minus NEUTRAL within arm and seed"

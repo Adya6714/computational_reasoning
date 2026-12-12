@@ -1,5 +1,6 @@
 """SWARM-GENERATED | role=analysis | item=6.6 | date=2026-12-04  Planted-effect and null-coverage tests."""
 import numpy as np
+
 from rc.analysis.stats import cluster_bootstrap, paired_seed_summary
 
 

@@ -1,0 +1,53 @@
+# Olmo 3 7B Think stage 3 (RLVR final). HF verified 2026-12-08: allenai/Olmo-3-7B-Think.
+# Requires transformers >= 4.57.0 (Olmo3ForCausalLM). Weight revision pinned at first GPU load.
+#
+# Digits: GPT-2 BPE; whole integers are usually one token (see olmo3-7b-think-sft.yaml).
+# Step-2 alignment check passes on this tokenizer (align rejection rate 0% on a 36-triad probe).
+#
+# Linked stage repos (README / list_repo_refs 2026-12-12): allenai/Olmo-3-7B-Think-SFT,
+# allenai/Olmo-3-7B-Think-DPO. Intermediate RLVR step_* branches on this repo: 55 (steps 25..1375).
+# The six pins below are evenly spaced by index (round(i * 54 / 5) for i = 0..5).
+
+name: olmo3-7b-think
+hf_id: allenai/Olmo-3-7B-Think
+revision: d97e442d7cc678210054dbcc9b440894d62c89a4
+tokenizer_revision: d97e442d7cc678210054dbcc9b440894d62c89a4
+stage: rlvr
+family: olmo3
+layers_path: model.layers
+n_layers: 32
+hidden_size: 4096
+n_heads: 32
+n_kv_heads: 32
+dtype: bfloat16
+enable_thinking: false
+max_new_tokens: 8
+chat_template: olmo
+device: cuda
+min_transformers: "4.57.0"
+digit_tokenization: whole_integer_bpe
+n_params: 7.0e9
+linked_repos:
+  - allenai/Olmo-3-7B-Think-SFT
+  - allenai/Olmo-3-7B-Think-DPO
+rlvr_step_counts:
+  step_branches: 55
+rlvr_checkpoints:
+  - branch: step_0025
+    step: 25
+    revision: 817b9d38d9cf462c90fcf56cad08563abd0054a0
+  - branch: step_0300
+    step: 300
+    revision: aebb789111d14ecf4c7c9c55001b1fdbea904e08
+  - branch: step_0575
+    step: 575
+    revision: 24d216748ff1d92d685311ab7614f8fc582e245a
+  - branch: step_0825
+    step: 825
+    revision: ebeabbcaab2b4a49ef13a60dd354bb6b0725bd28
+  - branch: step_1100
+    step: 1100
+    revision: f9903ff99bf60ae3eebef76446be8b6a9d443dac
+  - branch: step_1375
+    step: 1375
+    revision: 031240693eb33d302cfa8d2df76af15d2da4b579

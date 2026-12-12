@@ -1,0 +1,32 @@
+# Record-name pools for the StaleState-Py generator.
+# Three disjoint pools of 24 names. Every name is four lowercase letters, so all keys in one pool have the same
+# character length. Names are valid Python identifiers (R2 uses them as index variables) and avoid every
+# identifier the templates use and every Python keyword and builtin.
+# Each row is one name group (rc.gen.names): a family fixes one group and draws the key order inside it. The three
+# names of a group tokenize to the same number of Qwen3 tokens in every context the templates put a record name in,
+# so swapping one for another never changes a line's token count (rc.gen.align). tests/test_align.py re-checks this
+# against the pinned tokenizer. Groups were built from /usr/share/dict/propernames.
+train: [josh, judy, june,
+        hurf, kari, kate,
+        adam, alan, alex,
+        neal, neil, noam,
+        cary, clem, cory,
+        donn, jean, marc,
+        naim, nate, nhan,
+        gail, gale, gigi]
+dev: [rudy, syun, tait,
+      lisa, liza, luis,
+      kent, kiki, kirk,
+      anne, bart, bert,
+      trey, troy, tuan,
+      kylo, oleg, owen,
+      miki, milo, mott,
+      dawn, dick, drew]
+test: [dana, emma, eric,
+       juri, karl, knut,
+       mats, matt, mayo,
+       gary, greg, izzy,
+       pete, petr, piet,
+       bret, dirk, jarl,
+       beth, chet, dale,
+       bill, nick, ping]

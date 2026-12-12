@@ -1,0 +1,18 @@
+# E2 note-position sweep: residual patch at the note line, init line, and update line across layers.
+# Graded scoring is recorded beside exact match. Does not freeze anything.
+#
+#   uv run rc e2 note-position-sweep --config configs/campaigns/e2_note_sweep.yaml \
+#       --e0-results store/runs/e0_v3_qwen/results.jsonl --items store/dev_v3 \
+#       --behaviour persist --max-items 60 --dry-run
+
+experiment: e2_note_sweep
+model: qwen3-4b
+prompt_id: P1b
+device: cuda
+seed: 0
+max_new_tokens: 8
+roles: [note, init, update]
+max_items: 60
+cost:
+  rupees_per_gpu_hour: 84.0
+  gst: 0.18

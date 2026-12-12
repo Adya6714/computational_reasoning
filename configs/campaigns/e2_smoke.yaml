@@ -1,0 +1,40 @@
+# E2 smoke campaign: Pythia-70M on CPU with the worked-example fixture triads (6 dev families x 2 held-out
+# operators, 6 train families x 2 training operators for DAS). Checks plumbing only; Pythia does not solve the task.
+#
+#   uv run rc e2 sweep    --config configs/campaigns/e2_smoke.yaml --out runs/e2_smoke/sweep
+#   uv run rc e2 localize --config configs/campaigns/e2_smoke.yaml --sweep runs/e2_smoke/sweep --out runs/e2_smoke/loc
+#   uv run rc e2 estimate --config configs/campaigns/e2_smoke.yaml --measure
+#
+# Smoke overrides of the runbook settings: top_k 3 (runbook 10), DAS at 2 sites with ranks 1 and 4 for 2 epochs.
+
+experiment: e2_preflight_test
+model: pythia-70m-deduped
+prompt_id: P1b
+device: cpu
+local_files_only: true
+seed: 0
+# Pythia does not solve the task; TEST-ONLY bypass (impossible in non-preflight configs).
+filter_recipients: false
+test_only:
+  bypass_recipient_filter: true
+
+dev_units: tests/fixtures/e2_triads_dev.jsonl
+train_units: tests/fixtures/e2_triads_train.jsonl
+
+positions: [pos_update, pos_read, pos_pre_answer]
+kinds: [resid, attn, mlp]
+top_k: 3
+random_seeds: 20
+non_candidate_lines: [note_1, snap]
+max_rows: 64
+max_new_tokens: 8
+
+das:
+  top_sites: 2
+  ranks: [1, 4]
+  lr: 1.0e-2
+  batch_size: 8
+  epochs: 2
+
+cost:
+  instances: 1

@@ -1,0 +1,42 @@
+# Proposed G0-v2 numeric thresholds (copy of thresholds.yaml with settled triad_rule floors).
+# Read via triad_rule.load_thresholds(path="prereg/thresholds_v2_proposed.yaml").
+# Do not edit prereg/thresholds.yaml (G0-v2 freeze). Status remains proposed until PI freeze.
+
+status: proposed
+source: docs/design_v1.1.md and docs/runbook_v1.1.md; G0-v2 PI decisions 10 Dec 2026
+
+# Direction 4 interchange-accuracy floor; out of scope 10 Dec
+tau: null
+
+triad_rule:
+  max_unmatched_share: 0.60
+  min_primary_share: 0.30
+  min_margin: 0.0
+  mixed_alpha: 0.05
+  mixed_min_win_share: 0.25
+  mixed_min_patterns: 2
+  min_teacher_forced_agreement: 0.80
+
+stats:
+  alpha: 0.05
+  n_boot: 10000
+  n_perm: 10000
+  min_families: 5
+
+e0:
+  min_clean_acc: 0.70
+  min_persist_rate: 0.15
+  max_persist_rate: 0.60
+  min_justified_update_rate: 0.15
+  min_scorable_persist_trials: 300
+  min_dev_families: 30
+  max_other_rate: 0.20
+
+g2:
+  min_parse_rate: 0.98
+  min_clean_acc_delta_points: -2.0
+  min_recovery_gain: 0.05
+  min_recovery_gain_ci_lo: 0.0
+
+e5b:
+  max_heldout_gap: 0.10

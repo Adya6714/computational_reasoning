@@ -1,0 +1,45 @@
+# E5A campaign (runbook S9.15 and S9.16, method 2): Qwen3-4B on A100 40GB against the E4 grid.
+# Runs only if G2 and T passed. Dry-run first:
+#
+#   uv run rc e5 attrib --config configs/campaigns/e5_attrib.yaml --out store/runs/e5_attrib_dry --dry-run
+#
+# Until E4 outputs and dev triads exist, the dry run uses the dry_run counts below.
+
+experiment: e5
+model: qwen3-4b
+prompt_id: P1b
+device: cuda
+local_files_only: false
+
+e4_out: store/runs/e4          # rc e4 train --out directory of the S9.12 grid
+module_arms: [FULL]
+data_arms: null
+fractions: null                # 0, 10, 25, 50, 100% (step 0 has zero delta and is not evaluated)
+
+triads: store/dev_v2/e2_units/triads_e2.jsonl.zst   # S7.2 dev triads, held-out operators
+gen_config: configs/gen/tier1_short_v2.yaml
+site: null                     # PENDING-PI: copy the frozen primary site from prereg/sites.yaml (G1)
+target_pattern: value          # PENDING-PI: the G1 winning pattern
+free_generation: true
+max_new_tokens: null           # model config (8)
+check_tuned: true
+stitch:
+  modes: [single, drop]
+  groups: [all]
+  fractions: null              # PENDING-PI: [1.0] stitches final adapters only (see the cost estimate)
+
+cost:
+  # Estimates until S3.12 times a forward pass: 4B params x 2 FLOP x ~600 tokens is ~4.8 TFLOP per
+  # prompt, ~0.04 s at ~120 TFLOP/s effective bf16; a cached decode step reads ~8 GB of weights, ~0.01 s.
+  sec_per_seq: 0.04
+  sec_per_decode_step: 0.01
+  gen_steps: 4                 # 3 digits plus <|im_end|>
+  rupees_per_gpu_hour: 84.0    # JarvisLabs A100 40GB before GST (6 Dec 2026)
+  gst: 0.18
+  budget_rupees: 595           # design stage table: E5A 6 A100 hours x Rs 84 x 1.18
+
+dry_run:
+  n_checkpoints: 60            # 15 full-module runs x 4 non-zero fractions (S9.12)
+  n_stitch_checkpoints: 15     # used when stitch.fractions is [1.0]
+  n_triads: 240                # S7.2: 40 dev families x 3 triads x 2 held-out operators
+  n_layers: null               # from configs/models/qwen3-4b.yaml (36)

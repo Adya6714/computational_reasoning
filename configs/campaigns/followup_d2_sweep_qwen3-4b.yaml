@@ -1,0 +1,44 @@
+# Follow-up A campaign. Does not freeze anything.
+#   uv run rc run score --config configs/campaigns/followup_d2_sweep_qwen3-4b.yaml --dry-run
+#   uv run rc run score --config configs/campaigns/followup_d2_sweep_qwen3-4b.yaml --device cuda --out store/runs/followup_d2_sweep_qwen3-4b
+
+experiment: e0
+name: followup_d2_sweep_qwen3-4b
+model: qwen3-4b
+model_init: pretrained
+device: cuda
+seed: 401
+deterministic: true
+prompt_id: P1b
+enable_thinking: false
+max_new_tokens: 8
+requires_freeze: G0-v2
+
+items:
+  path: store/exec_status_sweep
+  split: dev
+  n: 16308
+  score_all: true
+  balance_by: []
+  filter: {}
+
+per_item:
+  generate: true
+  score: true
+  log_pass: false
+
+budget:
+  line: "D2 sweep qwen3-4b"
+  stop_fraction: 0.8
+  gpu: A100-80GB
+  rupees_per_hour: 84
+  gst: 0.18
+  n_params: 4020000000.0
+  peak_tflops: 312
+  mfu: 0.35
+  seconds_per_pass_overhead: 0.03
+  log_seconds_per_item: 0
+  default_prompt_tokens: 200
+  answer_tokens: 3
+  default_rivals: 2
+  setup_hours: 0.5

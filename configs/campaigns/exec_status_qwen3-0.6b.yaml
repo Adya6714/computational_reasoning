@@ -1,0 +1,50 @@
+# Score exec_status LIVE/DEAD items on Qwen3-0.6B. Does not freeze anything.
+# CPU:
+#   uv run rc run score --config configs/campaigns/exec_status_qwen3-0.6b.yaml --dry-run
+# GPU:
+#   uv run rc run score --config configs/campaigns/exec_status_qwen3-0.6b.yaml --device cuda \
+#       --out store/runs/exec_status_qwen3-0.6b
+#   uv run rc analyse exec-status --runs store/runs/exec_status_qwen3-0.6b
+
+experiment: e0
+name: exec_status_qwen3-0.6b
+model: qwen3-0.6b
+model_init: pretrained
+device: cuda
+seed: 401
+deterministic: true
+prompt_id: P1b
+enable_thinking: false
+max_new_tokens: 8
+requires_freeze: G0-v2
+gen_config: configs/gen/exec_status_v3.yaml
+gen_seed: 401
+
+items:
+  path: store/exec_status_v3
+  split: dev
+  n: 960
+  score_all: true
+  balance_by: []
+  filter: {}
+
+per_item:
+  generate: true
+  score: true
+  log_pass: false
+
+budget:
+  line: "exec_status Qwen3-0.6B"
+  stop_fraction: 0.8
+  gpu: A100-40GB
+  rupees_per_hour: 84
+  gst: 0.18
+  n_params: 600000000.0
+  peak_tflops: 312
+  mfu: 0.35
+  seconds_per_pass_overhead: 0.03
+  log_seconds_per_item: 0
+  default_prompt_tokens: 272  # measured mean LIVE tokens, exec_status_v3
+  answer_tokens: 3
+  default_rivals: 2
+  setup_hours: 0.5

@@ -1,0 +1,25 @@
+# Olmo 3 7B Think stage 2 (DPO). HF verified 2026-12-08: allenai/Olmo-3-7B-Think-DPO.
+# Requires transformers >= 4.57.0 (Olmo3ForCausalLM). Weight revision pinned at first GPU load.
+#
+# Digits: GPT-2 BPE; whole integers are usually one token (see olmo3-7b-think-sft.yaml).
+# Tokenizer encodings match the SFT and RLVR Think stages on probed integers and snippets.
+
+name: olmo3-7b-think-dpo
+hf_id: allenai/Olmo-3-7B-Think-DPO
+revision: 7b18bf927b430ff06376fdfa5610eb3b1b6a5c38
+tokenizer_revision: 7b18bf927b430ff06376fdfa5610eb3b1b6a5c38
+stage: dpo
+family: olmo3
+layers_path: model.layers
+n_layers: 32
+hidden_size: 4096
+n_heads: 32
+n_kv_heads: 32
+dtype: bfloat16
+enable_thinking: false
+max_new_tokens: 8
+chat_template: olmo
+device: cuda
+min_transformers: "4.57.0"
+digit_tokenization: whole_integer_bpe
+n_params: 7.0e9

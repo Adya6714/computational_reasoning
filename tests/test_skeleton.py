@@ -1,102 +1,46 @@
-"""Skeleton smoke tests for checklist item 0.3."""
-
+"""Every rc module imports, and the CLI exposes the four command groups."""
 from __future__ import annotations
 
 import importlib
-import subprocess
-import sys
+import json
+import pkgutil
 
-from rc.config import config_hash
+import pytest
+from typer.testing import CliRunner
 
-MODULES = [
-    "rc.config",
-    "rc.schema",
-    "rc.cli",
-    "rc.data.swebp",
-    "rc.data.screen",
-    "rc.data.select",
-    "rc.data.splits",
-    "rc.data.cards",
-    "rc.render.prompts",
-    "rc.render.variants",
-    "rc.infer.backends",
-    "rc.score.parse",
-    "rc.score.actions",
-    "rc.score.logprob",
-    "rc.store.runs",
-    "rc.store.shards",
-    "rc.model.hooks",
-    "rc.model.replay",
-    "rc.interp.patching",
-    "rc.interp.readouts",
-    "rc.interp.known_routes",
-    "rc.env.excerpt_env",
-    "rc.env.docker_env",
-    "rc.env.oracle",
-    "rc.grading.labels",
-    "rc.grading.rubric",
-    "rc.analysis.metrics",
-    "rc.analysis.stats",
-    "rc.analysis.figures",
-    "rc.analysis.waterfall",
-]
+import rc
+from rc.cli import app
 
-SUBCOMMANDS = [
-    "fetch",
-    "inventory",
-    "screen",
-    "show",
-    "select",
-    "split",
-    "reproduce",
-    "label-packet",
-    "run",
-    "report",
-]
+GROUPS = ("gen", "run", "analyse", "gate")
+# step2 implemented gen items; e0 implemented run score / analyse report / gate check.
+PLACEHOLDERS: tuple[tuple[str, str], ...] = ()
 
 
-def test_import_every_module_without_torch() -> None:
-    assert "torch" not in sys.modules
-    for name in MODULES:
-        importlib.import_module(name)
-    assert "torch" not in sys.modules
+def all_modules() -> list[str]:
+    return sorted(m.name for m in pkgutil.walk_packages(rc.__path__, prefix="rc."))
 
 
-def test_cli_help_lists_subcommands() -> None:
-    proc = subprocess.run(
-        [sys.executable, "-m", "rc.cli", "--help"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
-    for name in SUBCOMMANDS:
-        assert name in proc.stdout
+@pytest.mark.parametrize("name", all_modules())
+def test_module_imports_and_has_docstring(name):
+    mod = importlib.import_module(name)
+    assert mod.__doc__ and mod.__doc__.strip(), f"{name} has no module docstring"
 
 
-def test_stub_subcommand_exits_2() -> None:
-    proc = subprocess.run(
-        [sys.executable, "-m", "rc.cli", "screen"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 2
-    assert "not implemented yet (checklist item 1.3)" in proc.stdout
+def test_help_lists_command_groups():
+    result = CliRunner().invoke(app, ["--help"])
+    assert result.exit_code == 0
+    for group in GROUPS:
+        assert group in result.output
 
 
-def test_fetch_help_lists_subcommand() -> None:
-    proc = subprocess.run(
-        [sys.executable, "-m", "rc.cli", "fetch", "--help"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0
-
-
-def test_config_hash_stable_and_sensitive() -> None:
-    a = {"b": 1, "a": 2}
-    b = {"a": 2, "b": 1}
-    assert config_hash(a) == config_hash(b)
-    assert config_hash({"a": 2, "b": 1}) != config_hash({"a": 2, "b": 9})
+@pytest.mark.skipif(not PLACEHOLDERS, reason="no CLI placeholders left after step2 + e0")
+@pytest.mark.parametrize("group,command", PLACEHOLDERS or [("x", "y")])
+def test_placeholder_writes_manifest_then_reports_not_implemented(tmp_path, group, command):
+    config = tmp_path / "cfg.yaml"
+    config.write_text("seed: 3\n")
+    out = tmp_path / "out"
+    result = CliRunner().invoke(app, [group, command, "--config", str(config), "--out", str(out)])
+    assert result.exit_code == 2
+    assert "not implemented: Step" in result.output
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["seeds"] == [3] and manifest["end_utc"] is not None

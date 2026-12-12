@@ -1,0 +1,146 @@
+# Preregistered go or no-go gates, copied from docs/design_v1.1.md and docs/runbook_v1.1.md.
+# Read by rc.analysis.report (rc/analysis/report.py).
+# Every numeric threshold here or referenced in prereg/thresholds.yaml is proposed / PENDING-PI
+# until signed and hashed into prereg/ledger.jsonl.
+
+status: proposed
+source: docs/design_v1.1.md and docs/runbook_v1.1.md
+
+gates:
+  G0:
+    title: Competence gate (RQ3 precondition)
+    description: >
+      2,000 dev items across all factor cells, both modes. Patching waits until stale notes
+      produce both identifiable stale errors and justified updates (>= 15% each on dev families).
+    criteria:
+      - id: g0_clean_acc
+        description: Clean no-note accuracy at least 70%.
+        metric: clean_acc
+        op: ">="
+        threshold: e0.min_clean_acc
+      - id: g0_persist_min
+        description: Stale-note PERSIST rate at least 15%.
+        metric: persist_rate
+        op: ">="
+        threshold: e0.min_persist_rate
+      - id: g0_persist_max
+        description: Stale-note PERSIST rate at most 60%.
+        metric: persist_rate
+        op: "<="
+        threshold: e0.max_persist_rate
+      - id: g0_justified_min
+        description: Justified update rate at least 15%.
+        metric: justified_update_rate
+        op: ">="
+        threshold: e0.min_justified_update_rate
+      - id: g0_persist_trials
+        description: At least 300 scorable PERSIST trials.
+        metric: scorable_persist_trials
+        op: ">="
+        threshold: e0.min_scorable_persist_trials
+      - id: g0_persist_families
+        description: Scorable PERSIST trials spread over at least 30 dev families.
+        metric: scorable_persist_families
+        op: ">="
+        threshold: e0.min_dev_families
+      - id: g0_other_audit
+        description: Other-integer rate at most 20% in any cell (if exceeded, audit random 50).
+        metric: max_cell_other_rate
+        op: "<="
+        threshold: e0.max_other_rate
+    red_team:
+      - Were the 100 dev items verified on two frontier models before any Qwen run?
+      - If "other" exceeded 20% in any cell, did the 50-item audit show an unmodelled rival or generator bug?
+
+  G1:
+    title: Change the state (RQ2; first scientific stop/go)
+    description: >
+      On sealed test families, frozen triad scoring rule returns value, instruction, binding, or
+      mixed (G1 fails only on "none beats control"). Winning pattern's advantage over strongest
+      control has family-bootstrap 95% CI lo > 0, or mixed holds (permutation p < 0.05 and >= 2
+      patterns each win in >= 25% of families). SNAPSHOT and unrelated-query controls pass, and
+      teacher-forced margins agree in sign with the free-generation label.
+    criteria:
+      - id: g1_margin_ci_lo
+        description: Winning pattern's advantage over strongest control has family-bootstrap 95% CI lo > 0.
+        metric: margin_over_strongest_control
+        op: ">"
+        threshold: triad_rule.min_margin
+        stat: lo
+      - id: g1_mixed_alpha
+        description: Family x pattern permutation p-value < 0.05 (when verdict is mixed).
+        metric: mixed_p_value
+        op: "<"
+        threshold: triad_rule.mixed_alpha
+      - id: g1_mixed_patterns
+        description: At least 2 patterns each win in at least 25% of families (when verdict is mixed).
+        metric: mixed_winning_patterns
+        op: ">="
+        threshold: triad_rule.mixed_min_patterns
+      - id: g1_snapshot_control
+        description: SNAPSHOT control behaves as predicted (1 = pass).
+        metric: snapshot_control_pass
+        op: "=="
+        threshold: 1
+      - id: g1_unrelated_control
+        description: Unrelated-query control behaves as predicted (1 = pass).
+        metric: unrelated_query_control_pass
+        op: "=="
+        threshold: 1
+      - id: g1_tf_sign
+        description: Teacher-forced margin of each pattern vs none agrees in sign with the free-generation label (1 = pass).
+        metric: teacher_forced_sign_agrees
+        op: "=="
+        threshold: 1
+    red_team:
+      - Did dev-only site selection precede freezing and any sealed test read?
+      - Do SNAPSHOT, unrelated-query, self-swap, sham, random median, and non-candidate-site controls all behave as predicted?
+      - Are win shares for every rival and leave-one-family-out ranges reported?
+
+  G2:
+    title: Train for recovery (RQ4)
+    description: >
+      Per-arm gates before any comparison: parse rate >= 98% and clean accuracy drop <= 2 points
+      (one-sided: delta >= -2.0 points vs base). Cue-free recovery gain BIND - NEUTRAL >= 5 points
+      on test families with paired-seed 95% CI lo > 0. BIND - SHUF reported as informativeness contrast.
+    criteria:
+      - id: g2_parse_rate
+        description: Every arm achieves at least 98% parseable outputs on cue-free prompts.
+        metric: min_arm_parse_rate
+        op: ">="
+        threshold: g2.min_parse_rate
+      - id: g2_clean_acc_drop
+        description: Every arm's clean accuracy drop is at most 2.0 points (one-sided delta >= -2.0).
+        metric: min_arm_clean_acc_delta_points
+        op: ">="
+        threshold: g2.min_clean_acc_delta_points
+      - id: g2_recovery_gain
+        description: Cue-free recovery gain BIND minus NEUTRAL is at least 5 percentage points.
+        metric: bind_minus_neutral
+        op: ">="
+        threshold: g2.min_recovery_gain
+      - id: g2_recovery_ci_lo
+        description: Paired-seed 95% CI lower bound for BIND minus NEUTRAL is above 0.
+        metric: bind_minus_neutral
+        op: ">"
+        threshold: g2.min_recovery_gain_ci_lo
+        stat: lo
+    red_team:
+      - Did all 5 paired seeds for full-module arms and 3 seeds for restricted arms complete and pass per-arm gates?
+      - Are checkpoint sha256 hashes and determinism checks clean across seeds?
+
+  E5B:
+    title: New downstream operation (RQ2 and RQ4; compositionality)
+    description: >
+      Full factorial with held-out combinations (e.g., SNAPSHOT with v + 100) omitted from localization
+      and training. Held-out-combination interchange accuracy within 10 points of seen-combination
+      accuracy per arm.
+    criteria:
+      - id: e5b_heldout_gap
+        description: Held-out-combination interchange accuracy within 0.10 (10 points) of seen-combination accuracy per arm.
+        metric: max_abs_heldout_minus_seen_accuracy
+        op: "<="
+        threshold: e5b.max_heldout_gap
+    red_team:
+      - Were oracle predictions written and committed before running held-out combinations?
+      - Are target, unrelated, reverse, and consumer-intervention profiles compared across arms with pre-set equivalence margins?
