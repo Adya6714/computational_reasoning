@@ -30,7 +30,9 @@ app.add_typer(__import__("rc.exp.e4_train", fromlist=["app"]).app, name="e4")
 app.add_typer(__import__("rc.exp.e2_interchange", fromlist=["app"]).app, name="e2")
 app.add_typer(__import__("rc.exp.e5_attrib", fromlist=["app"]).app, name="e5")
 app.add_typer(__import__("rc.repr.cli", fromlist=["app"]).app, name="repr")
-app.add_typer(__import__("rc.exp.exec_status", fromlist=["app"]).app, name="exec-status")
+_exec_status_app = __import__("rc.exp.exec_status", fromlist=["app"]).app
+__import__("rc.exp.exec_status_repr", fromlist=["register"]).register(_exec_status_app)
+app.add_typer(_exec_status_app, name="exec-status")
 e0_app = typer.Typer(no_args_is_help=True, help="E0 competence and calibration.")
 app.add_typer(e0_app, name="e0")
 

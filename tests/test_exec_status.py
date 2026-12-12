@@ -292,8 +292,9 @@ def test_model_pins_and_olmo_stage_spacing():
 
 def test_campaigns_are_e0_and_plan_prints_rupees():
     campaigns = sorted((ROOT / "configs" / "campaigns").glob("exec_status_*.yaml"))
-    score = [p for p in campaigns if "mech" not in p.name]
+    score = [p for p in campaigns if "mech" not in p.name and "repr" not in p.name]
     assert len(score) == 22  # 16 base/stage campaigns + 6 RLVR step checkpoints
+    assert len([p for p in campaigns if "repr" in p.name]) == 3  # follow-up C D3/S1/D5/D6
     for path in score:
         cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
         e0.check_campaign(cfg)
