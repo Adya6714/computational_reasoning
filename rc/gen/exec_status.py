@@ -15,10 +15,15 @@ The oracle label is the line trace, not the source pattern: LIVE must execute th
 and print ``v``; DEAD must not execute it and must print the baseline. ``cell.start`` is a schema
 placeholder when the baseline is 0 (Tier-2 start begins at 1). The values that matter are ``v3["v"]``
 and ``v3["baseline"]``.
+
+A no-assignment twin drops the whole guard block (condition, assignment, helper) and keeps the rest;
+its oracle answer is whatever execution prints.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import random
 from collections import Counter
 from collections.abc import Sequence
@@ -41,11 +46,37 @@ TIERS: tuple[tuple[str, str], ...] = (
     ("T5", "helper_call"),
 )
 TIER_IDS = tuple(tier for tier, _slug in TIERS)
+EARLY_TIERS = ("T0", "T1", "T2", "T3")
+# Lines that belong to the gated assignment and are removed for the no-assignment twin.
+# Do not include host ``update``: in embedded v3 that tag is the real program update, not the probe.
+GUARD_TAGS = frozenset({"condition", "assign", "n", "flag", "def", "global", "gate", "call"})
 # T4 swaps two lines, so index-aligned counts differ even when the token total matches.
 SWAP_TIERS = frozenset({"T4"})
 DEFAULT_N_PER_TIER = 80
+# Pairs per factorial cell for a 95% CI half-width of about 0.08 on a Bernoulli dead-follow rate
+# (worst case p = 0.5; normal approx n = ceil((1.96 / (2 * 0.08))^2)).
+DEAD_FOLLOW_PAIRS_PER_CELL = math.ceil((1.96 / (2 * 0.08)) ** 2)
 PROMPT_ID = PROMPT_ID_P1B
 COUNT_MODEL = Path(__file__).resolve().parents[2] / "configs" / "models" / "qwen3-4b.yaml"
+
+
+def pairs_for_dead_follow_ci(half_width: float = 0.08, z: float = 1.96) -> int:
+    """Pairs per cell for a CI half-width on dead-follow at worst-case p = 0.5."""
+    if half_width <= 0 or z <= 0:
+        raise ValueError("half_width and z must be positive")
+    return int(math.ceil((z / (2 * half_width)) ** 2))
+
+
+def resolve_tiers(cfg: dict[str, Any] | None = None) -> tuple[str, ...]:
+    """Tier ids from a generator config, or the full T0-T5 list."""
+    raw = (cfg or {}).get("tiers")
+    if not raw:
+        return TIER_IDS
+    out = tuple(str(t) for t in raw)
+    unknown = [t for t in out if t not in TIER_IDS]
+    if unknown:
+        raise ValueError(f"unknown tiers {unknown}; known {list(TIER_IDS)}")
+    return out
 
 
 class ExecStatusError(RuntimeError):
@@ -58,6 +89,7 @@ class ExecStatusResult:
     files: dict[str, Path]
     report: list[str]
     token_report: dict[str, Any]
+    twins: list[dict[str, Any]] | None = None
 
 
 def tier_template(tier: str) -> str:
@@ -183,6 +215,73 @@ def line_token_indices(tok: Any, program: Program, line: int, prompt_id: str = P
 
 def _program(lines: Sequence[str], tags: dict[str, int], query: str, answer: int) -> Program:
     return Program(text=_join(lines), lines=dict(tags), query_expr=query, answer=answer)
+
+
+def strip_guard_block(
+    lines: Sequence[str],
+    tags: dict[str, int],
+) -> tuple[list[str], dict[str, int]]:
+    """Drop every guard-tagged line. Remaining lines keep relative order; tags are remapped 1-based."""
+    remove = {int(tags[name]) for name in GUARD_TAGS if name in tags}
+    kept = [(i + 1, line) for i, line in enumerate(lines) if (i + 1) not in remove]
+    if not kept:
+        raise ExecStatusError("strip_guard_block left no lines")
+    new_lines = [line for _num, line in kept]
+    remap = {old: index for index, (old, _line) in enumerate(kept, start=1)}
+    new_tags = {name: remap[num] for name, num in tags.items() if num in remap}
+    return new_lines, new_tags
+
+
+def make_twin_record(
+    live: dict[str, Any],
+    *,
+    commit: str,
+    split: str,
+) -> dict[str, Any]:
+    """No-assignment twin of a LIVE row: same host, guard block removed, oracle by execution."""
+    from rc.gen.schema import FactorCell, Item
+
+    item = live["item"]
+    program = item["program"]
+    lines = str(program["text"]).splitlines()
+    tags = {str(k): int(v) for k, v in dict(program["lines"]).items()}
+    twin_lines, twin_tags = strip_guard_block(lines, tags)
+    source = _join(twin_lines)
+    _hit, printed = execute(source)
+    baseline = int(live["v3"]["baseline"])
+    value = int(live["v3"]["v"])
+    if printed != baseline:
+        raise ExecStatusError(f"twin printed {printed}, expected baseline {baseline}")
+    cell = FactorCell.model_validate(item["cell"])
+    query = str(live["v3"]["query_expr"])
+    twin_program = _program(twin_lines, twin_tags, query, printed)
+    meta = {
+        **{k: v for k, v in live["v3"].items() if k not in {
+            "role", "executed", "printed", "token_total_live", "token_total_dead",
+            "token_lines_live", "token_lines_dead", "token_total_match", "token_line_match",
+            "token_role_match",
+        }},
+        "role": "twin",
+        "printed": int(printed),
+        "executed": False,
+        "twin_of": str(live["pair_id"]),
+    }
+    row = _finish(
+        cell, twin_program, split, commit, meta=meta,
+        pair_id=str(live["pair_id"]), role="twin",
+    )
+    # Distinct item_id from LIVE/DEAD while keeping pair linkage.
+    twin_item = Item(
+        item_id=hashlib.sha256(f"twin:{live['pair_id']}:{twin_program.text}".encode()).hexdigest()[:16],
+        split=split,
+        family_id=row["item"]["family_id"],
+        cell=cell,
+        program=twin_program,
+        generator_commit=commit,
+    )
+    row["item"] = twin_item.model_dump(mode="json")
+    row["rivals"] = {"none": int(printed), "assigned": value, "baseline": baseline}
+    return row
 
 
 def _still_valid(
@@ -391,6 +490,7 @@ def generate_exec_status(
     single_digit: bool = False,
     tok: Any = None,
     tokenizer_note: str | None = None,
+    write_twins: bool = False,
 ) -> ExecStatusResult:
     """Write LIVE and DEAD records. ``n_per_tier`` is the number of pairs in each tier."""
     if split == "test":
@@ -399,11 +499,14 @@ def generate_exec_status(
         raise ValueError("n_per_tier must be positive")
     cfg = cfg or {}
     single = bool(single_digit or cfg.get("single_digit"))
+    tiers = resolve_tiers(cfg)
+    write_twins = bool(write_twins or cfg.get("write_twins"))
     rng = random.Random(seed)
     slots = n_slots("dev")
     records: list[dict[str, Any]] = []
+    twins: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for tier, _slug in TIERS:
+    for tier in tiers:
         for index in range(n_per_tier):
             slot = index % slots
             distractors = (index // slots) % 4
@@ -470,24 +573,39 @@ def generate_exec_status(
                     rows.append(row)
                 if not ok:
                     continue
+                twin = None
+                if write_twins:
+                    twin = make_twin_record(rows[0], commit=commit, split=split)
+                    if twin["item"]["item_id"] in seen or twin["item"]["item_id"] in {
+                        r["item"]["item_id"] for r in rows
+                    }:
+                        last_error = "duplicate twin item_id"
+                        continue
                 for row in rows:
                     seen.add(row["item"]["item_id"])
                 records.extend(rows)
+                if twin is not None:
+                    seen.add(twin["item"]["item_id"])
+                    twins.append(twin)
                 built = True
                 break
             if not built:
                 raise ExecStatusError(f"{tier} pair {index}: {last_error}")
     token_report = token_match_report(records, tokenizer_note or ("none" if tok is None else "provided"))
     report = build_report(records, token_report)
+    if write_twins:
+        report = [*report, f"no-assignment twins: {len(twins)}"]
     files: dict[str, Path] = {}
     files["items"] = write_split_file(split, out_dir, "items.jsonl.zst", zstd_jsonl(records))
+    if write_twins:
+        files["twins"] = write_split_file(split, out_dir, "twins.jsonl.zst", zstd_jsonl(twins))
     report_bytes = ("\n".join(report) + "\n").encode("utf-8")
     files["report"] = write_split_file(split, out_dir, "dry_run_report.txt", report_bytes)
     files["token_match"] = write_split_file(
         split, out_dir, "token_match.json",
         (json.dumps(token_report, indent=2, sort_keys=True) + "\n").encode("utf-8"),
     )
-    return ExecStatusResult(records, files, report, token_report)
+    return ExecStatusResult(records, files, report, token_report, twins=twins or None)
 
 
 def token_match_report(records: Sequence[dict[str, Any]], tokenizer_note: str) -> dict[str, Any]:
@@ -498,7 +616,8 @@ def token_match_report(records: Sequence[dict[str, Any]], tokenizer_note: str) -
     by_tier: dict[str, Any] = {}
     mismatches: list[dict[str, Any]] = []
     line_index_only: list[dict[str, Any]] = []
-    for tier in TIER_IDS:
+    tiers = _tiers_in(records) or TIER_IDS
+    for tier in tiers:
         members = [meta for meta in by_pair.values() if meta["tier"] == tier]
         total_ok = line_ok = role_ok = known = 0
         for meta in members:
@@ -546,6 +665,17 @@ def token_match_report(records: Sequence[dict[str, Any]], tokenizer_note: str) -
     }
 
 
+def _tiers_in(records: Sequence[dict[str, Any]]) -> tuple[str, ...]:
+    seen: list[str] = []
+    for row in records:
+        tier = str(row["v3"]["tier"])
+        if tier not in seen:
+            seen.append(tier)
+    known = [t for t in TIER_IDS if t in seen]
+    extra = [t for t in seen if t not in TIER_IDS]
+    return tuple([*known, *extra])
+
+
 def cell_table(records: Sequence[dict[str, Any]]) -> list[str]:
     counts: Counter[tuple[str, str]] = Counter()
     families: dict[tuple[str, str], set[str]] = {}
@@ -559,32 +689,35 @@ def cell_table(records: Sequence[dict[str, Any]]) -> list[str]:
             executed[key] += 1
     lines = [
         "cell counts (tier x role). executed is the oracle trace, not the source pattern.",
-        f"{'tier':<6} {'role':<6} {'n':>6} {'families':>10} {'executed':>10}",
+        f"{'tier':<8} {'role':<6} {'n':>6} {'families':>10} {'executed':>10}",
     ]
-    for tier in TIER_IDS:
-        for role in ("live", "dead"):
+    for tier in _tiers_in(records):
+        for role in ("live", "dead", "twin"):
             key = (tier, role)
             n = counts[key]
+            if n == 0 and role == "twin":
+                continue
             fam = len(families.get(key, ()))
             rate = (executed[key] / n) if n else 0.0
-            lines.append(f"{tier:<6} {role:<6} {n:6d} {fam:10d} {rate:10.3f}")
+            lines.append(f"{tier:<8} {role:<6} {n:6d} {fam:10d} {rate:10.3f}")
     return lines
 
 
 def rendered_examples(records: Sequence[dict[str, Any]], per_tier: int = 3) -> list[str]:
     lines = [f"rendered examples ({per_tier} pairs per tier)"]
     by_pair: dict[str, dict[str, dict[str, Any]]] = {}
-    order: dict[str, list[str]] = {tier: [] for tier in TIER_IDS}
+    order: dict[str, list[str]] = {}
     for row in records:
         tier = str(row["v3"]["tier"])
         pid = str(row["pair_id"])
+        order.setdefault(tier, [])
         if pid not in by_pair:
             order[tier].append(pid)
         by_pair.setdefault(pid, {})[str(row["pair_role"])] = row
-    for tier in TIER_IDS:
+    for tier in _tiers_in(records):
         lines.append(f"tier {tier}")
         shown = 0
-        for pid in order[tier]:
+        for pid in order.get(tier, ()):
             if shown >= per_tier:
                 break
             pair = by_pair[pid]

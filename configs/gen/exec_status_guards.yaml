@@ -1,0 +1,11 @@
+# D4 guard-form robustness. CPU only. Does not freeze anything.
+#
+#   uv run rc gen exec-status --config configs/gen/exec_status_guards.yaml --set guards \
+#       --n-per-tier 40 --out store/exec_status_guards
+
+generator: exec_status_guards
+host_config: configs/gen/e0_dev_v3.yaml
+host: both
+n_per_tier: 40
+out_default: store/exec_status_guards
+seed: 601

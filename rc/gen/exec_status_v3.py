@@ -15,7 +15,6 @@ from typing import Any
 
 from rc.gen.e0_items_v3 import _operators, _pick_family, _sample_base, templates_of
 from rc.gen.exec_status import (
-    TIER_IDS,
     ExecStatusError,
     ExecStatusResult,
     _finish,
@@ -26,6 +25,8 @@ from rc.gen.exec_status import (
     build_report,
     equalize_token_counts,
     execute,
+    make_twin_record,
+    resolve_tiers,
     tier_template,
     token_match_report,
     try_count_tokenizer,
@@ -152,6 +153,7 @@ def generate_exec_status_v3(
     single_digit: bool = False,
     tok: Any = None,
     tokenizer_note: str | None = None,
+    write_twins: bool = False,
 ) -> ExecStatusResult:
     """Write embedded LIVE/DEAD pairs. ``n_per_tier`` is the number of pairs in each tier."""
     if split == "test":
@@ -160,12 +162,15 @@ def generate_exec_status_v3(
         raise ValueError("n_per_tier must be positive")
     cfg = cfg or {}
     single = bool(single_digit or cfg.get("single_digit"))
+    write_twins = bool(write_twins or cfg.get("write_twins"))
+    tiers = resolve_tiers(cfg)
     host = load_config(cfg.get("host_config") or HOST_CONFIG)
     templates = templates_of(host)
     rng = random.Random(seed)
     records: list[dict[str, Any]] = []
+    twins: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for tier in TIER_IDS:
+    for tier in tiers:
         for index in range(n_per_tier):
             n_set = 4 if single else 12
             built = False
@@ -247,9 +252,20 @@ def generate_exec_status_v3(
                     rows.append(row)
                 if not ok:
                     continue
+                twin = None
+                if write_twins:
+                    twin = make_twin_record(rows[0], commit=commit, split=split)
+                    if twin["item"]["item_id"] in seen or twin["item"]["item_id"] in {
+                        r["item"]["item_id"] for r in rows
+                    }:
+                        last_error = "duplicate twin item_id"
+                        continue
                 for row in rows:
                     seen.add(row["item"]["item_id"])
                 records.extend(rows)
+                if twin is not None:
+                    seen.add(twin["item"]["item_id"])
+                    twins.append(twin)
                 built = True
                 break
             if not built:
@@ -257,8 +273,12 @@ def generate_exec_status_v3(
     note = tokenizer_note or ("none" if tok is None else "provided")
     token_report = token_match_report(records, note)
     report = build_report(records, token_report, title="exec_status_v3", examples_per_tier=2)
+    if write_twins:
+        report = [*report, f"no-assignment twins: {len(twins)}"]
     files: dict[str, Path] = {}
     files["items"] = write_split_file(split, out_dir, "items.jsonl.zst", zstd_jsonl(records))
+    if write_twins:
+        files["twins"] = write_split_file(split, out_dir, "twins.jsonl.zst", zstd_jsonl(twins))
     files["report"] = write_split_file(
         split, out_dir, "dry_run_report.txt", ("\n".join(report) + "\n").encode("utf-8"),
     )
@@ -266,7 +286,7 @@ def generate_exec_status_v3(
         split, out_dir, "token_match.json",
         (json.dumps(token_report, indent=2, sort_keys=True) + "\n").encode("utf-8"),
     )
-    return ExecStatusResult(records, files, report, token_report)
+    return ExecStatusResult(records, files, report, token_report, twins=twins or None)
 
 
 def load_count_tokenizer() -> tuple[Any, str]:

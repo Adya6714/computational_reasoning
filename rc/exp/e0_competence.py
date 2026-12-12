@@ -359,6 +359,35 @@ def resolve_rivals(rivals: Mapping[str, int], note: str) -> tuple[dict[str, int]
     return kept, collisions, scorable
 
 
+def teacher_forced_rivals(rivals: Mapping[str, int]) -> dict[str, int]:
+    """Distinct rivals for teacher-forced scoring.
+
+    When both ``assigned`` and ``baseline`` are present (exec_status LIVE/DEAD), score those two
+    values under those names so assigned-vs-baseline margins are valid even when ``none`` collides
+    with one of them (DEAD: none == baseline; LIVE: none == assigned).
+    """
+    if "assigned" in rivals and "baseline" in rivals:
+        assigned, baseline = int(rivals["assigned"]), int(rivals["baseline"])
+        if assigned == baseline:
+            raise CampaignError("assigned and baseline rivals must differ")
+        return {"assigned": assigned, "baseline": baseline}
+    kept, _collisions, _scorable = resolve_rivals(rivals, "none")
+    return kept
+
+
+def alias_none_logp(logp: Mapping[str, float], rivals: Mapping[str, int]) -> dict[str, float]:
+    """Copy ``none`` onto the matching assigned/baseline logp when those keys were scored instead."""
+    out = {str(k): float(v) for k, v in logp.items()}
+    if CORRECT in out or CORRECT not in rivals:
+        return out
+    none_v = int(rivals[CORRECT])
+    if "baseline" in rivals and int(rivals["baseline"]) == none_v and "baseline" in out:
+        out[CORRECT] = out["baseline"]
+    elif "assigned" in rivals and int(rivals["assigned"]) == none_v and "assigned" in out:
+        out[CORRECT] = out["assigned"]
+    return out
+
+
 def outcome(label: str, note: str) -> str:
     if label == CORRECT:
         return JUSTIFIED if note == "stale_wrong" else CORRECT_OUTCOME
@@ -756,7 +785,9 @@ def run_items(
         t0 = time.perf_counter()
         text, ids = prompt_for(loaded.tok, rec.item, prompt_id=prompt_id, prompt_template=prompt_template)
         kept, collisions, scorable = resolve_rivals(rec.rivals, rec.item.cell.note)
-        logp = score.score(loaded, ids, kept)
+        # W5-2: teacher-forced margins use assigned vs baseline explicitly; greedy still uses kept.
+        tf_rivals = teacher_forced_rivals(rec.rivals)
+        logp = alias_none_logp(score.score(loaded, ids, tf_rivals), rec.rivals)
         t1 = time.perf_counter()
         gen = generate.generate(loaded, ids, kept, max_new_tokens)
         t2 = time.perf_counter()
@@ -767,7 +798,15 @@ def run_items(
             cached = True
         t3 = time.perf_counter()
         seconds = {"score": t1 - t0, "generate": t2 - t1, "log": t3 - t2, "total": t3 - t0}
-        _append(results, result_row(rec, gen, logp, kept, collisions, scorable, len(ids), positions, cached, seconds))
+        scored_for_row = dict(tf_rivals)
+        if CORRECT in logp and CORRECT not in scored_for_row:
+            scored_for_row[CORRECT] = int(rec.rivals[CORRECT])
+        _append(
+            results,
+            result_row(
+                rec, gen, logp, scored_for_row, collisions, scorable, len(ids), positions, cached, seconds,
+            ),
+        )
         elapsed = time.perf_counter() - t_start
         if k % progress_every == 0 or k == len(todo):
             rate = k / elapsed * 60

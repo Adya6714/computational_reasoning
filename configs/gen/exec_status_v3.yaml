@@ -1,10 +1,10 @@
 # exec_status_v3: the same T0-T5 assignment embedded in E0 v3 programs, at the read of query_expr.
-# CPU only. Does not freeze anything.
+# CPU only. Does not freeze anything. D1 writes no-assignment twins alongside items.
 #
 #   uv run rc gen exec-status --config configs/gen/exec_status_v3.yaml --set v3 --n-per-tier 80 --seed 401 \
-#       --out store/exec_status_v3
+#       --out store/exec_status_v3 --write-twins
 #   uv run rc gen exec-status --config configs/gen/exec_status_v3.yaml --set v3 --single-digit \
-#       --n-per-tier 80 --seed 402 --out store/exec_status_v3_single_digit
+#       --n-per-tier 80 --seed 402 --out store/exec_status_v3_single_digit --write-twins
 
 generator: exec_status_v3
 host_config: configs/gen/e0_dev_v3.yaml
@@ -12,6 +12,7 @@ families: [R1, R2, R3]
 tiers: [T0, T1, T2, T3, T4, T5]
 n_per_tier: 80
 single_digit: false
+write_twins: true
 out_default: store/exec_status_v3
 out_single_digit: store/exec_status_v3_single_digit
 seed: 401

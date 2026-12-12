@@ -392,8 +392,15 @@ def gen_exec_status(
     single_digit: Annotated[
         bool, typer.Option("--single-digit", help="Draw v and the baseline from 0..9. For v3 this is the embedded set.")
     ] = False,
+    write_twins: Annotated[
+        bool, typer.Option("--write-twins", help="Also write no-assignment twins.jsonl.zst (D1).")
+    ] = False,
     item_set: Annotated[
-        str | None, typer.Option("--set", help="short (bare programs) or v3 (embedded in E0 v3 programs).")
+        str | None,
+        typer.Option(
+            "--set",
+            help="short | v3 | sweep | guards. sweep/guards are the D2/D4 factorial sets.",
+        ),
     ] = None,
     config: Annotated[
         Path,
@@ -403,6 +410,8 @@ def gen_exec_status(
     """Generate exec_status LIVE/DEAD pairs. CPU only. Writes the store dir and prints the dry-run tables."""
     from rc.common.hashing import sha256_file
     from rc.gen.exec_status import ExecStatusError, generate_exec_status, try_count_tokenizer
+    from rc.gen.exec_status_guards import generate_exec_status_guards
+    from rc.gen.exec_status_sweep import generate_exec_status_sweep
     from rc.gen.exec_status_v3 import generate_exec_status_v3
     from rc.gen.factors import load_config as load_gen_config
     from rc.gen.render import git_commit
@@ -414,37 +423,74 @@ def gen_exec_status(
         raise typer.BadParameter("exec-status does not write the sealed test split")
     cfg = load_gen_config(config)
     chosen = (item_set or str(cfg.get("generator") or "exec_status")).replace("-", "_")
-    embedded = chosen in {"v3", "exec_status_v3"}
-    count = int(cfg.get("n_per_tier") or 80) if n_per_tier is None else n_per_tier
-    if embedded:
-        dest = out or Path(cfg.get("out_default") or "store/exec_status_v3")
-        if single_digit and out is None:
-            dest = Path(cfg.get("out_single_digit") or "store/exec_status_v3_single_digit")
-        generate = generate_exec_status_v3
-    else:
-        dest = out or Path(cfg.get("out_default") or "store/exec_status_short")
-        if single_digit and out is None:
-            dest = Path(cfg.get("out_single_digit") or "store/exec_status_short_single_digit")
-        generate = generate_exec_status
+    count = int(cfg.get("n_per_tier") or cfg.get("n_per_cell") or 80) if n_per_tier is None else n_per_tier
     tok, tok_note = try_count_tokenizer()
-    run_config = {
-        **cfg, "command": "exec-status", "seed": seed, "split": split, "n_per_tier": count,
-        "device": "cpu", "single_digit": single_digit, "set": "exec_status_v3" if embedded else "exec_status_short",
-        "tokenizer": tok_note,
-    }
-    manifest = write_manifest(dest, run_config)
-    typer.echo(f"manifest: {manifest}")
-    try:
-        result = generate(
-            cfg, out_dir=dest, n_per_tier=count, seed=seed, split=split, commit=git_commit(),
-            single_digit=single_digit, tok=tok, tokenizer_note=tok_note,
-        )
-    except (ExecStatusError, RuntimeError, ValueError) as exc:
-        typer.echo(f"refused: {exc}", err=True)
-        raise typer.Exit(code=1) from None
+    commit = git_commit()
+    if chosen in {"sweep", "exec_status_sweep"}:
+        dest = out or Path(cfg.get("out_default") or "store/exec_status_sweep")
+        run_config = {
+            **cfg, "command": "exec-status", "seed": seed, "split": split, "n_per_cell": count,
+            "device": "cpu", "set": "exec_status_sweep", "tokenizer": tok_note,
+        }
+        manifest = write_manifest(dest, run_config)
+        typer.echo(f"manifest: {manifest}")
+        try:
+            result = generate_exec_status_sweep(
+                cfg, out_dir=dest, n_per_cell=count, seed=seed, split=split, commit=commit,
+            )
+        except (ExecStatusError, RuntimeError, ValueError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+    elif chosen in {"guards", "exec_status_guards"}:
+        dest = out or Path(cfg.get("out_default") or "store/exec_status_guards")
+        run_config = {
+            **cfg, "command": "exec-status", "seed": seed, "split": split, "n_per_tier": count,
+            "device": "cpu", "set": "exec_status_guards", "tokenizer": tok_note,
+        }
+        manifest = write_manifest(dest, run_config)
+        typer.echo(f"manifest: {manifest}")
+        try:
+            result = generate_exec_status_guards(
+                cfg, out_dir=dest, n_per_tier=count, seed=seed, split=split, commit=commit,
+            )
+        except (ExecStatusError, RuntimeError, ValueError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+    else:
+        embedded = chosen in {"v3", "exec_status_v3"}
+        if embedded:
+            dest = out or Path(cfg.get("out_default") or "store/exec_status_v3")
+            if single_digit and out is None:
+                dest = Path(cfg.get("out_single_digit") or "store/exec_status_v3_single_digit")
+            generate = generate_exec_status_v3
+            set_name = "exec_status_v3"
+        else:
+            dest = out or Path(cfg.get("out_default") or "store/exec_status_short")
+            if single_digit and out is None:
+                dest = Path(cfg.get("out_single_digit") or "store/exec_status_short_single_digit")
+            generate = generate_exec_status
+            set_name = "exec_status_short"
+        run_config = {
+            **cfg, "command": "exec-status", "seed": seed, "split": split, "n_per_tier": count,
+            "device": "cpu", "single_digit": single_digit, "set": set_name, "tokenizer": tok_note,
+            "write_twins": write_twins or bool(cfg.get("write_twins")),
+        }
+        manifest = write_manifest(dest, run_config)
+        typer.echo(f"manifest: {manifest}")
+        try:
+            result = generate(
+                cfg, out_dir=dest, n_per_tier=count, seed=seed, split=split, commit=commit,
+                single_digit=single_digit, tok=tok, tokenizer_note=tok_note,
+                write_twins=write_twins or bool(cfg.get("write_twins")),
+            )
+        except (ExecStatusError, RuntimeError, ValueError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
     for line in result.report:
         typer.echo(line)
     typer.echo(f"sha256 items.jsonl.zst: {sha256_file(result.files['items'])}")
+    if result.files.get("twins"):
+        typer.echo(f"sha256 twins.jsonl.zst: {sha256_file(result.files['twins'])}")
     typer.echo("cost: Rs 0 (CPU only, no GPU, no API)")
     finish_manifest(manifest)
 
@@ -643,7 +689,7 @@ def analyse_exec_status(
     out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Optional folder for the tables.")] = None,
     seed: Annotated[int, typer.Option("--seed")] = 0,
 ) -> None:
-    """Sensitivity by tier: P(output v | live) - P(output v | dead), family-cluster intervals."""
+    """Sensitivity (default) and dead-follow by tier; twin-conditioned splits when twins are scored."""
     from rc.analysis.exec_status import analyse_runs, format_report
 
     run_dirs = [*runs, *(more_runs or [])]
@@ -662,6 +708,25 @@ def analyse_exec_status(
         (out / "exec_status_sensitivity.txt").write_text("\n".join(format_report(report)) + "\n", encoding="utf-8")
         finish_manifest(manifest, gpu_seconds=0.0, rupees_per_gpu_hour=0.0)
         typer.echo(f"wrote {out}")
+
+
+@analyse.command("think-templates")
+def analyse_think_templates(
+    items: Annotated[Path, typer.Option("--items", help="Item store or JSONL used for the 20-item sample.")],
+    out: Annotated[Path | None, typer.Option("--out", file_okay=False, help="Folder for the Z2 report.")] = None,
+    n: Annotated[int, typer.Option("--n", help="Number of items to compare.")] = 20,
+) -> None:
+    """Z2: diff token ids of SFT+native, DPO+native, and RLVR+dpo Think-stage renderings. CPU only."""
+    from rc.analysis.think_templates import format_report, report_think_templates, write_report
+
+    report = report_think_templates(items, n=n)
+    for line in format_report(report):
+        typer.echo(line)
+    dest = out or Path("store/runs/z2_think_templates")
+    write_report(report, dest)
+    manifest = write_manifest(dest, {"command": "analyse think-templates", "items": str(items), "n": n})
+    finish_manifest(manifest, gpu_seconds=0.0, rupees_per_gpu_hour=0.0)
+    typer.echo(f"wrote {dest}")
 
 
 @analyse.command("waterfall")
