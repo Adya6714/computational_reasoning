@@ -72,7 +72,8 @@ uv run rc e2 conflict-k4-cross-key \
   --config configs/campaigns/e2_conflict.yaml \
   --e0-results "$E0_RESULTS" --items "$ITEMS" \
   --behaviour all --layers 19-24 --max-items 300 \
-  --device "$DEVICE" --out store/runs/e2_conflict_k4_cross_key \
+  --n-hosts 150 --pool store/dev_v3_cross_key --pool-seed 401 \
+  --device "$DEVICE" --resume --out store/runs/e2_conflict_k4_cross_key \
   || fail "k4"
 
 RLVR_STEPS=(step_0025 step_0300 step_0575 step_0825 step_1100 step_1375)

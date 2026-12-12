@@ -2246,7 +2246,12 @@ def run_k2_attn_readout(
 
 
 def cross_key_pairs(items: Sequence[ConflictItem]) -> list[tuple[ConflictItem, ConflictItem]]:
-    """Pair items that share a host inventory but query different keys (K4)."""
+    """Pair items that share a host inventory but update different keys (K4).
+
+    Selection rule: group by ``host_key`` (family, template, key names, start,
+    operator, dose, note). Keep one item per distinct ``target``. Every ordered
+    pair of those items with different targets is a usable directed pair.
+    """
     groups: dict[tuple[Any, ...], list[ConflictItem]] = {}
     for item in items:
         if len(item.keys) < 2:
@@ -2266,6 +2271,99 @@ def cross_key_pairs(items: Sequence[ConflictItem]) -> list[tuple[ConflictItem, C
                     pairs.append((left, right))
                     pairs.append((right, left))
     return pairs
+
+
+def conflict_items_from_pool(items_path: Path, results_path: Path | None = None) -> list[ConflictItem]:
+    """Load a dedicated cross-key pool as ConflictItems (synthetic results OK)."""
+    catalog = load_items(items_path)
+    if results_path is None:
+        folder = Path(items_path) if Path(items_path).is_dir() else Path(items_path).parent
+        cand = folder / "results.jsonl"
+        results_path = cand if cand.is_file() else None
+    if results_path is not None and Path(results_path).is_file():
+        return select_by_behaviour(Path(results_path), items_path, behaviour="all")
+    chosen: list[ConflictItem] = []
+    for packed in catalog.values():
+        item = packed.get("item") or packed
+        row = {
+            "item_id": item["item_id"],
+            "family_id": item.get("family_id") or "",
+            "outcome": "correct",
+            "answer": (packed.get("rivals") or {}).get("none"),
+            "note": "none",
+            "pair_role": "none",
+            "rivals": packed.get("rivals") or {},
+            "v3": packed.get("v3") or {},
+        }
+        chosen.append(_pack_conflict_item(row, packed, label="correct"))
+    return chosen
+
+
+def select_k4_items(
+    *,
+    e0_results: Path | None,
+    items: Path | None,
+    behaviour: str,
+    limit: int,
+    max_items: int | None,
+    seed: int,
+    n_hosts: int,
+    pool_dir: Path,
+    pool_seed: int,
+    build_pool: bool,
+    log: Callable[[str], None] = print,
+) -> tuple[list[ConflictItem], list[tuple[ConflictItem, ConflictItem]], dict[str, Any]]:
+    """Select K4 items. Prefer a dedicated cross-key pool when the E0 set has no pairs."""
+    from rc.gen.cross_key import ensure_cross_key_pool
+
+    meta: dict[str, Any] = {"source": "e0"}
+    selected: list[ConflictItem] = []
+    if e0_results is not None and items is not None and Path(e0_results).exists() and (
+        Path(items).exists()
+    ):
+        selected = sample_items(
+            select_by_behaviour(e0_results, items, behaviour=behaviour, limit=limit),
+            max_items,
+            seed,
+        )
+        pairs = cross_key_pairs(selected)
+        if pairs:
+            meta["n_hosts_pool"] = 0
+            return selected, pairs, meta
+        log(
+            "E0 v3 pool has no shared-host cross-key pairs after selection; "
+            "building a dedicated solver-verified pool"
+        )
+    del build_pool  # pool is always ensured; reuse when seed/n_hosts match
+    report = ensure_cross_key_pool(
+        pool_dir,
+        n_hosts=n_hosts,
+        seed=pool_seed,
+        echo=log,
+    )
+    selected = conflict_items_from_pool(pool_dir)
+    if max_items is not None and int(max_items) > 0 and len(selected) > int(max_items):
+        # Sample whole hosts so pairs stay intact: keep the first max_items//2 hosts.
+        by_host: dict[tuple[Any, ...], list[ConflictItem]] = {}
+        for item in selected:
+            by_host.setdefault(host_key(item), []).append(item)
+        rng = random.Random(int(seed))
+        host_ids = list(by_host.keys())
+        rng.shuffle(host_ids)
+        n_keep = max(1, int(max_items) // 2)
+        keep: list[ConflictItem] = []
+        for key in host_ids[:n_keep]:
+            keep.extend(by_host[key])
+        selected = keep
+    pairs = cross_key_pairs(selected)
+    meta = {
+        "source": "cross_key_pool",
+        "pool": str(Path(pool_dir).resolve()),
+        "n_hosts_pool": int(report.get("n_hosts") or 0),
+        "pool_seed": int(report.get("seed") or pool_seed),
+        "expected_directed_pairs": int(report.get("expected_directed_pairs") or 0),
+    }
+    return selected, pairs, meta
 
 
 def run_cross_key_read_swap(
@@ -2740,12 +2838,27 @@ def register(app: typer.Typer) -> None:
     def conflict_k4_cmd(
         config: Annotated[Path, typer.Option("--config", exists=True, dir_okay=False)],
         out: Annotated[Path, typer.Option("--out", file_okay=False)],
-        e0_results: Annotated[Path, typer.Option("--e0-results", exists=True)],
-        items: Annotated[Path, typer.Option("--items", exists=True)],
+        e0_results: Annotated[
+            Path | None,
+            typer.Option("--e0-results", help="Optional E0 results; ignored when the pool has no pairs."),
+        ] = None,
+        items: Annotated[
+            Path | None,
+            typer.Option("--items", help="Optional E0 items; K4 falls back to --pool when no pairs."),
+        ] = None,
         behaviour: Annotated[str, typer.Option("--behaviour")] = "all",
         layers: Annotated[str, typer.Option("--layers")] = "19-24",
         max_items: Annotated[int | None, typer.Option("--max-items")] = 300,
         limit: Annotated[int, typer.Option("--limit")] = 0,
+        n_hosts: Annotated[
+            int,
+            typer.Option("--n-hosts", help="Hosts in the dedicated cross-key pool (2 items each)."),
+        ] = 150,
+        pool: Annotated[
+            Path,
+            typer.Option("--pool", help="Directory for the solver-verified cross-key item pool."),
+        ] = Path("store/dev_v3_cross_key"),
+        pool_seed: Annotated[int, typer.Option("--pool-seed")] = 401,
         dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
         device: Annotated[str | None, typer.Option("--device")] = None,
         model: Annotated[str | None, typer.Option("--model")] = None,
@@ -2757,17 +2870,30 @@ def register(app: typer.Typer) -> None:
             if device:
                 cfg["device"] = device
             apply_model_alias(cfg, model)
-            _require_pin(cfg)
-            selected = sample_items(
-                select_by_behaviour(e0_results, items, behaviour=behaviour, limit=limit),
-                max_items,
-                int(cfg.get("seed") or 0),
+            if not dry_run:
+                _require_pin(cfg)
+            selected, pairs, pool_meta = select_k4_items(
+                e0_results=e0_results,
+                items=items,
+                behaviour=behaviour,
+                limit=limit,
+                max_items=max_items,
+                seed=int(cfg.get("seed") or 0),
+                n_hosts=int(n_hosts),
+                pool_dir=pool,
+                pool_seed=int(pool_seed),
+                build_pool=True,
+                log=typer.echo,
             )
             layer_ids = parse_layers(layers, n_layers=64)
-            pairs = cross_key_pairs(selected)
             hours = estimate_hours(max(len(pairs), 1), 1 + len(layer_ids))
-            typer.echo(f"selected {len(selected)} items; cross-key pairs {len(pairs)}; {cost_line(hours)}")
+            typer.echo(
+                f"selected {len(selected)} items; cross-key pairs {len(pairs)}; "
+                f"source={pool_meta.get('source')}; {cost_line(hours)}"
+            )
             if dry_run:
+                if not pairs:
+                    raise ValueError("no cross-key host pairs found")
                 return
             if not pairs:
                 raise ValueError("no cross-key host pairs found")
@@ -2780,8 +2906,10 @@ def register(app: typer.Typer) -> None:
                     "behaviour": behaviour,
                     "n_items": len(selected),
                     "n_pairs": len(pairs),
-                    "e0_results": str(_resolve_results(e0_results).resolve()),
-                    "items": str(Path(items).resolve()),
+                    "pool_meta": pool_meta,
+                    "e0_results": None if e0_results is None else str(Path(e0_results).resolve()),
+                    "items": None if items is None else str(Path(items).resolve()),
+                    "pool": str(Path(pool).resolve()),
                 },
                 resume,
             )

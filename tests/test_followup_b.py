@@ -168,6 +168,50 @@ def test_cross_key_pairs_share_host():
     assert ("a", "b") in ids and ("b", "a") in ids
 
 
+def test_cross_key_pool_pair_count_nonzero(tmp_path: Path):
+    """Dedicated K4 pool must yield usable directed pairs (fails if the count is 0)."""
+    from rc.gen.cross_key import generate_cross_key_pool
+    from rc.gen.factors import load_config
+
+    cfg = load_config(Path("configs/gen/e0_dev_v3.yaml"))
+    n_hosts = 8
+    report = generate_cross_key_pool(
+        cfg, out_dir=tmp_path / "pool", n_hosts=n_hosts, seed=401, commit="test",
+    )
+    items = cf.conflict_items_from_pool(tmp_path / "pool")
+    pairs = cf.cross_key_pairs(items)
+    assert report["expected_directed_pairs"] == n_hosts * 2
+    assert len(pairs) > 0, "cross-key pool produced zero usable pairs"
+    assert len(pairs) == n_hosts * 2
+    # Every pair shares a host and differs in target.
+    for left, right in pairs:
+        assert cf.host_key(left) == cf.host_key(right)
+        assert (left.target or left.keys[0]) != (right.target or right.keys[0])
+
+
+def test_k4_dry_run_prints_nonzero_pairs(tmp_path: Path):
+    runner = CliRunner()
+    out = tmp_path / "k4"
+    pool = tmp_path / "pool"
+    result = runner.invoke(
+        app,
+        [
+            "e2", "conflict-k4-cross-key",
+            "--config", "configs/campaigns/e2_conflict.yaml",
+            "--out", str(out),
+            "--pool", str(pool),
+            "--pool-seed", "401",
+            "--n-hosts", "6",
+            "--max-items", "12",
+            "--dry-run",
+            "--device", "cpu",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "cross-key pairs 12" in result.output
+    assert "source=cross_key_pool" in result.output
+
+
 def test_z1_rescore_interchange_and_heads(tmp_path: Path):
     interchange = pd.DataFrame({
         "item_id": ["r1", "r1", "r2", "r2"],
