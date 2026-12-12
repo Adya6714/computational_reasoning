@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CFG = ROOT / "configs" / "gen" / "e0_dev_v3.yaml"
 
 
-def _row(item_id, family, outcome, updated, position, provenance, pair_id, role, answer=4, value=4):
+def _row(item_id, family, outcome, updated, position, provenance, pair_id, role, answer=4, value=4, stale=9):
     return {
         "item_id": item_id,
         "family_id": family,
@@ -25,6 +25,9 @@ def _row(item_id, family, outcome, updated, position, provenance, pair_id, role,
         "provenance": provenance,
         "pair_id": pair_id,
         "pair_role": role,
+        "note": role if role != "none" else "none",
+        "rivals": {"none": answer, "stale_note": stale},
+        "stale_value": stale,
     }
 
 

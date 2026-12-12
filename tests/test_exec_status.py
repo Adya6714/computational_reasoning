@@ -293,7 +293,7 @@ def test_model_pins_and_olmo_stage_spacing():
 def test_campaigns_are_e0_and_plan_prints_rupees():
     campaigns = sorted((ROOT / "configs" / "campaigns").glob("exec_status_*.yaml"))
     score = [p for p in campaigns if "mech" not in p.name]
-    assert len(score) == 16
+    assert len(score) == 22  # 16 base/stage campaigns + 6 RLVR step checkpoints
     for path in score:
         cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
         e0.check_campaign(cfg)
@@ -305,6 +305,15 @@ def test_campaigns_are_e0_and_plan_prints_rupees():
         assert "--offline" not in path.read_text(encoding="utf-8")
         facts = model_facts(cfg["model"])
         assert facts["hf_id"]
+    think = yaml.safe_load((ROOT / "configs/models/olmo3-7b-think.yaml").read_text(encoding="utf-8"))
+    rlvr_pins = think["rlvr_checkpoints"]
+    assert len(rlvr_pins) == 6
+    assert [int(row["step"]) for row in rlvr_pins] == [25, 300, 575, 825, 1100, 1375]
+    for row in rlvr_pins:
+        assert PINNED_SHA.match(row["revision"])
+        stage_cfg = load_cfg(f"olmo3-7b-think-rlvr-{row['branch']}")
+        assert stage_cfg.revision == row["revision"]
+        assert stage_cfg.hf_id == "allenai/Olmo-3-7B-Think"
     sft = yaml.safe_load((ROOT / "configs/campaigns/exec_status_olmo3-7b-think-sft.yaml").read_text())
     dpo = yaml.safe_load((ROOT / "configs/campaigns/exec_status_olmo3-7b-think-dpo.yaml").read_text())
     rlvr = yaml.safe_load((ROOT / "configs/campaigns/exec_status_olmo3-7b-think.yaml").read_text())

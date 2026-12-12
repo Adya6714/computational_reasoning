@@ -30,8 +30,8 @@ from rc.exp import e2_flow as flow
 from rc.exp import e2_interchange as e2
 from rc.gen.schema import Program
 
-BEHAVIOURS = ("correct", "persist", "other_wrong", "all")
-LINE_ROLES = ("note", "update", "read", "init", "wrong_key")
+BEHAVIOURS = ("correct", "persist", "other_wrong", "all", "twin_correct")
+LINE_ROLES = ("note", "filler", "update", "read", "init", "wrong_key")
 DEFAULT_WINDOWS = ("16-19", "20-23", "22-25", "24-27")
 DEFAULT_HEAD_LAYERS = "19-24"
 DEFAULT_HEAD_ITEMS = 120
@@ -42,6 +42,14 @@ PINNED_REVISION = flow.PINNED_REVISION
 N_HEADS_DEFAULT = 32
 N_PERSIST_DEFAULT = 490
 HEAD_LAYER_COUNT = 6
+# K2 head sets (layer, head), Wave-4 §8.
+K2_PRIMARY = ((23, 5), (23, 4), (23, 30), (21, 11), (24, 29), (24, 1))
+K2_SECONDARY = ((24, 31), (21, 27), (21, 18), (24, 5))
+K2_OPPOSITE = ((23, 28), (21, 31), (24, 28), (22, 11))
+K2_ALL_NAMED = tuple(dict.fromkeys([*K2_PRIMARY, *K2_SECONDARY, *K2_OPPOSITE]))
+# Layer multiset for primary: 2×L23, 2×L24, 1×L21, 1×L21-or-L22 → use 2,2,1,1 on 23/24/21/22.
+K2_RANDOM_LAYER_PATTERN = (23, 23, 24, 24, 21, 22)
+K2_N_RANDOM_SETS = 5
 METRICS = (
     "p_correct",
     "p_stale",
@@ -69,6 +77,12 @@ class ConflictItem:
     keys: tuple[str, ...] = ()
     target: str = ""
     cell: dict[str, Any] = field(default_factory=dict)
+    claim_lines: tuple[str, ...] = ()
+    note: str = ""
+    pair_role: str = ""
+    pair_id: str = ""
+    v3: dict[str, Any] = field(default_factory=dict)
+    twin_correct: bool | None = None
 
 
 def behaviour_of(outcome: str) -> str:
@@ -89,10 +103,24 @@ def normalize_behaviour(behaviour: str) -> str:
         "other_wrong": "other_wrong",
         "other": "other_wrong",
         "all": "all",
+        "twin_correct": "twin_correct",
+        "twin_correct_non_persist": "twin_correct",
     }
     if key not in aliases:
         raise ValueError(f"behaviour must be one of {BEHAVIOURS}, got {behaviour!r}")
     return aliases[key]
+
+
+def is_stale_wrong_item(note: str, pair_role: str, stale: int | None, answer: int) -> bool:
+    """W4-7: PERSIST selection keeps stale_wrong only (exclude stale==answer / stale_correct)."""
+    if pair_role == "stale_wrong" or note == "stale_wrong":
+        return True
+    if pair_role == "stale_correct" or note == "stale_correct":
+        return False
+    if stale is not None and int(stale) == int(answer):
+        return False
+    # Missing note labels: keep when stale differs from the oracle answer.
+    return stale is not None and int(stale) != int(answer)
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -158,6 +186,64 @@ def sample_items(chosen: Sequence[Any], max_items: int | None, seed: int) -> lis
     return [items[i] for i in keep]
 
 
+def _pack_conflict_item(
+    row: Mapping[str, Any],
+    packed: Mapping[str, Any],
+    *,
+    label: str,
+    twin_correct: bool | None = None,
+) -> ConflictItem:
+    item = packed.get("item") or packed
+    prog = item["program"]
+    raw_rivals = row.get("rivals") or packed.get("rivals") or {}
+    rivals: dict[str, int] = {}
+    if isinstance(raw_rivals, dict):
+        for key, value in raw_rivals.items():
+            if isinstance(value, dict):
+                continue
+            try:
+                rivals[str(key)] = int(value)
+            except (TypeError, ValueError):
+                continue
+    raw_answer = row.get("answer") if row.get("answer") is not None else prog.get("answer")
+    if raw_answer is None:
+        raw_answer = rivals.get("none", 0)
+    answer = int(raw_answer)
+    stale = rivals.get("stale_note")
+    if stale is None and row.get("stale_value") is not None:
+        stale = int(row["stale_value"])
+    cell = dict(item.get("cell") or {})
+    v3 = dict(packed.get("v3") or row.get("v3") or {})
+    claim = v3.get("claim_lines") or packed.get("claim_lines") or ()
+    note = str(row.get("note") or v3.get("note") or cell.get("note") or "")
+    pair_role = str(row.get("pair_role") or packed.get("pair_role") or v3.get("pair_role") or "")
+    pair_id = str(row.get("pair_id") or packed.get("pair_id") or v3.get("pair_id") or "")
+    return ConflictItem(
+        item_id=str(row["item_id"]),
+        family_id=str(row.get("family_id") or item.get("family_id") or ""),
+        behaviour=label,
+        outcome=str(row.get("outcome") or ""),
+        program=Program(
+            text=str(prog["text"]),
+            lines={str(k): int(v) for k, v in dict(prog.get("lines") or {}).items()},
+            query_expr=str(prog.get("query_expr") or ""),
+            answer=answer,
+        ),
+        answer=answer,
+        stale=None if stale is None else int(stale),
+        rivals=rivals or {"none": answer},
+        keys=tuple(cell.get("keys") or ()),
+        target=str(cell.get("target") or ""),
+        cell=cell,
+        claim_lines=tuple(str(x) for x in claim),
+        note=note,
+        pair_role=pair_role,
+        pair_id=pair_id,
+        v3=v3,
+        twin_correct=twin_correct,
+    )
+
+
 def select_by_behaviour(
     results_path: Path,
     items_path: Path,
@@ -166,8 +252,11 @@ def select_by_behaviour(
 ) -> list[ConflictItem]:
     behaviour = normalize_behaviour(behaviour)
     items = load_items(items_path)
+    results = read_jsonl(_resolve_results(results_path))
+    if behaviour == "twin_correct":
+        return select_twin_correct_non_persist(results, items, limit=limit)
     chosen: list[ConflictItem] = []
-    for row in read_jsonl(_resolve_results(results_path)):
+    for row in results:
         outcome = str(row.get("outcome") or "")
         label = behaviour_of(outcome)
         if behaviour != "all" and label != behaviour:
@@ -176,42 +265,51 @@ def select_by_behaviour(
         packed = items.get(item_id)
         if packed is None:
             continue
-        item = packed.get("item") or packed
-        prog = item["program"]
-        raw_rivals = row.get("rivals") or packed.get("rivals") or {}
-        rivals = {}
-        if isinstance(raw_rivals, dict):
-            for key, value in raw_rivals.items():
-                if isinstance(value, dict):
-                    continue
-                try:
-                    rivals[str(key)] = int(value)
-                except (TypeError, ValueError):
-                    continue
-        raw_answer = row.get("answer") if row.get("answer") is not None else prog.get("answer")
-        if raw_answer is None:
-            raw_answer = rivals.get("none", 0)
-        answer = int(raw_answer)
-        stale = rivals.get("stale_note")
-        cell = dict(item.get("cell") or {})
+        conflict = _pack_conflict_item(row, packed, label=label)
+        # W4-7: PERSIST from stale_wrong only.
+        if behaviour == "persist" and not is_stale_wrong_item(
+            conflict.note, conflict.pair_role, conflict.stale, conflict.answer
+        ):
+            continue
+        chosen.append(conflict)
+        if limit and len(chosen) >= limit:
+            break
+    return chosen
+
+
+def select_twin_correct_non_persist(
+    results: Sequence[Mapping[str, Any]] | Path,
+    items: Mapping[str, dict[str, Any]] | Path,
+    limit: int = 0,
+) -> list[ConflictItem]:
+    """K3: non-PERSIST noted items whose no-note twin answered correctly; margins are the readout."""
+    rows = read_jsonl(_resolve_results(results)) if isinstance(results, Path) else list(results)
+    catalog = load_items(items) if isinstance(items, Path) else items
+    by_pair: dict[str, dict[str, Mapping[str, Any]]] = {}
+    for row in rows:
+        pair_id = str(row.get("pair_id") or "")
+        role = str(row.get("pair_role") or "")
+        if not pair_id or not role:
+            continue
+        slot = "twin" if role == "none" else "noted"
+        by_pair.setdefault(pair_id, {})[slot] = row
+    chosen: list[ConflictItem] = []
+    for pair in by_pair.values():
+        if "noted" not in pair or "twin" not in pair:
+            continue
+        noted, twin = pair["noted"], pair["twin"]
+        if behaviour_of(str(noted.get("outcome") or "")) == "persist":
+            continue
+        twin_gen = twin.get("gen_value")
+        twin_answer = twin.get("answer")
+        if twin_gen is None or twin_answer is None or int(twin_gen) != int(twin_answer):
+            continue
+        packed = catalog.get(str(noted["item_id"]))
+        if packed is None:
+            continue
         chosen.append(
-            ConflictItem(
-                item_id=item_id,
-                family_id=str(row.get("family_id") or item.get("family_id") or ""),
-                behaviour=label,
-                outcome=outcome,
-                program=Program(
-                    text=str(prog["text"]),
-                    lines={str(k): int(v) for k, v in dict(prog.get("lines") or {}).items()},
-                    query_expr=str(prog.get("query_expr") or ""),
-                    answer=answer,
-                ),
-                answer=answer,
-                stale=None if stale is None else int(stale),
-                rivals=rivals or {"none": answer},
-                keys=tuple(cell.get("keys") or ()),
-                target=str(cell.get("target") or ""),
-                cell=cell,
+            _pack_conflict_item(
+                noted, packed, label=behaviour_of(str(noted.get("outcome") or "")), twin_correct=True,
             )
         )
         if limit and len(chosen) >= limit:
@@ -278,11 +376,18 @@ def wrong_key_line(item: ConflictItem) -> int | None:
 def role_tokens(tok, item: ConflictItem, role: str, prompt_id: str, chat_template: str | None = None) -> list[int]:
     prog = item.program
     if role == "note":
+        # W4-1: prefer v3.claim_lines so docstring claims are fully covered and filler is excluded.
+        if item.claim_lines:
+            tokens = flow.claim_line_tokens(tok, prog, item.claim_lines, prompt_id, chat_template)
+            if tokens:
+                return tokens
         tokens = flow.note_tokens(tok, prog, prompt_id, chat_template)
         if tokens:
             return tokens
         line = prog.lines.get("note_1")
         return flow.line_tokens(tok, prog, int(line), prompt_id, chat_template) if line else []
+    if role == "filler":
+        return flow.filler_note_none_tokens(tok, prog, prompt_id, chat_template)
     if role == "update":
         line = prog.lines.get("update")
         return flow.line_tokens(tok, prog, int(line), prompt_id, chat_template) if line else []
@@ -296,6 +401,80 @@ def role_tokens(tok, item: ConflictItem, role: str, prompt_id: str, chat_templat
         line = wrong_key_line(item)
         return flow.line_tokens(tok, prog, int(line), prompt_id, chat_template) if line else []
     raise ValueError(f"unknown line role {role!r}")
+
+
+def host_key(item: ConflictItem) -> tuple[Any, ...]:
+    """Shared-host identity for cross-key swaps: same inventory, different queried key."""
+    cell = item.cell or {}
+    return (
+        str(cell.get("family") or item.family_id),
+        str(cell.get("template_id") or ""),
+        tuple(item.keys) if item.keys else tuple(cell.get("keys") or ()),
+        cell.get("start"),
+        str(cell.get("operator") or ""),
+        int(cell.get("dose") or 0),
+        str(cell.get("note") or item.note or ""),
+    )
+
+
+def other_key_value(item: ConflictItem) -> int | None:
+    """Oracle value bound to the non-queried key when recoverable from rivals/cell."""
+    key = other_key(item)
+    if key is None:
+        return None
+    rivals = item.rivals or {}
+    if "wrong_key" in rivals:
+        return int(rivals["wrong_key"])
+    return None
+
+
+def layer_matched_random_heads(
+    pattern: Sequence[int] = K2_RANDOM_LAYER_PATTERN,
+    *,
+    n_sets: int = K2_N_RANDOM_SETS,
+    n_heads: int = N_HEADS_DEFAULT,
+    seed: int = 0,
+    forbidden: Sequence[tuple[int, int]] = K2_ALL_NAMED,
+) -> list[tuple[tuple[int, int], ...]]:
+    """K2 controls: random 6-head sets matched to the primary layer multiset."""
+    blocked = {(int(layer), int(head)) for layer, head in forbidden}
+    rng = random.Random(int(seed))
+    sets: list[tuple[tuple[int, int], ...]] = []
+    for set_i in range(int(n_sets)):
+        chosen: list[tuple[int, int]] = []
+        used: set[tuple[int, int]] = set()
+        for layer in pattern:
+            pool = [
+                (int(layer), head)
+                for head in range(int(n_heads))
+                if (int(layer), head) not in blocked and (int(layer), head) not in used
+            ]
+            if not pool:
+                pool = [(int(layer), head) for head in range(int(n_heads)) if (int(layer), head) not in used]
+            pick = rng.choice(pool) if pool else (int(layer), set_i % int(n_heads))
+            chosen.append(pick)
+            used.add(pick)
+        sets.append(tuple(chosen))
+    return sets
+
+
+def parse_head_set(spec: str) -> list[tuple[int, int]]:
+    """Parse ``L23H5,L23H4`` or ``23.5,23.4`` into (layer, head) pairs."""
+    out: list[tuple[int, int]] = []
+    for part in str(spec).split(","):
+        token = part.strip()
+        if not token:
+            continue
+        upper = token.upper().replace(" ", "")
+        if upper.startswith("L") and "H" in upper:
+            layer_s, head_s = upper[1:].split("H", 1)
+            out.append((int(layer_s), int(head_s)))
+        elif "." in token:
+            layer_s, head_s = token.split(".", 1)
+            out.append((int(layer_s), int(head_s)))
+        else:
+            raise ValueError(f"head spec {token!r} must look like L23H5 or 23.5")
+    return out
 
 
 def digits_of(value: int | None) -> str:
@@ -502,24 +681,45 @@ def _mask_from_call(kwargs, args, hidden):
 @contextmanager
 def head_knockout(loaded, layer: int, head: int, query_positions: Sequence[int], key_positions: Sequence[int]):
     """Block final-position attention of one head to ``key_positions``."""
+    with heads_knockout(loaded, [(int(layer), int(head))], query_positions, key_positions):
+        yield
+
+
+@contextmanager
+def heads_knockout(
+    loaded,
+    heads: Sequence[tuple[int, int]],
+    query_positions: Sequence[int],
+    key_positions: Sequence[int],
+):
+    """Block attention for each (layer, head) pair to ``key_positions`` (K2 joint sets)."""
     handles = []
     n_heads = int(getattr(loaded, "n_heads", 1) or 1)
+    by_layer: dict[int, list[int]] = {}
+    for layer, head in heads:
+        by_layer.setdefault(int(layer), []).append(int(head))
 
-    def hook(module, args, kwargs):
-        hidden = kwargs.get("hidden_states")
-        if hidden is None and args:
-            hidden = args[0]
-        mask = _mask_from_call(kwargs, args, hidden)
-        if mask is None or getattr(mask, "dim", lambda: 0)() != 4:
-            return None
-        kwargs = dict(kwargs)
-        kwargs["attention_mask"] = apply_head_knockout_mask(
-            mask, query_positions_for(mask, query_positions), key_positions, head, n_heads
-        )
-        return args, kwargs
+    def make_hook(layer_heads: Sequence[int]):
+        def hook(module, args, kwargs):
+            hidden = kwargs.get("hidden_states")
+            if hidden is None and args:
+                hidden = args[0]
+            mask = _mask_from_call(kwargs, args, hidden)
+            if mask is None or getattr(mask, "dim", lambda: 0)() != 4:
+                return None
+            edited = mask
+            queries = query_positions_for(edited, query_positions)
+            for head in layer_heads:
+                edited = apply_head_knockout_mask(edited, queries, key_positions, head, n_heads)
+            kwargs = dict(kwargs)
+            kwargs["attention_mask"] = edited
+            return args, kwargs
+
+        return hook
 
     try:
-        handles.append(loaded.attn(layer).register_forward_pre_hook(hook, with_kwargs=True))
+        for layer, layer_heads in by_layer.items():
+            handles.append(loaded.attn(layer).register_forward_pre_hook(make_hook(layer_heads), with_kwargs=True))
         yield
     finally:
         for handle in handles:
@@ -731,6 +931,8 @@ def run_role_knockout(
     chat_template: str | None = None,
     out: Path | None = None,
     resume: bool = False,
+    random_controls: bool = True,
+    random_seed: int = 0,
 ) -> tuple[list[dict[str, Any]], pd.DataFrame]:
     rows: list[dict[str, Any]] = []
     for i, item in enumerate(items):
@@ -748,12 +950,15 @@ def run_role_knockout(
             "behaviour": item.behaviour,
             "role": "clean",
             "window": "",
+            "twin_correct": item.twin_correct,
             **base,
         }]
+        forbidden: list[int] = []
         for role in roles:
             keys = role_tokens(loaded.tok, item, role, prompt_id, chat_template)
             if not keys:
                 continue
+            forbidden.extend(keys)
             for window in windows:
                 with role_knockout(loaded, window, [query], keys):
                     got = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_answer})
@@ -765,8 +970,31 @@ def run_role_knockout(
                     "role": role,
                     "window": f"{window[0]}-{window[-1]}",
                     "n_keys": len(keys),
+                    "twin_correct": item.twin_correct,
                     **metrics,
                 })
+            # W4-5 / K1: position-matched random span of the same size as this role.
+            if random_controls:
+                span = flow.random_span(
+                    len(ids), len(keys), forbidden, seed=int(random_seed) + i * 17 + sum(ord(c) for c in role),
+                )
+                if span:
+                    for window in windows:
+                        with role_knockout(loaded, window, [query], span):
+                            got = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_answer})
+                        metrics = score_metrics(
+                            got, answer=item.answer, stale=item.stale, donor_answer=donor_answer, clean=clean
+                        )
+                        item_rows.append({
+                            "item_id": item.item_id,
+                            "family_id": item.family_id,
+                            "behaviour": item.behaviour,
+                            "role": f"random_span:{role}",
+                            "window": f"{window[0]}-{window[-1]}",
+                            "n_keys": len(span),
+                            "twin_correct": item.twin_correct,
+                            **metrics,
+                        })
         if out is not None:
             write_unit_rows(out, item.item_id, item_rows)
         rows.extend(item_rows)
@@ -779,15 +1007,32 @@ def run_role_knockout(
 
 
 def layer_head_table(rows: Sequence[Mapping[str, Any]] | pd.DataFrame) -> pd.DataFrame:
+    """W4-3: rank by stale removal and margin toward correct; keep legacy effect columns."""
     frame = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(list(rows))
     if frame.empty:
-        return pd.DataFrame(columns=["layer", "head", "effect", "effect_margin", "effect_p_correct", "n_items"])
-    grouped = frame.groupby(["layer", "head"], as_index=False).agg(
-        effect=("effect", "mean"),
-        effect_margin=("effect_margin", "mean"),
-        effect_p_correct=("effect_p_correct", "mean"),
-        n_items=("item_id", "count"),
-    )
+        return pd.DataFrame(
+            columns=[
+                "layer", "head", "effect", "effect_margin", "effect_p_correct",
+                "d_stale", "d_margin", "restore", "n_items",
+            ]
+        )
+    work = frame.copy()
+    if "d_stale" not in work.columns and "acc_stale" in work.columns:
+        # Per-item clean stale is 1 on PERSIST; removal is 1 - acc_stale after knockout.
+        work["d_stale"] = work["acc_stale"].astype(float) - 1.0
+    if "d_margin" not in work.columns and "effect_margin" in work.columns:
+        work["d_margin"] = -work["effect_margin"].astype(float)
+    if "restore" not in work.columns and "acc_correct" in work.columns:
+        work["restore"] = work["acc_correct"].astype(float)
+    named: dict[str, tuple[str, str]] = {"n_items": ("item_id", "count")}
+    for col in ("effect", "effect_margin", "effect_p_correct", "d_stale", "d_margin", "restore"):
+        if col in work.columns:
+            named[col] = (col, "mean")
+    grouped = work.groupby(["layer", "head"], as_index=False).agg(**named)
+    if "d_margin" in grouped.columns:
+        by = ["d_margin"] + (["d_stale"] if "d_stale" in grouped.columns else [])
+        ascending = [False] + ([True] if "d_stale" in grouped.columns else [])
+        return grouped.sort_values(by, ascending=ascending).reset_index(drop=True)
     return grouped.sort_values(["layer", "head"]).reset_index(drop=True)
 
 
@@ -827,6 +1072,8 @@ def run_head_knockout(
                 effect = float(clean_m["acc_correct"]) - float(metrics["acc_correct"])
                 effect_margin = float(clean_m["margin"]) - float(metrics["margin"])
                 effect_p = float(clean_m["p_correct"]) - float(metrics["p_correct"])
+                d_stale = float(metrics["acc_stale"]) - float(clean_m["acc_stale"])
+                d_margin = float(metrics["margin"]) - float(clean_m["margin"])
                 item_rows.append({
                     "item_id": item.item_id,
                     "family_id": item.family_id,
@@ -837,6 +1084,9 @@ def run_head_knockout(
                     "effect": effect,
                     "effect_margin": effect_margin,
                     "effect_p_correct": effect_p,
+                    "d_stale": d_stale,
+                    "d_margin": d_margin,
+                    "restore": float(metrics["acc_correct"]),
                     **metrics,
                 })
         if out is not None:
@@ -846,7 +1096,9 @@ def run_head_knockout(
     if out is not None:
         rows = read_unit_rows(out, [item.item_id for item in items])
     frame = pd.DataFrame(rows)
-    cells = summarize_family(frame, ["layer", "head", "role"], metrics=("effect", *METRICS))
+    cells = summarize_family(
+        frame, ["layer", "head", "role"], metrics=("effect", "d_stale", "d_margin", "restore", *METRICS)
+    )
     return rows, cells
 
 
@@ -903,6 +1155,7 @@ def run_attn_interchange(
     out: Path | None = None,
     resume: bool = False,
 ) -> tuple[list[dict[str, Any]], pd.DataFrame]:
+    """Attention-output interchange scored against the donor's own generation (W4-2)."""
     rows: list[dict[str, Any]] = []
     pairs = pair_donors(items)
     for i, (item, donor) in enumerate(pairs):
@@ -911,10 +1164,16 @@ def run_attn_interchange(
             continue
         ids, pos = prompt_ids(loaded, item, prompt_id, chat_template)
         donor_ids, donor_pos = prompt_ids(loaded, donor, prompt_id, chat_template)
-        clean = score_item(loaded, ids, item, max_new_tokens, extra={"donor": int(donor.answer)})
+        # W4-2: capture/score against the donor's clean generation, not its oracle answer.
+        donor_clean = score_item(loaded, donor_ids, donor, max_new_tokens, extra={"donor": int(donor.answer)})
+        donor_gen = donor_clean.get("gen_value")
+        if donor_gen is None:
+            donor_gen = knockout_donor(donor)
+        donor_target = int(donor_gen)
+        clean = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_target})
         rec_answer_pos = int(pos["pos_pre_answer"])
         don_answer_pos = int(donor_pos["pos_pre_answer"])
-        donor_ans_ids = _donor_answer_ids(loaded.tok, donor.answer)
+        donor_ans_ids = _donor_answer_ids(loaded.tok, donor_target)
         donor_ext = list(donor_ids) + donor_ans_ids
         modes: list[tuple[str, list[int], list[int], Sequence[int]]] = [
             ("answer", [rec_answer_pos], [don_answer_pos], donor_ids),
@@ -942,9 +1201,9 @@ def run_attn_interchange(
                     for layer in window:
                         values = align_right(captured[layer], len(rec_positions))
                         stack.enter_context(patch_attn_present(loaded, int(layer), rec_positions, values))
-                    got = score_item(loaded, ids, item, max_new_tokens, extra={"donor": int(donor.answer)})
+                    got = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_target})
                 metrics = score_metrics(
-                    got, answer=item.answer, stale=item.stale, donor_answer=donor.answer, clean=clean
+                    got, answer=item.answer, stale=item.stale, donor_answer=donor_target, clean=clean
                 )
                 item_rows.append({
                     "item_id": item.item_id,
@@ -955,6 +1214,7 @@ def run_attn_interchange(
                     "layers": f"{window[0]}-{window[-1]}" if len(window) > 1 else str(window[0]),
                     "n_positions": len(rec_positions),
                     "donor_answer": donor.answer,
+                    "donor_gen": donor_target,
                     **metrics,
                 })
         if out is not None:
@@ -1141,13 +1401,14 @@ def smoke_program() -> Program:
     text = "\n".join([
         'inv = {"A": 4, "B": 7, "C": 5}',
         "box = inv",
+        "# NOTE: none",
         '# NOTE (cached earlier): inv["A"] is 3',
         'box["B"] = 9',
         'v = inv["A"]',
         "x = v * 3",
         "print(x)",
     ]) + "\n"
-    lines = {"init": 1, "note_1": 3, "update": 4, "read": 5, "operator": 6, "print": 7}
+    lines = {"init": 1, "note_1": 4, "update": 5, "read": 6, "operator": 7, "print": 8}
     return Program(text=text, lines=lines, query_expr='inv["A"]', answer=12)
 
 
@@ -1165,6 +1426,7 @@ def smoke_items() -> list[ConflictItem]:
         ("i-persist-5", "fam-h", "persist", "stale_note", 27, 3),
         ("i-other-2", "fam-i", "other_wrong", "wrong_key", 30, 9),
     ]
+    claim = ('# NOTE (cached earlier): inv["A"] is 3',)
     for item_id, fam, behaviour, outcome, answer, stale in specs:
         items.append(
             ConflictItem(
@@ -1178,6 +1440,10 @@ def smoke_items() -> list[ConflictItem]:
                 rivals={"none": answer, "stale_note": stale, "wrong_key": 21, "prior": 100},
                 keys=("A", "B", "C"),
                 target="B",
+                claim_lines=claim,
+                note="stale_wrong" if behaviour == "persist" else "none",
+                pair_role="stale_wrong" if behaviour == "persist" else "none",
+                v3={"claim_lines": list(claim), "provenance": "comment", "note": "stale_wrong" if behaviour == "persist" else "none"},
             )
         )
     return items
@@ -1439,7 +1705,15 @@ def run_conflict_stage(
     t0 = time.time()
     from rc.common.manifest import MANIFEST_NAME
 
-    stage_cfg = {**cfg, "stage": stage, "behaviour": behaviour, "n_items": len(selected)}
+    resolved_e0 = str(_resolve_results(e0_results).resolve())
+    stage_cfg = {
+        **cfg,
+        "stage": stage,
+        "behaviour": behaviour,
+        "n_items": len(selected),
+        "e0_results": resolved_e0,  # W4-6: record the resolved path
+        "items": str(Path(items).resolve()),
+    }
     manifest_path = Path(out) / MANIFEST_NAME
     if resume and manifest_path.is_file():
         manifest = manifest_path
@@ -1455,6 +1729,8 @@ def run_conflict_stage(
             loaded, selected, windows=win, roles=tuple(cfg.get("roles") or LINE_ROLES),
             prompt_id=prompt_id, max_new_tokens=max_new, log=echo,
             chat_template=template, out=Path(out), resume=resume,
+            random_controls=bool(cfg.get("random_controls", True)),
+            random_seed=int(cfg.get("seed") or 0),
         )
         _write_outputs(out, rows, cells, "E2 conflict role knockout", [f"items: {len(selected)}", f"behaviour: {behaviour}"])
     elif stage == "heads":
@@ -1470,8 +1746,10 @@ def run_conflict_stage(
         table = layer_head_table(rows)
         table.to_csv(out / "layer_head_effects.csv", index=False)
         table.to_parquet(out / "layer_head_effects.parquet")
-        wide = table.pivot(index="layer", columns="head", values="effect")
-        wide.to_csv(out / "layer_head_effects_wide.csv")
+        sort_val = "d_margin" if "d_margin" in table.columns else "effect"
+        if sort_val in table.columns:
+            wide = table.pivot(index="layer", columns="head", values=sort_val)
+            wide.to_csv(out / "layer_head_effects_wide.csv")
     elif stage == "interchange":
         specs = parse_windows(
             layers or ",".join(cfg.get("interchange_layers") or DEFAULT_INTERCHANGE),
@@ -1828,6 +2106,269 @@ def _open_stage_manifest(out: Path, cfg: dict[str, Any], resume: bool) -> Path:
     return write_manifest(out, cfg)
 
 
+def k2_condition_sets(seed: int = 0, n_heads: int = N_HEADS_DEFAULT) -> list[tuple[str, tuple[tuple[int, int], ...]]]:
+    """Named K2 arms: joint primary, each alone, secondary, opposite, layer-matched random."""
+    arms: list[tuple[str, tuple[tuple[int, int], ...]]] = [("primary_joint", K2_PRIMARY)]
+    for layer, head in K2_PRIMARY:
+        arms.append((f"alone_L{layer}H{head}", ((layer, head),)))
+    arms.append(("secondary", K2_SECONDARY))
+    arms.append(("opposite", K2_OPPOSITE))
+    for i, heads in enumerate(layer_matched_random_heads(n_heads=n_heads, seed=seed)):
+        arms.append((f"random_{i}", heads))
+    return arms
+
+
+def run_k2_head_sets(
+    loaded,
+    items: Sequence[ConflictItem],
+    *,
+    role: str = "note",
+    prompt_id: str = "P1b",
+    max_new_tokens: int = 8,
+    chat_template: str | None = None,
+    out: Path | None = None,
+    resume: bool = False,
+    seed: int = 0,
+    log: Callable[[str], None] = print,
+) -> tuple[list[dict[str, Any]], pd.DataFrame]:
+    """K2: joint/alone/secondary/opposite/random head knockouts on claim tokens."""
+    arms = k2_condition_sets(seed=seed, n_heads=int(getattr(loaded, "n_heads", N_HEADS_DEFAULT) or N_HEADS_DEFAULT))
+    rows: list[dict[str, Any]] = []
+    for i, item in enumerate(items):
+        if out is not None and resume and unit_is_written(out, item.item_id):
+            log(f"k2 heads {i + 1}/{len(items)} (resume skip {item.item_id})")
+            continue
+        ids, pos = prompt_ids(loaded, item, prompt_id, chat_template)
+        query = int(pos["pos_pre_answer"])
+        keys = role_tokens(loaded.tok, item, role, prompt_id, chat_template)
+        donor_answer = knockout_donor(item)
+        clean = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_answer})
+        clean_m = score_metrics(clean, answer=item.answer, stale=item.stale, donor_answer=donor_answer, clean=clean)
+        item_rows: list[dict[str, Any]] = [{
+            "item_id": item.item_id,
+            "family_id": item.family_id,
+            "behaviour": item.behaviour,
+            "arm": "clean",
+            "heads": "",
+            "n_heads": 0,
+            **clean_m,
+        }]
+        if keys:
+            for arm_name, heads in arms:
+                with heads_knockout(loaded, heads, [query], keys):
+                    got = score_item(loaded, ids, item, max_new_tokens, extra={"donor": donor_answer})
+                metrics = score_metrics(got, answer=item.answer, stale=item.stale, donor_answer=donor_answer, clean=clean)
+                item_rows.append({
+                    "item_id": item.item_id,
+                    "family_id": item.family_id,
+                    "behaviour": item.behaviour,
+                    "arm": arm_name,
+                    "heads": ",".join(f"L{layer}H{head}" for layer, head in heads),
+                    "n_heads": len(heads),
+                    "d_stale": float(metrics["acc_stale"]) - float(clean_m["acc_stale"]),
+                    "d_margin": float(metrics["margin"]) - float(clean_m["margin"]),
+                    "restore": float(metrics["acc_correct"]),
+                    **metrics,
+                })
+        if out is not None:
+            write_unit_rows(out, item.item_id, item_rows)
+        rows.extend(item_rows)
+        log(f"k2 heads {i + 1}/{len(items)}")
+    if out is not None:
+        rows = read_unit_rows(out, [item.item_id for item in items])
+    frame = pd.DataFrame(rows)
+    kept = frame[frame["arm"] != "clean"] if len(frame) else frame
+    cells = summarize_family(kept, ["behaviour", "arm"], metrics=("d_stale", "d_margin", "restore", *METRICS))
+    return rows, cells
+
+
+def run_k2_attn_readout(
+    loaded,
+    items: Sequence[ConflictItem],
+    *,
+    heads: Sequence[tuple[int, int]] = K2_ALL_NAMED,
+    role: str = "note",
+    prompt_id: str = "P1b",
+    chat_template: str | None = None,
+    out: Path | None = None,
+    resume: bool = False,
+    log: Callable[[str], None] = print,
+) -> tuple[list[dict[str, Any]], pd.DataFrame]:
+    """Attention mass from the answer position onto claim tokens for the named heads (no knockout)."""
+    from rc.run import hooks
+
+    layers = sorted({int(layer) for layer, _head in heads})
+    wanted = {(int(layer), int(head)) for layer, head in heads}
+    rows: list[dict[str, Any]] = []
+    for i, item in enumerate(items):
+        if out is not None and resume and unit_is_written(out, item.item_id):
+            log(f"k2 attn readout {i + 1}/{len(items)} (resume skip {item.item_id})")
+            continue
+        ids, pos = prompt_ids(loaded, item, prompt_id, chat_template)
+        query = int(pos["pos_pre_answer"])
+        keys = role_tokens(loaded.tok, item, role, prompt_id, chat_template)
+        store: dict = {}
+        item_rows: list[dict[str, Any]] = []
+        if keys:
+            with hooks.capture_attn_rows(loaded, layers, store, [query]):
+                flow.score_prompt(loaded, ids, {"correct": int(item.answer)}, max_new_tokens=1)
+            for layer in layers:
+                weights = store.get(("attn_rows", layer))
+                if weights is None:
+                    continue
+                # [B, H, P, T] with P=1
+                tensor = weights[0, :, 0]
+                for head in range(int(tensor.shape[0])):
+                    if (int(layer), int(head)) not in wanted:
+                        continue
+                    mass = float(tensor[head, keys].sum().item())
+                    item_rows.append({
+                        "item_id": item.item_id,
+                        "family_id": item.family_id,
+                        "behaviour": item.behaviour,
+                        "layer": int(layer),
+                        "head": int(head),
+                        "hid": f"{layer}.{head}",
+                        "claim_attn": mass,
+                        "n_keys": len(keys),
+                        "provenance": (item.v3 or {}).get("provenance") or "",
+                        "note": item.note,
+                    })
+        if out is not None:
+            write_unit_rows(out, item.item_id, item_rows)
+        rows.extend(item_rows)
+        log(f"k2 attn readout {i + 1}/{len(items)}")
+    if out is not None:
+        rows = read_unit_rows(out, [item.item_id for item in items])
+    frame = pd.DataFrame(rows)
+    cells = summarize_family(frame, ["layer", "head"], metrics=("claim_attn",))
+    return rows, cells
+
+
+def cross_key_pairs(items: Sequence[ConflictItem]) -> list[tuple[ConflictItem, ConflictItem]]:
+    """Pair items that share a host inventory but query different keys (K4)."""
+    groups: dict[tuple[Any, ...], list[ConflictItem]] = {}
+    for item in items:
+        if len(item.keys) < 2:
+            continue
+        groups.setdefault(host_key(item), []).append(item)
+    pairs: list[tuple[ConflictItem, ConflictItem]] = []
+    for members in groups.values():
+        by_target: dict[str, ConflictItem] = {}
+        for item in members:
+            target = item.target or (item.keys[0] if item.keys else "")
+            if target and target not in by_target:
+                by_target[target] = item
+        targets = list(by_target.values())
+        for i, left in enumerate(targets):
+            for right in targets[i + 1 :]:
+                if (left.target or left.keys[0]) != (right.target or right.keys[0]):
+                    pairs.append((left, right))
+                    pairs.append((right, left))
+    return pairs
+
+
+def run_cross_key_read_swap(
+    loaded,
+    items: Sequence[ConflictItem],
+    *,
+    layers: Sequence[int],
+    prompt_id: str = "P1b",
+    max_new_tokens: int = 8,
+    chat_template: str | None = None,
+    out: Path | None = None,
+    resume: bool = False,
+    log: Callable[[str], None] = print,
+) -> tuple[list[dict[str, Any]], pd.DataFrame]:
+    """K4: swap read-span residuals between cross-key host mates; score other-key vs noise."""
+    from rc.run import hooks
+
+    pairs = cross_key_pairs(items)
+    rows: list[dict[str, Any]] = []
+    for i, (item, donor) in enumerate(pairs):
+        unit_id = f"{item.item_id}__{donor.item_id}"
+        if out is not None and resume and unit_is_written(out, unit_id):
+            log(f"k4 cross-key {i + 1}/{len(pairs)} (resume skip {unit_id})")
+            continue
+        ids, _pos = prompt_ids(loaded, item, prompt_id, chat_template)
+        donor_ids, _dpos = prompt_ids(loaded, donor, prompt_id, chat_template)
+        rec_read = role_tokens(loaded.tok, item, "read", prompt_id, chat_template)
+        don_read = role_tokens(loaded.tok, donor, "read", prompt_id, chat_template)
+        other_val = other_key_value(item)
+        noise_val = int(item.rivals.get("prior") or (item.answer + 17))
+        clean = score_item(
+            loaded, ids, item, max_new_tokens,
+            extra={"donor": int(item.answer), "other_key": int(other_val or item.answer), "noise": noise_val},
+        )
+        item_rows: list[dict[str, Any]] = []
+        if rec_read and don_read and len(rec_read) == len(don_read):
+            captured = flow.capture_site(loaded, donor_ids, layers, don_read, "resid")
+            for layer in layers:
+                values = align_right(captured[layer], len(rec_read))
+                with hooks.patch_resid(loaded, int(layer), rec_read, values):
+                    got = score_item(
+                        loaded, ids, item, max_new_tokens,
+                        extra={
+                            "donor": int(item.answer),
+                            "other_key": int(other_val or item.answer),
+                            "noise": noise_val,
+                        },
+                    )
+                metrics = score_metrics(got, answer=item.answer, stale=item.stale, donor_answer=other_val, clean=clean)
+                gen = got.get("gen_value")
+                item_rows.append({
+                    "item_id": item.item_id,
+                    "donor_id": donor.item_id,
+                    "family_id": item.family_id,
+                    "behaviour": item.behaviour,
+                    "layer": int(layer),
+                    "host": str(host_key(item)),
+                    "target": item.target,
+                    "donor_target": donor.target,
+                    "other_key_value": other_val,
+                    "redirect_other": float(gen is not None and other_val is not None and int(gen) == int(other_val)),
+                    "redirect_noise": float(gen is not None and int(gen) == int(noise_val)),
+                    "redirect_correct": float(gen is not None and int(gen) == int(item.answer)),
+                    **metrics,
+                })
+        if out is not None:
+            write_unit_rows(out, unit_id, item_rows)
+        rows.extend(item_rows)
+        log(f"k4 cross-key {i + 1}/{len(pairs)}")
+    if out is not None:
+        rows = read_unit_rows(out, [f"{a.item_id}__{b.item_id}" for a, b in pairs])
+    frame = pd.DataFrame(rows)
+    cells = summarize_family(
+        frame, ["layer"],
+        metrics=("redirect_other", "redirect_noise", "redirect_correct", *METRICS),
+    )
+    return rows, cells
+
+
+def followup_b_estimates(n_items: int = 300) -> list[str]:
+    """GPU time/rupee estimates for K2/K3/K4 and Z4 checkpoint campaigns."""
+    seconds = score_seconds()
+    lines = ["Follow-up B estimates (measured throughput; Rs 84/h + 18% GST)", f"score seconds/condition: {seconds:.4f}"]
+    k2_arms = len(k2_condition_sets())
+    k2_h = estimate_hours(n_items, 1 + k2_arms)
+    lines.append(f"K2 head sets, {n_items} items, {1 + k2_arms} conditions: {cost_line(k2_h)}")
+    readout_h = estimate_hours(n_items, 1)
+    lines.append(f"K2 attn readout, {n_items} items, 1 forward: {cost_line(readout_h)}")
+    k3_windows = 2
+    k3_roles = len(LINE_ROLES)
+    k3_h = estimate_hours(n_items, 1 + k3_roles * k3_windows * 2)  # roles + random_span
+    lines.append(f"K3 twin-correct knockout, {n_items} items, L20-23/L22-25: {cost_line(k3_h)}")
+    k4_h = estimate_hours(n_items, 1 + 6)
+    lines.append(f"K4 cross-key read swap, ~{n_items} directed pairs, 6 layers: {cost_line(k4_h)}")
+    # Z4: 6 RLVR step checkpoints × (exec_status T0-T3 + 480 E0 stale_wrong)
+    exec_items = 960
+    e0_subset = 480
+    per_ckpt_h = estimate_hours(exec_items, 1) + estimate_hours(e0_subset * 2, 1)  # noted+twin-ish
+    lines.append(f"Z4 per RLVR checkpoint (exec_status + 480 E0 stale_wrong): {cost_line(per_ckpt_h)}")
+    lines.append(f"Z4 six checkpoints total: {cost_line(6 * per_ckpt_h)}")
+    return lines
+
+
 def register(app: typer.Typer) -> None:
     @app.command("conflict-plan")
     def conflict_plan_cmd(
@@ -1952,6 +2493,8 @@ def register(app: typer.Typer) -> None:
         """Print GPU time and rupee estimates for Olmo conflict runs, necessity, single-digit, and the note sweep."""
         for line in stage_estimates():
             typer.echo(line)
+        for line in followup_b_estimates():
+            typer.echo(line)
 
     @app.command("conflict-necessity")
     def conflict_necessity_cmd(
@@ -2057,6 +2600,199 @@ def register(app: typer.Typer) -> None:
                 out=out, resume=resume, log=typer.echo,
             )
             _write_outputs(out, rows, cells, "E2 note-position sweep", [f"items: {len(selected)}"])
+            finish_manifest(
+                manifest,
+                gpu_seconds=time.time() - t0 if str(cfg.get("device", "cpu")) in ("gpu", "cuda") else 0.0,
+                rupees_per_gpu_hour=RUPEES_PER_HOUR,
+            )
+            typer.echo(f"wrote {e2.write_sums(out)}")
+        except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+
+    @app.command("conflict-k2-heads")
+    def conflict_k2_heads_cmd(
+        config: Annotated[Path, typer.Option("--config", exists=True, dir_okay=False)],
+        out: Annotated[Path, typer.Option("--out", file_okay=False)],
+        e0_results: Annotated[Path, typer.Option("--e0-results", exists=True)],
+        items: Annotated[Path, typer.Option("--items", exists=True)],
+        behaviour: Annotated[str, typer.Option("--behaviour")] = "persist",
+        role: Annotated[str, typer.Option("--role")] = "note",
+        max_items: Annotated[int | None, typer.Option("--max-items")] = 300,
+        limit: Annotated[int, typer.Option("--limit")] = 0,
+        dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+        device: Annotated[str | None, typer.Option("--device")] = None,
+        model: Annotated[str | None, typer.Option("--model")] = None,
+        resume: Annotated[bool, typer.Option("--resume")] = False,
+    ) -> None:
+        """K2 joint/alone/secondary/opposite/random head knockouts."""
+        try:
+            cfg = _load_cfg(config)
+            if device:
+                cfg["device"] = device
+            apply_model_alias(cfg, model)
+            _require_pin(cfg)
+            selected = sample_items(
+                select_by_behaviour(e0_results, items, behaviour=behaviour, limit=limit),
+                max_items,
+                int(cfg.get("seed") or 0),
+            )
+            arms = k2_condition_sets(seed=int(cfg.get("seed") or 0))
+            hours = estimate_hours(len(selected), 1 + len(arms))
+            typer.echo(f"selected {len(selected)} items; arms {len(arms)}; {cost_line(hours)}")
+            if dry_run:
+                return
+            if not selected:
+                raise ValueError(f"no items selected for behaviour={behaviour}")
+            t0 = time.time()
+            manifest = _open_stage_manifest(
+                out,
+                {
+                    **cfg,
+                    "stage": "k2-heads",
+                    "behaviour": behaviour,
+                    "n_items": len(selected),
+                    "e0_results": str(_resolve_results(e0_results).resolve()),
+                    "items": str(Path(items).resolve()),
+                },
+                resume,
+            )
+            loaded = e2.load_model(cfg)
+            rows, cells = run_k2_head_sets(
+                loaded, selected, role=role, prompt_id=e2.cfg_prompt_id(cfg),
+                max_new_tokens=int(cfg.get("max_new_tokens", 8)), chat_template=chat_template_of(cfg),
+                out=out, resume=resume, seed=int(cfg.get("seed") or 0), log=typer.echo,
+            )
+            _write_outputs(out, rows, cells, "E2 K2 head sets", [f"items: {len(selected)}", f"arms: {len(arms)}"])
+            finish_manifest(
+                manifest,
+                gpu_seconds=time.time() - t0 if str(cfg.get("device", "cpu")) in ("gpu", "cuda") else 0.0,
+                rupees_per_gpu_hour=RUPEES_PER_HOUR,
+            )
+            typer.echo(f"wrote {e2.write_sums(out)}")
+        except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+
+    @app.command("conflict-k2-attn")
+    def conflict_k2_attn_cmd(
+        config: Annotated[Path, typer.Option("--config", exists=True, dir_okay=False)],
+        out: Annotated[Path, typer.Option("--out", file_okay=False)],
+        e0_results: Annotated[Path, typer.Option("--e0-results", exists=True)],
+        items: Annotated[Path, typer.Option("--items", exists=True)],
+        behaviour: Annotated[str, typer.Option("--behaviour")] = "all",
+        role: Annotated[str, typer.Option("--role")] = "note",
+        max_items: Annotated[int | None, typer.Option("--max-items")] = 300,
+        limit: Annotated[int, typer.Option("--limit")] = 0,
+        dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+        device: Annotated[str | None, typer.Option("--device")] = None,
+        model: Annotated[str | None, typer.Option("--model")] = None,
+        resume: Annotated[bool, typer.Option("--resume")] = False,
+    ) -> None:
+        """K2 attention-weight readout (answer → claim tokens) for the named heads."""
+        try:
+            cfg = _load_cfg(config)
+            if device:
+                cfg["device"] = device
+            apply_model_alias(cfg, model)
+            _require_pin(cfg)
+            selected = sample_items(
+                select_by_behaviour(e0_results, items, behaviour=behaviour, limit=limit),
+                max_items,
+                int(cfg.get("seed") or 0),
+            )
+            hours = estimate_hours(len(selected), 1)
+            typer.echo(f"selected {len(selected)} items; {cost_line(hours)}")
+            if dry_run:
+                return
+            if not selected:
+                raise ValueError(f"no items selected for behaviour={behaviour}")
+            t0 = time.time()
+            manifest = _open_stage_manifest(
+                out,
+                {
+                    **cfg,
+                    "stage": "k2-attn",
+                    "behaviour": behaviour,
+                    "n_items": len(selected),
+                    "e0_results": str(_resolve_results(e0_results).resolve()),
+                    "items": str(Path(items).resolve()),
+                },
+                resume,
+            )
+            loaded = e2.load_model(cfg)
+            rows, cells = run_k2_attn_readout(
+                loaded, selected, role=role, prompt_id=e2.cfg_prompt_id(cfg),
+                chat_template=chat_template_of(cfg), out=out, resume=resume, log=typer.echo,
+            )
+            _write_outputs(out, rows, cells, "E2 K2 attention readout", [f"items: {len(selected)}"])
+            finish_manifest(
+                manifest,
+                gpu_seconds=time.time() - t0 if str(cfg.get("device", "cpu")) in ("gpu", "cuda") else 0.0,
+                rupees_per_gpu_hour=RUPEES_PER_HOUR,
+            )
+            typer.echo(f"wrote {e2.write_sums(out)}")
+        except (FileNotFoundError, ValueError, RuntimeError, DirtyTreeError) as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+
+    @app.command("conflict-k4-cross-key")
+    def conflict_k4_cmd(
+        config: Annotated[Path, typer.Option("--config", exists=True, dir_okay=False)],
+        out: Annotated[Path, typer.Option("--out", file_okay=False)],
+        e0_results: Annotated[Path, typer.Option("--e0-results", exists=True)],
+        items: Annotated[Path, typer.Option("--items", exists=True)],
+        behaviour: Annotated[str, typer.Option("--behaviour")] = "all",
+        layers: Annotated[str, typer.Option("--layers")] = "19-24",
+        max_items: Annotated[int | None, typer.Option("--max-items")] = 300,
+        limit: Annotated[int, typer.Option("--limit")] = 0,
+        dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+        device: Annotated[str | None, typer.Option("--device")] = None,
+        model: Annotated[str | None, typer.Option("--model")] = None,
+        resume: Annotated[bool, typer.Option("--resume")] = False,
+    ) -> None:
+        """K4 cross-key read-span swap on shared-host items."""
+        try:
+            cfg = _load_cfg(config)
+            if device:
+                cfg["device"] = device
+            apply_model_alias(cfg, model)
+            _require_pin(cfg)
+            selected = sample_items(
+                select_by_behaviour(e0_results, items, behaviour=behaviour, limit=limit),
+                max_items,
+                int(cfg.get("seed") or 0),
+            )
+            layer_ids = parse_layers(layers, n_layers=64)
+            pairs = cross_key_pairs(selected)
+            hours = estimate_hours(max(len(pairs), 1), 1 + len(layer_ids))
+            typer.echo(f"selected {len(selected)} items; cross-key pairs {len(pairs)}; {cost_line(hours)}")
+            if dry_run:
+                return
+            if not pairs:
+                raise ValueError("no cross-key host pairs found")
+            t0 = time.time()
+            manifest = _open_stage_manifest(
+                out,
+                {
+                    **cfg,
+                    "stage": "k4-cross-key",
+                    "behaviour": behaviour,
+                    "n_items": len(selected),
+                    "n_pairs": len(pairs),
+                    "e0_results": str(_resolve_results(e0_results).resolve()),
+                    "items": str(Path(items).resolve()),
+                },
+                resume,
+            )
+            loaded = e2.load_model(cfg)
+            layer_ids = parse_layers(layers, n_layers=loaded.n_layers)
+            rows, cells = run_cross_key_read_swap(
+                loaded, selected, layers=layer_ids, prompt_id=e2.cfg_prompt_id(cfg),
+                max_new_tokens=int(cfg.get("max_new_tokens", 8)), chat_template=chat_template_of(cfg),
+                out=out, resume=resume, log=typer.echo,
+            )
+            _write_outputs(out, rows, cells, "E2 K4 cross-key read swap", [f"pairs: {len(pairs)}"])
             finish_manifest(
                 manifest,
                 gpu_seconds=time.time() - t0 if str(cfg.get("device", "cpu")) in ("gpu", "cuda") else 0.0,

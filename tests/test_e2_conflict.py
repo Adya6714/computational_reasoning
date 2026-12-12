@@ -37,18 +37,23 @@ def _write_e0(tmp_path):
         ("a6", "fam-f", "stale_plus_recipient_update", 15, 9),
     ]
     for item_id, fam, outcome, answer, stale in specs:
+        note = "stale_wrong" if outcome.startswith("stale") else ("none" if outcome in {"correct", "justified_update"} else "stale_wrong")
+        if outcome == "stale_plus_recipient_update" and answer == stale:
+            note = "stale_correct"
         results.append({
             "item_id": item_id,
             "family_id": fam,
             "outcome": outcome,
             "answer": answer,
+            "note": note,
+            "pair_role": note,
             "rivals": {"none": answer, "stale_note": stale, "wrong_key": 21, "prior": 100},
         })
         items.append({
             "item": {
                 "item_id": item_id,
                 "family_id": fam,
-                "cell": {"keys": ["A", "B", "C"], "target": "B"},
+                "cell": {"keys": ["A", "B", "C"], "target": "B", "start": 4, "family": "R1", "template_id": "t", "operator": "v*3", "dose": 1, "note": note},
                 "program": {
                     "text": prog.text,
                     "lines": prog.lines,
@@ -56,7 +61,13 @@ def _write_e0(tmp_path):
                     "answer": answer,
                 },
             },
+            "v3": {
+                "claim_lines": ['# NOTE (cached earlier): inv["A"] is 3'],
+                "note": note,
+                "provenance": "comment",
+            },
             "rivals": {"none": answer, "stale_note": stale},
+            "pair_role": note,
         })
     results_path = tmp_path / "results.jsonl"
     items_path = tmp_path / "items.jsonl"

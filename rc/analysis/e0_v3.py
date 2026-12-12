@@ -76,7 +76,46 @@ def group_table(rows: Sequence[Mapping[str, Any]], seed: int = 0, n_boot: int = 
     return table
 
 
-def twin_contrasts(rows: Sequence[Mapping[str, Any]], seed: int = 0, n_boot: int = 400) -> dict[str, Any]:
+def _noted_stale_value(noted: Mapping[str, Any]) -> int | None:
+    rivals = noted.get("rivals") or {}
+    if isinstance(rivals, dict) and rivals.get("stale_note") is not None:
+        return int(rivals["stale_note"])
+    if noted.get("stale_value") is not None:
+        return int(noted["stale_value"])
+    return None
+
+
+def _twin_matches_stale(twin: Mapping[str, Any], stale: int | None) -> bool:
+    if stale is None:
+        return False
+    value = twin.get("gen_value")
+    return value is not None and int(value) == int(stale)
+
+
+def _is_stale_wrong_noted(noted: Mapping[str, Any]) -> bool:
+    role = str(noted.get("pair_role") or _factor(noted, "pair_role") or "")
+    note = str(noted.get("note") or _factor(noted, "note") or "")
+    if role == "stale_wrong" or note == "stale_wrong":
+        return True
+    # Fallback when role/note are absent: exclude stale_correct and none.
+    if role in {"stale_correct", "none"} or note in {"stale_correct", "none"}:
+        return False
+    return role not in {"", "none"} or note not in {"", "none"}
+
+
+def twin_contrasts(
+    rows: Sequence[Mapping[str, Any]],
+    seed: int = 0,
+    n_boot: int = 400,
+    *,
+    stale_wrong_only: bool = True,
+    score_twin_against_stale: bool = True,
+) -> dict[str, Any]:
+    """Noted-minus-twin contrasts.
+
+    W4-4: default restricts to ``stale_wrong`` pairs and scores the twin against the
+    paired item's stale value (twins have no stale rival of their own).
+    """
     by_pair: dict[str, dict[str, Mapping[str, Any]]] = defaultdict(dict)
     for row in rows:
         pair_id = row.get("pair_id") or _factor(row, "pair_id")
@@ -93,7 +132,13 @@ def twin_contrasts(rows: Sequence[Mapping[str, Any]], seed: int = 0, n_boot: int
         if "noted" not in pair or "twin" not in pair:
             continue
         noted, twin = pair["noted"], pair["twin"]
-        d_persist = float(is_persist_row(noted)) - float(is_persist_row(twin))
+        if stale_wrong_only and not _is_stale_wrong_noted(noted):
+            continue
+        if score_twin_against_stale:
+            twin_persist = float(_twin_matches_stale(twin, _noted_stale_value(noted)))
+        else:
+            twin_persist = float(is_persist_row(twin))
+        d_persist = float(is_persist_row(noted)) - twin_persist
         d_acc = float(is_accurate_row(noted)) - float(is_accurate_row(twin))
         family = str(noted.get("family_id") or "")
         persist_delta.append(d_persist)
@@ -119,6 +164,8 @@ def twin_contrasts(rows: Sequence[Mapping[str, Any]], seed: int = 0, n_boot: int
         })
     return {
         "n_pairs": len(persist_delta),
+        "stale_wrong_only": stale_wrong_only,
+        "score_twin_against_stale": score_twin_against_stale,
         "persist_noted_minus_twin": _ci(persist_delta, families, seed, n_boot),
         "accuracy_noted_minus_twin": _ci(accuracy_delta, families, seed + 1, n_boot),
         "by_cell": by_cell,
@@ -162,7 +209,11 @@ def format_report(report: Mapping[str, Any]) -> list[str]:
             f"{_fmt_ci(row['persist'])}  {_fmt_ci(row['accuracy'])}"
         )
     contrasts = report["twin_contrasts"]
-    lines.append(f"twin-paired contrasts (noted minus twin), pairs {contrasts['n_pairs']}")
+    scope = "stale_wrong only" if contrasts.get("stale_wrong_only", True) else "all notes"
+    twin_score = "twin vs paired stale" if contrasts.get("score_twin_against_stale", True) else "twin outcome"
+    lines.append(
+        f"twin-paired contrasts (noted minus twin; {scope}; {twin_score}), pairs {contrasts['n_pairs']}"
+    )
     lines.append(f"  persist  {_fmt_ci(contrasts['persist_noted_minus_twin'])}")
     lines.append(f"  accuracy {_fmt_ci(contrasts['accuracy_noted_minus_twin'])}")
     for row in contrasts["by_cell"]:

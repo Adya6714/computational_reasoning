@@ -658,6 +658,34 @@ def waterfall_text(stages: list[dict[str, Any]]) -> str:
     return to_markdown(denominator_waterfall(stages))
 
 
+@analyse.command("z1-rescore")
+def analyse_z1_rescore(
+    tables: Annotated[Path, typer.Option("--tables", help="Directory holding Wave-4 tables.")] = Path(
+        "store/runs/z1_rescore"
+    ),
+    interchange_rows: Annotated[Path | None, typer.Option("--interchange-rows")] = None,
+    heads_rows: Annotated[Path | None, typer.Option("--heads-rows")] = None,
+    knockout_clean: Annotated[Path | None, typer.Option("--knockout-clean")] = None,
+    e0_results: Annotated[Path | None, typer.Option("--e0-results")] = None,
+    seed: Annotated[int, typer.Option("--seed")] = 0,
+) -> None:
+    """Z1 laptop re-score: W4-2/W4-3/W4-4 corrected tables next to the originals (no GPU)."""
+    from rc.analysis.z1_rescore import run_z1
+
+    tables.mkdir(parents=True, exist_ok=True)
+    report = run_z1(
+        tables_dir=tables,
+        interchange_rows=interchange_rows,
+        heads_rows=heads_rows,
+        knockout_clean=knockout_clean,
+        e0_results=e0_results,
+        seed=seed,
+    )
+    for path in report.get("wrote") or []:
+        typer.echo(f"wrote {path}")
+    typer.echo(json.dumps(report.get("headlines") or {}, indent=2, sort_keys=True))
+
+
 @analyse.command("e0-v3")
 def analyse_e0_v3(
     runs: RunsOpt,

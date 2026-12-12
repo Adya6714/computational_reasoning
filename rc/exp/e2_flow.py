@@ -106,6 +106,42 @@ def note_tokens(tok, prog: Program, prompt_id: str, chat_template: str | None = 
     return sorted(set(out))
 
 
+def _line_numbers_matching(prog: Program, needles: Sequence[str]) -> list[int]:
+    """1-based line numbers whose stripped text equals a claim/filler needle (also stripped)."""
+    wanted = {str(n).strip() for n in needles if str(n).strip()}
+    if not wanted:
+        return []
+    hits: list[int] = []
+    for i, line in enumerate(prog.text.splitlines(), start=1):
+        if line.strip() in wanted:
+            hits.append(i)
+    return hits
+
+
+def claim_line_tokens(
+    tok,
+    prog: Program,
+    claim_lines: Sequence[str],
+    prompt_id: str,
+    chat_template: str | None = None,
+) -> list[int]:
+    """Tokens covering ``v3.claim_lines`` only (W4-1); empty when no claim matches."""
+    out: list[int] = []
+    for number in _line_numbers_matching(prog, claim_lines):
+        out.extend(line_tokens(tok, prog, number, prompt_id, chat_template))
+    return sorted(set(out))
+
+
+def filler_note_none_tokens(
+    tok, prog: Program, prompt_id: str, chat_template: str | None = None,
+) -> list[int]:
+    """Tokens on filler ``# NOTE: none`` lines, as their own knockout control (W4-1)."""
+    out: list[int] = []
+    for number in _line_numbers_matching(prog, ("# NOTE: none",)):
+        out.extend(line_tokens(tok, prog, number, prompt_id, chat_template))
+    return sorted(set(out))
+
+
 def value_literal_tokens(tok, prog: Program, value: int, prompt_id: str) -> list[int]:
     _text, offsets, start, body = _render_offsets(tok, prog, prompt_id)
     needle = str(int(value))
