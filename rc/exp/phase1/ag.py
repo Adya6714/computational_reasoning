@@ -238,8 +238,13 @@ def select_prompts(
     followed_ids: set[str] | None = None,
     ignored_ids: set[str] | None = None,
     n_graphs: int = N_GRAPH_PROMPTS,
+    allow_synthetic: bool = False,
 ) -> list[AgPrompt]:
-    """Build the AG prompt list from stores. Falls back to synthetic when stores missing."""
+    """Build the AG prompt list from stores.
+
+    Synthetic prompts are **opt-in** via ``allow_synthetic=True`` (smoke/tests only).
+    Production must supply real records; otherwise fail closed.
+    """
     prompts: list[AgPrompt] = []
 
     def _take(records: Sequence[Any] | None, bucket: str, n: int, role_filter: str | None = None) -> None:
@@ -304,6 +309,11 @@ def select_prompts(
                 prompts.append(AgPrompt(f"twin_alias_{i}", "twin_alias", text, f"twin_{i}", dict(row)))
 
     if len(prompts) < n_graphs:
+        if not allow_synthetic:
+            raise RuntimeError(
+                f"AG select_prompts: only {len(prompts)} real prompts < n_graphs={n_graphs}; "
+                f"refusing silent synthetic fallback. Pass allow_synthetic=True for isolated tests only."
+            )
         synth = _synthetic_prompts(n_per_bucket=per)
         for p in synth:
             if len(prompts) >= n_graphs:
@@ -530,7 +540,7 @@ def intervene_and_score(
 
 def dry_run(*, n_graphs: int = N_GRAPH_PROMPTS, n_held_out: int = HELD_OUT_PAIRS) -> dict[str, Any]:
     cells = plan_cells(n_graphs=n_graphs, n_held_out=n_held_out)
-    prompts = select_prompts(n_graphs=min(n_graphs, 12))
+    prompts = select_prompts(n_graphs=min(n_graphs, 12), allow_synthetic=True)
     est = estimate(n_graphs=n_graphs, n_held_out=n_held_out)
     return {
         "n_cells": len(cells),
@@ -658,7 +668,10 @@ def run_ag_compute(
 
     n_graphs = int(cfg["n_graphs"]) if cfg.get("n_graphs") is not None else N_GRAPH_PROMPTS
     if prompts is None:
-        prompts = select_prompts(n_graphs=n_graphs)
+        prompts = select_prompts(
+            n_graphs=n_graphs,
+            allow_synthetic=bool(cfg.get("allow_synthetic_prompts")),
+        )
     prompts = list(prompts)[:n_graphs]
     if not prompts:
         raise RuntimeError("AG: no prompts for attribution")

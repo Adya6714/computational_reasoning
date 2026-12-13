@@ -7,12 +7,14 @@ Must not import torch at module top level; must never import rc.grading.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from rc.common.manifest import DirtyTreeError, write_manifest
 from rc.exp.phase1 import common as c
+from rc.exp.phase1 import l1_pipeline as pipe
 
 STAGES = (
     "olmo3-7b-think-sft",
@@ -246,6 +248,7 @@ def cache_donor_activations(
     *,
     layers: Sequence[int],
     heads: Sequence[tuple[int, int]],
+    stage: str = "",
 ) -> Path:
     """Write per-item assign resid + head-z to disk. Returns cache_dir."""
     import numpy as np
@@ -284,6 +287,16 @@ def cache_donor_activations(
             **{f"resid_{k}": v for k, v in resid.items()},
             **{f"z_{k}": v for k, v in z.items()},
         )
+    pipe.write_donor_cache_manifest(
+        cache_dir,
+        units=units,
+        layers=layers,
+        head_layers=head_layers,
+        heads=heads,
+        d_model=int(loaded.d_model),
+        tok=loaded.tok,
+        stage=stage or str(getattr(loaded.cfg, "name", "")),
+    )
     return cache_dir
 
 
@@ -295,6 +308,7 @@ def patch_from_cache(
     layers: Sequence[int],
     heads: Sequence[tuple[int, int]],
     donor_clean: Mapping[str, float],
+    arm: pipe.ArmName,
 ) -> list[dict[str, Any]]:
     import numpy as np
     import torch
@@ -304,74 +318,86 @@ def patch_from_cache(
     from rc.run import hooks
     from rc.run.prompts import encode, render
 
-    rows = []
     cache_dir = Path(cache_dir)
+    head_layers = sorted({L for L, _ in heads})
+    pipe.assert_donor_cache_complete(
+        cache_dir,
+        units,
+        layers=layers if arm in ("assign_resid", "random_assign_resid") else [],
+        head_layers=head_layers if arm in ("fetch_heads_z", "random_heads_z") else [],
+        heads=heads,
+        d_model=int(loaded.d_model),
+        tok=loaded.tok,
+    )
+    rows: list[dict[str, Any]] = []
+    resid_layers = [int(L) for L in layers if int(L) < loaded.n_layers]
     for unit in units:
         path = cache_dir / f"{unit.item_id}.npz"
-        if not path.is_file():
-            continue
         blob = np.load(path)
         text = render(loaded.tok, unit.program.text, prompt_id=unit.prompt_id)
         ids = list(encode(loaded.tok, text))
         assign = repr_mod.span_positions(loaded.tok, unit, "assign") or [max(0, len(ids) - 2)]
         clean = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
         clean_m = float(clean["log_odds_v_vs_baseline"])
-        with hooks.sham(loaded, "resid", layers[0] if layers else 0, assign):
+        if not math.isfinite(clean_m):
+            raise pipe.L1PipelineError(f"nonfinite clean log_odds for {unit.item_id}")
+        donor_m = float(donor_clean[unit.item_id])
+        if not math.isfinite(donor_m):
+            raise pipe.L1PipelineError(f"nonfinite donor_clean for {unit.item_id}")
+        sham_layer = resid_layers[0] if resid_layers else 0
+        with hooks.sham(loaded, "resid", sham_layer, assign):
             noop = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
         c.sanity_gate(clean_m, float(noop["log_odds_v_vs_baseline"]), label=f"l1_noop_{unit.item_id}")
-        for layer in layers:
-            key = f"resid_{layer}"
-            if key not in blob.files or layer >= loaded.n_layers:
-                continue
-            values = torch.as_tensor(blob[key])
-            n = min(len(assign), int(values.shape[0]))
-            if n == 0:
-                continue
-            with hooks.patch_resid(loaded, layer, assign[:n], values[:n]):
-                got = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
-            patched_m = float(got["log_odds_v_vs_baseline"])
+        if arm in ("assign_resid", "random_assign_resid"):
+            for layer in resid_layers:
+                key = f"resid_{layer}"
+                values = torch.as_tensor(blob[key])
+                n = min(len(assign), int(values.shape[0]))
+                if n == 0:
+                    raise pipe.L1PipelineError(f"empty assign span for {unit.item_id} layer={layer}")
+                with hooks.patch_resid(loaded, layer, assign[:n], values[:n]):
+                    got = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
+                patched_m = float(got["log_odds_v_vs_baseline"])
+                rows.append(
+                    {
+                        "item_id": unit.item_id,
+                        "arm": arm,
+                        "layer": layer,
+                        "clean": clean_m,
+                        "patched": patched_m,
+                        "donor_clean": donor_m,
+                        "restoration": restoration_direction(donor_m, patched_m, clean_m),
+                        "delta": patched_m - clean_m,
+                    }
+                )
+        elif arm in ("fetch_heads_z", "random_heads_z"):
+            answer = [len(ids) - 1]
+            dead_z: dict[int, Any] = {}
+            for L, _H in heads:
+                key = f"z_{L}"
+                dead_z[L] = torch.as_tensor(blob[key]).unsqueeze(0)
+            if not dead_z:
+                raise pipe.L1PipelineError(f"missing z activations for heads patch item={unit.item_id}")
+            with c.freeze_heads_z(loaded, heads, dead_z, answer):
+                got_h = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
+            patched_m = float(got_h["log_odds_v_vs_baseline"])
             rows.append(
                 {
                     "item_id": unit.item_id,
-                    "arm": "assign_resid",
-                    "layer": layer,
+                    "arm": arm,
+                    "layer": -1,
                     "clean": clean_m,
                     "patched": patched_m,
-                    "donor_clean": float(donor_clean.get(unit.item_id, float("nan"))),
-                    "restoration": restoration_direction(
-                        float(donor_clean.get(unit.item_id, clean_m)),
-                        patched_m,
-                        clean_m,
-                    ),
+                    "donor_clean": donor_m,
+                    "restoration": restoration_direction(donor_m, patched_m, clean_m),
                     "delta": patched_m - clean_m,
                 }
             )
-        # head-z patch at answer
-        answer = [len(ids) - 1]
-        dead_z = {}
-        for L, _H in heads:
-            key = f"z_{L}"
-            if key in blob.files and L < loaded.n_layers:
-                dead_z[L] = torch.as_tensor(blob[key]).unsqueeze(0)
-        if dead_z:
-            with c.freeze_heads_z(loaded, heads, dead_z, answer):
-                got_h = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
-            rows.append(
-                {
-                    "item_id": unit.item_id,
-                    "arm": "fetch_heads_z",
-                    "layer": -1,
-                    "clean": clean_m,
-                    "patched": float(got_h["log_odds_v_vs_baseline"]),
-                    "donor_clean": float(donor_clean.get(unit.item_id, float("nan"))),
-                    "restoration": restoration_direction(
-                        float(donor_clean.get(unit.item_id, clean_m)),
-                        float(got_h["log_odds_v_vs_baseline"]),
-                        clean_m,
-                    ),
-                    "delta": float(got_h["log_odds_v_vs_baseline"]) - clean_m,
-                }
-            )
+        else:
+            raise pipe.L1PipelineError(f"unknown patch arm {arm!r}")
+    pipe.assert_intervention_coverage(
+        rows, units, arm, layers=resid_layers if arm in ("assign_resid", "random_assign_resid") else None
+    )
     return rows
 
 
@@ -405,18 +431,21 @@ def run_l1_compute(
     def load_stage(name: str):
         if loaded_by_stage and name in loaded_by_stage:
             return loaded_by_stage[name], False
-        return e2.load_model({**dict(cfg), "model": name, "device": device}), True
+        from rc.exp.phase1.snapshot_resolve import resolve_model_yaml_snapshot
+
+        resolve_model_yaml_snapshot(name, allow_download=bool(cfg.get("allow_download")))
+        return e2.load_model(
+            {**dict(cfg), "model": name, "device": device, "local_files_only": True}
+        ), True
 
     # --- D5 readout on first available stage (prefer DPO) ---
     readout_stage = "olmo3-7b-think-dpo" if "olmo3-7b-think-dpo" in stages else stages[0]
     loaded, owned = load_stage(readout_stage)
     d5_rows = d5_readout(loaded, units)
-    tops = rank_fetch_heads(d5_rows, top_k=int(cfg.get("top_k") or TOP_K_HEADS))
-    if not tops:
-        # tiny models / empty attn: fall back to first heads
-        tops = [
-            {"layer": 0, "head": h, "delta": 0.0, "label": c.head_label(0, h)} for h in range(min(4, loaded.n_heads))
-        ]
+    tops = pipe.require_fetch_heads(
+        rank_fetch_heads(d5_rows, top_k=int(cfg.get("top_k") or TOP_K_HEADS)),
+        context=f"L1 D5 readout ({readout_stage})",
+    )
     c.write_json(out / "fetch_heads.json", {"heads": tops, "stage": readout_stage, "n_d5_rows": len(d5_rows)})
     heads = [(int(h["layer"]), int(h["head"])) for h in tops]
     n_model_layers = int(loaded.n_layers)
@@ -451,7 +480,7 @@ def run_l1_compute(
             g = mech.graded_continuations(donor, ids, u.v, u.baseline)
             donor_clean[u.item_id] = float(g["log_odds_v_vs_baseline"])
         cache_dir = cache_donor_activations(
-            donor, donor_units, cache_root / f"{src}_to_{dst}", layers=d_layers, heads=d_heads
+            donor, donor_units, cache_root / f"{src}_to_{dst}", layers=d_layers, heads=d_heads, stage=src
         )
         if owned_d:
             _free_model(donor)
@@ -459,9 +488,25 @@ def run_l1_compute(
         recip, owned_r = load_stage(dst)
         r_layers = [L for L in d_layers if L < recip.n_layers]
         r_heads = c.scale_heads_to_model(heads, n_layers=recip.n_layers, n_heads=recip.n_heads)
-        patch_rows = patch_from_cache(
-            recip, donor_units, cache_dir, layers=r_layers, heads=r_heads, donor_clean=donor_clean
+        resid_rows = patch_from_cache(
+            recip,
+            donor_units,
+            cache_dir,
+            layers=r_layers,
+            heads=[],
+            donor_clean=donor_clean,
+            arm="assign_resid",
         )
+        head_rows = patch_from_cache(
+            recip,
+            donor_units,
+            cache_dir,
+            layers=[],
+            heads=r_heads,
+            donor_clean=donor_clean,
+            arm="fetch_heads_z",
+        )
+        patch_rows = resid_rows + head_rows
         for row in patch_rows:
             row["src"] = src
             row["dst"] = dst
@@ -470,7 +515,9 @@ def run_l1_compute(
             _free_model(recip)
 
     if not all_rows:
-        raise RuntimeError("L1 produced zero rows")
+        raise pipe.L1PipelineError(
+            "L1 produced zero intervention/readout rows — refusing synthetic success fallback"
+        )
     path = c.write_rows_parquet(out, all_rows)
     c.write_json(
         out / "summary.json",

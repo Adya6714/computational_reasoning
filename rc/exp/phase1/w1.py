@@ -177,18 +177,11 @@ def iter_safetensors(path: Path) -> Iterator[tuple[str, np.ndarray]]:
                 yield key, np.asarray(st.get_tensor(key))
 
 
-def resolve_weight_root(model_name: str) -> Path:
-    """Locate HF cache snapshot for a model YAML, or raise."""
-    import yaml
-    from huggingface_hub import snapshot_download
+def resolve_weight_root(model_name: str, *, allow_download: bool = False) -> Path:
+    """Locate HF cache snapshot for a model YAML (safetensors+tokenizer only)."""
+    from rc.exp.phase1.snapshot_resolve import resolve_model_yaml_snapshot
 
-    root = Path(__file__).resolve().parents[3]
-    cfg_path = root / "configs" / "models" / f"{model_name}.yaml"
-    raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
-    hf_id = str(raw["hf_id"])
-    revision = str(raw["revision"])
-    path = Path(snapshot_download(hf_id, revision=revision, local_files_only=True))
-    return path
+    return resolve_model_yaml_snapshot(model_name, allow_download=allow_download)
 
 
 def analyse_transition_streaming(

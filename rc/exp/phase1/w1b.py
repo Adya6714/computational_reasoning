@@ -247,7 +247,12 @@ def run_w1b_compute(
 
     owned = False
     if loaded_final is None:
-        loaded_final = e2.load_model({**dict(cfg), "model": final_name, "device": device})
+        from rc.exp.phase1.snapshot_resolve import resolve_model_yaml_snapshot
+
+        resolve_model_yaml_snapshot(final_name, allow_download=bool(cfg.get("allow_download")))
+        loaded_final = e2.load_model(
+            {**dict(cfg), "model": final_name, "device": device, "local_files_only": True}
+        )
         owned = True
 
     rows: list[dict[str, Any]] = []
