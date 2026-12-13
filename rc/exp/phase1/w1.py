@@ -15,8 +15,14 @@ import numpy as np
 
 from rc.common.manifest import DirtyTreeError, write_manifest
 from rc.exp.phase1 import common as c
+from rc.exp.phase1.g2_split import stable_int_seed
 
 DEFAULT_TOLERANCE = 1e-4
+
+
+def matrix_baseline_seed(run_seed: int, matrix_name: str, *, kind: str) -> int:
+    """Process-independent seed for W1 random / sparse baselines (not Python hash())."""
+    return stable_int_seed(int(run_seed), str(matrix_name), str(kind))
 TRANSITIONS = (("sft", "dpo"), ("dpo", "rlvr_0825"), ("rlvr_0825", "final"))
 STAGE_MODELS = {
     "sft": "olmo3-7b-think-sft",
@@ -216,8 +222,10 @@ def analyse_transition_streaming(
                 row["per_head_norms"] = per_head_delta_norms(delta, n_heads=n_heads)
             except ValueError:
                 pass
+        bseed = matrix_baseline_seed(seed, name, kind="w1-random-baseline")
+        row["random_baseline_seed"] = bseed
         row["random_baseline_mean"] = float(
-            np.mean(random_matrix_baseline(tuple(a.shape), seed=seed + hash(name) % 10_000, n=5))
+            np.mean(random_matrix_baseline(tuple(a.shape), seed=bseed, n=5))
         )
         rows.append(row)
         del map_b[name]
@@ -442,8 +450,9 @@ def run_w1_compute(
             right = right + final_delta[name]
         cos = cosine_delta(dpo_delta[name], right)
         cosines[name] = cos
+        sseed = matrix_baseline_seed(seed, name, kind="w1-sparse-null")
         sparse = sparse_aware_random_baseline(
-            dpo_delta[name], right, seed=seed + (hash(name) % 10_000), n=int(cfg.get("sparse_n") or 20), tolerance=tolerance,
+            dpo_delta[name], right, seed=sseed, n=int(cfg.get("sparse_n") or 20), tolerance=tolerance,
         )
         flag = flag_matrix(name, fetch_heads=fetch)
         if flag["flagged"]:
@@ -454,6 +463,7 @@ def run_w1_compute(
             "delta_norm": float("nan"),
             "changed_fraction": float("nan"),
             "cosine": cos,
+            "sparse_null_seed": sseed,
             "sparse_null_mean": sparse["null_mean"],
             "sparse_null_p95": sparse["null_p95"],
             "sparse_mask_frac": sparse["mask_frac"],
@@ -475,6 +485,15 @@ def run_w1_compute(
             head_deltas[(layer, h)] = head_deltas.get((layer, h), 0.0) + float(nrm)
     overlap = fetch_head_overlap(head_deltas, fetch, top_frac=0.05)
     path = c.write_rows_parquet(out, rows)
+    baseline_seeds = [
+        {
+            "matrix": r.get("matrix"),
+            "random_baseline_seed": r.get("random_baseline_seed"),
+            "sparse_null_seed": r.get("sparse_null_seed"),
+        }
+        for r in rows
+        if r.get("random_baseline_seed") is not None or r.get("sparse_null_seed") is not None
+    ]
     c.write_json(
         out / "summary.json",
         {
@@ -485,8 +504,12 @@ def run_w1_compute(
             "flagged_matrices": flagged_matrices,
             "primary_contrast": c.PRIMARY_CONTRASTS["W1"],
             "sparse_baseline": "permute within touched-entry mask",
+            "seed": seed,
+            "baseline_seed_kind": "stable_int_seed(run_seed, matrix, kind)",
+            "baseline_seeds": baseline_seeds,
         },
     )
+    c.write_json(out / "baseline_seeds.json", {"seed": seed, "baselines": baseline_seeds})
     c.write_json(out / "fetch_heads_used.json", {"heads": [c.head_label(L, H) for L, H in fetch]})
     c.write_json(out / "flagged.json", {"flagged_matrices": flagged_matrices, "fetch_heads": [list(h) for h in fetch]})
     return {

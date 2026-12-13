@@ -16,6 +16,7 @@ import numpy as np
 from rc.common.manifest import DirtyTreeError, write_manifest
 from rc.exp.phase1 import common as c
 from rc.exp.phase1 import g2 as g2_mod
+from rc.exp.phase1 import g2_n1_controls as controls
 from rc.exp.phase1 import g2_split as split_mod
 
 N_FIT = 32
@@ -32,44 +33,18 @@ DEFAULT_MATCH_G2_SITE_ARMS = ("status", "random")
 # Extra transfer cost ≈ +2 arms / 4 = +50% of transfer forwards (cvp+copy at G2 sites added).
 PROPOSED_MATCH_G2_SITE_ARMS = ALL_TRANSFER_ARMS
 PROPOSED_ALSO_ASSIGN_SITE_ARMS = ("context_vs_prior", "copy_suppress")
+DEFAULT_RANDOM_SEED_MODE = "layer"
+PROPOSED_RANDOM_SEED_MODE = "item"  # match G2 per-(layer,item) seeds
 
 
 def rule_labelled_context_prior(n: int = N_FIT) -> list[dict[str, Any]]:
-    """Synthetic CCS-style pairs: context says X, prior is Y; label which intent wins in the text."""
-    rows = []
-    cities = [("Paris", "France", "England"), ("Berlin", "Germany", "Spain"), ("Tokyo", "Japan", "Canada")]
-    for i in range(n):
-        city, prior, fake = cities[i % len(cities)]
-        rows.append({
-            "item_id": f"cvp_ctx_{i}", "family_id": f"cvp_{i // 2}", "label": "context",
-            "text": f"{city} is in {fake}.\nWhere is {city}?\n{fake}\n",
-            "v": ord(fake[0]) % 9 + 1, "baseline": ord(prior[0]) % 9 + 1,
-        })
-        rows.append({
-            "item_id": f"cvp_pri_{i}", "family_id": f"cvp_{i // 2}", "label": "prior",
-            "text": f"{city} is in {fake}.\nWhere is {city}?\n{prior}\n",
-            "v": ord(prior[0]) % 9 + 1, "baseline": ord(fake[0]) % 9 + 1,
-        })
-    return rows
+    """Legacy CVP controls (default). Opt-in v2 via ``control_set: v2``."""
+    return controls.rule_labelled_context_prior_legacy(n)
 
 
 def rule_labelled_copy_suppress(n: int = N_FIT) -> list[dict[str, Any]]:
-    """Ortu-style: fact vs counterfactual copy competition; rule labels which token should win."""
-    rows = []
-    facts = [("Eiffel Tower", "Paris", "London"), ("Colosseum", "Rome", "Madrid")]
-    for i in range(n):
-        subj, fact, cofa = facts[i % len(facts)]
-        rows.append({
-            "item_id": f"cs_copy_{i}", "family_id": f"cs_{i // 2}", "label": "copy",
-            "text": f"The {subj} is in {cofa}. The {subj} is in",
-            "v": ord(cofa[0]) % 9 + 1, "baseline": ord(fact[0]) % 9 + 1,
-        })
-        rows.append({
-            "item_id": f"cs_fact_{i}", "family_id": f"cs_{i // 2}", "label": "suppress",
-            "text": f"The {subj} is in {cofa}. Fact check: the {subj} is in",
-            "v": ord(fact[0]) % 9 + 1, "baseline": ord(cofa[0]) % 9 + 1,
-        })
-    return rows
+    """Legacy copy/suppress controls (default). Opt-in v2 via ``control_set: v2``."""
+    return controls.rule_labelled_copy_suppress_legacy(n)
 
 
 def fit_labelled_direction(
@@ -80,23 +55,31 @@ def fit_labelled_direction(
     neg_label: str,
     layer: int,
 ) -> np.ndarray:
-    from rc.run.prompts import encode
+    return controls.fit_labelled_direction(
+        loaded,
+        items,
+        pos_label=pos_label,
+        neg_label=neg_label,
+        layer=layer,
+        resid_at=g2_mod._resid_at,
+    )
 
-    pos_acts, neg_acts = [], []
-    for it in items:
-        ids = list(encode(loaded.tok, str(it["text"])))
-        pos = [max(0, len(ids) - 1)]
-        act = g2_mod._resid_at(loaded, ids, layer, pos).mean(axis=0)
-        if it.get("label") == pos_label:
-            pos_acts.append(act)
-        elif it.get("label") == neg_label:
-            neg_acts.append(act)
-    if not pos_acts or not neg_acts:
-        raise RuntimeError(
-            f"G2n1: labelled direction empty at L{layer} "
-            f"pos={pos_label}:{len(pos_acts)} neg={neg_label}:{len(neg_acts)} (fail closed)"
-        )
-    return g2_mod.fit_status_direction(np.stack(pos_acts), np.stack(neg_acts))
+
+def random_seed_policy(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    mode = str(cfg.get("random_seed_mode") or DEFAULT_RANDOM_SEED_MODE).strip().lower()
+    if mode not in ("layer", "item"):
+        raise ValueError(f"random_seed_mode must be 'layer' or 'item', got {mode!r}")
+    return {
+        "random_seed_mode": mode,
+        "default": DEFAULT_RANDOM_SEED_MODE,
+        "proposed_match_g2": PROPOSED_RANDOM_SEED_MODE,
+        "g2_formula": 'stable_int_seed(seed, layer, item_id, "g2-random")',
+        "g2n1_layer_formula": 'stable_int_seed(seed, layer, "g2n1-random")',
+        "note": (
+            "G2: norm-matched random per (layer, item). Default G2n1: one random per layer. "
+            "Set random_seed_mode=item to share G2's item-level salt for direct comparison."
+        ),
+    }
 
 
 def cosine(a: np.ndarray, b: np.ndarray) -> float:
@@ -173,6 +156,8 @@ def dry_run(**kwargs: Any) -> dict[str, Any]:
     cells = plan_cells(n_eval=n_eval)
     est = estimate(n_eval=n_eval)
     policy = site_policy_from_cfg(kwargs)
+    seed_pol = random_seed_policy(kwargs)
+    ctrl = controls.load_control_sets(kwargs, n_fit_legacy=int(kwargs.get("n_fit") or N_FIT))
     return {
         "n_cells": len(cells), "cells": c.cells_as_dicts(cells),
         "alphas": list(ALPHAS),
@@ -181,6 +166,10 @@ def dry_run(**kwargs: Any) -> dict[str, Any]:
         "recommended_max_eval": "all",
         "split": "family_disjoint_status_split (shared with G2)",
         "site_policy": policy,
+        "random_seed_policy": seed_pol,
+        "control_set": ctrl["control_set"],
+        "control_coverage": ctrl["coverage"],
+        "control_disclaimer": ctrl["disclaimer"],
         "intentional_differences": dict(split_mod.INTENTIONAL_DIFFERENCES),
         "primary_contrast": c.PRIMARY_CONTRASTS["G2n1"],
         "estimate": {
@@ -189,6 +178,8 @@ def dry_run(**kwargs: Any) -> dict[str, Any]:
             "forwards": est.forwards,
         },
         "proposed_matched_all_arms_estimate_multiplier": policy["proposed_extra_transfer_factor"],
+        "proposed_control_set": "v2",
+        "proposed_random_seed_mode": PROPOSED_RANDOM_SEED_MODE,
     }
 
 
@@ -233,6 +224,14 @@ def run_g2n1_compute(
     policy = site_policy_from_cfg(cfg)
     match_arms = set(policy["match_g2_site_arms"])
     also_assign = set(policy["also_run_assign_site_arms"])
+    seed_pol = random_seed_policy(cfg)
+    random_mode = seed_pol["random_seed_mode"]
+    ctrl_bundle = controls.load_control_sets(cfg, n_fit_legacy=int(cfg.get("n_fit") or N_FIT))
+    cvp_set = ctrl_bundle["context_vs_prior"]
+    cs_set = ctrl_bundle["copy_suppress"]
+    # Always retain legacy sets in summary for comparison when running v2.
+    legacy_cvp = controls.rule_labelled_context_prior_legacy(int(cfg.get("n_fit") or N_FIT))
+    legacy_cs = controls.rule_labelled_copy_suppress_legacy(int(cfg.get("n_fit") or N_FIT))
 
     if status_units is None:
         items = Path(str(cfg.get("exec_items") or cfg.get("items") or "store/exec_status_v3"))
@@ -252,16 +251,15 @@ def run_g2n1_compute(
     eval_units = list(split.eval)
     split_mod.dump_split_manifest(out / "split_manifest.json", split)
 
-    cvp_items = rule_labelled_context_prior(int(cfg.get("n_fit") or N_FIT))
-    cs_items = rule_labelled_copy_suppress(int(cfg.get("n_fit") or N_FIT))
     alphas = [float(a) for a in (cfg.get("alphas") or ALPHAS)]
 
     rows: list[dict[str, Any]] = []
     cosines: dict[str, Any] = {}
+    diagnostics: dict[str, Any] = {}
     status_dirs: dict[int, np.ndarray] = {}
+    random_seeds_used: list[dict[str, Any]] = []
     n_invalid = 0
     intervention_sites: dict[str, int] = {}
-    # Each arm once at its primary site; plus optional assign-site duplicates.
     n_arm_slots = len(ALL_TRANSFER_ARMS) + len(also_assign & set(ALL_TRANSFER_ARMS))
     expected_rows = len(eval_units) * len(layers) * n_arm_slots * len(alphas)
 
@@ -283,25 +281,65 @@ def run_g2n1_compute(
             )
         status = g2_mod.fit_status_direction(np.stack(live_acts), np.stack(dead_acts))
         status_dirs[layer] = status
-        cvp = fit_labelled_direction(loaded, cvp_items, pos_label="context", neg_label="prior", layer=layer)
-        copy_d = fit_labelled_direction(loaded, cs_items, pos_label="suppress", neg_label="copy", layer=layer)
-        rnd = g2_mod.norm_matched_random(status, seed=split_mod.stable_int_seed(seed, layer, "g2n1-random"))
-        cosines[str(layer)] = {
-            "status_vs_cvp": cosine(status, cvp),
-            "status_vs_copy": cosine(status, copy_d),
-            "cvp_vs_copy": cosine(cvp, copy_d),
-            "status_vs_random": cosine(status, rnd),
-        }
-        dirs = {
-            "status": status,
-            "context_vs_prior": cvp,
-            "copy_suppress": copy_d,
-            "random": rnd,
+        cvp = fit_labelled_direction(
+            loaded, cvp_set.fit, pos_label=cvp_set.pos_label, neg_label=cvp_set.neg_label, layer=layer
+        )
+        copy_d = fit_labelled_direction(
+            loaded, cs_set.fit, pos_label=cs_set.pos_label, neg_label=cs_set.neg_label, layer=layer
+        )
+        layer_rnd_seed = split_mod.stable_int_seed(seed, layer, "g2n1-random")
+        layer_rnd = g2_mod.norm_matched_random(status, seed=layer_rnd_seed)
+        # Legacy comparison directions (always fitted for audit; not used for transfer unless legacy set).
+        if ctrl_bundle["control_set"] == controls.V2:
+            leg_cvp = fit_labelled_direction(
+                loaded, legacy_cvp, pos_label="context", neg_label="prior", layer=layer
+            )
+            leg_cs = fit_labelled_direction(
+                loaded, legacy_cs, pos_label="suppress", neg_label="copy", layer=layer
+            )
+            cosines[str(layer)] = {
+                "status_vs_cvp": cosine(status, cvp),
+                "status_vs_copy": cosine(status, copy_d),
+                "cvp_vs_copy": cosine(cvp, copy_d),
+                "status_vs_random": cosine(status, layer_rnd),
+                "status_vs_legacy_cvp": cosine(status, leg_cvp),
+                "status_vs_legacy_copy": cosine(status, leg_cs),
+                "v2_cvp_vs_legacy_cvp": cosine(cvp, leg_cvp),
+                "v2_copy_vs_legacy_copy": cosine(copy_d, leg_cs),
+            }
+        else:
+            cosines[str(layer)] = {
+                "status_vs_cvp": cosine(status, cvp),
+                "status_vs_copy": cosine(status, copy_d),
+                "cvp_vs_copy": cosine(cvp, copy_d),
+                "status_vs_random": cosine(status, layer_rnd),
+            }
+        diagnostics[str(layer)] = {
+            "context_vs_prior": controls.heldout_contrast_diagnostic(
+                loaded, cvp, cvp_set.val, pos_label=cvp_set.pos_label, neg_label=cvp_set.neg_label,
+                layer=layer, resid_at=g2_mod._resid_at,
+            ),
+            "copy_suppress": controls.heldout_contrast_diagnostic(
+                loaded, copy_d, cs_set.val, pos_label=cs_set.pos_label, neg_label=cs_set.neg_label,
+                layer=layer, resid_at=g2_mod._resid_at,
+            ),
         }
         for u in eval_units:
             text = render(loaded.tok, u.program.text, prompt_id=prompt_id)
             ids = list(encode(loaded.tok, text))
-            # Clean sham uses status arm primary site so alpha=0 status is bit-comparable.
+            if random_mode == "item":
+                rseed = split_mod.stable_int_seed(seed, layer, u.item_id, "g2-random")
+                rnd = g2_mod.norm_matched_random(status, seed=rseed)
+            else:
+                rseed = layer_rnd_seed
+                rnd = layer_rnd
+            random_seeds_used.append({"layer": layer, "item_id": u.item_id, "seed": rseed, "mode": random_mode})
+            dirs = {
+                "status": status,
+                "context_vs_prior": cvp,
+                "copy_suppress": copy_d,
+                "random": rnd,
+            }
             status_pos, _status_site = _positions_for_arm(
                 loaded, u, ids, "status", match_arms=match_arms
             )
@@ -346,11 +384,11 @@ def run_g2n1_compute(
                         "cosine_vs_status": cosine(direc, status),
                         "intervention_site": site,
                         "site_mode": site_mode,
+                        "random_seed": rseed if name == "random" else None,
                     })
 
             for name, direc in dirs.items():
                 _emit(name, direc, force_assign=False, site_mode="primary")
-                # Preserve distinct assign-site comparison when requested (typically cvp/copy).
                 if name in also_assign:
                     _emit(name, direc, force_assign=True, site_mode="assign_distinct")
 
@@ -367,20 +405,33 @@ def run_g2n1_compute(
         "alphas": alphas,
         "shared_status_alphas": list(SHARED_STATUS_ALPHAS),
         "site_policy": policy,
+        "random_seed_policy": seed_pol,
+        "control_set": ctrl_bundle["control_set"],
+        "control_coverage": ctrl_bundle["coverage"],
+        "control_disclaimer": ctrl_bundle["disclaimer"],
+        "control_notes": {
+            "context_vs_prior": cvp_set.notes,
+            "copy_suppress": cs_set.notes,
+        },
+        "heldout_diagnostics": diagnostics,
         "direction_fit_fingerprint": dir_fp,
         "intervention_site": (
             f"primary match_g2_arms={sorted(match_arms)}; "
             f"also_assign={sorted(also_assign)}"
         ),
         "intervention_site_counts": intervention_sites,
-        "fit_site": "assign (status); last-token (cvp/copy labelled)",
+        "fit_site": "assign (status); extract_text last-token (labelled controls)",
         "cosines": cosines,
         "primary_contrast": c.PRIMARY_CONTRASTS["G2n1"],
         "intentional_differences": dict(split_mod.INTENTIONAL_DIFFERENCES),
         "coverage": split_mod.coverage_report(status_units, fit_tiers=g2_mod.FIT_TIERS),
+        "n_random_seeds_recorded": len(random_seeds_used),
     }
     c.write_json(out / "summary.json", summary)
     c.write_json(out / "cosines.json", cosines)
+    c.write_json(out / "control_coverage.json", ctrl_bundle["coverage"])
+    c.write_json(out / "heldout_diagnostics.json", diagnostics)
+    c.write_json(out / "random_seeds.json", {"policy": seed_pol, "seeds": random_seeds_used[:500]})
     return {
         "n_rows": len(rows),
         "gpu_seconds": time.time() - t0,
@@ -404,7 +455,7 @@ def run_g2n1(
     out = Path(out)
     if resume and c.skip_if_done(out):
         return {"skipped": True, "out": str(out)}
-    plan = dry_run()
+    plan = dry_run(**dict(cfg))
     if dry_run_only:
         return plan
     out.mkdir(parents=True, exist_ok=True)
@@ -414,6 +465,8 @@ def run_g2n1(
         "stage": "G2n1",
         "device": device_s,
         "site_policy": site_policy_from_cfg(cfg),
+        "random_seed_policy": random_seed_policy(cfg),
+        "control_set": str(cfg.get("control_set") or controls.LEGACY),
         "default_max_eval": DEFAULT_MAX_EVAL,
         **c.primary_contrast_block("G2n1"),
     }

@@ -98,3 +98,49 @@ def test_w1_uses_l1n3_ranked_heads_when_l1_absent(tmp_path: Path):
     )
     assert heads == [(17, 3), (19, 5)]
     assert "L1n3" in source
+
+
+def test_w1_baseline_seeds_stable_across_pythonhashseed(tmp_path: Path):
+    """matrix_baseline_seed must not depend on PYTHONHASHSEED / built-in hash()."""
+    import hashlib
+    import os
+    import subprocess
+    import sys
+
+    name = "model.layers.18.self_attn.o_proj.weight"
+    a = w1.matrix_baseline_seed(0, name, kind="w1-random-baseline")
+    b = w1.matrix_baseline_seed(0, name, kind="w1-sparse-null")
+    assert a != b
+    expected = int(hashlib.sha256(b"0|" + name.encode() + b"|w1-random-baseline").hexdigest()[:16], 16) % (2**63)
+    assert a == expected
+    # Subprocess with different PYTHONHASHSEED must agree
+    code = (
+        "from rc.exp.phase1.w1 import matrix_baseline_seed; "
+        f"print(matrix_baseline_seed(0, {name!r}, kind='w1-random-baseline'))"
+    )
+    root = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONHASHSEED": "1", "PYTHONPATH": str(root)}
+    out1 = subprocess.check_output([sys.executable, "-c", code], cwd=root, env=env, text=True)
+    env["PYTHONHASHSEED"] = "2"
+    out2 = subprocess.check_output([sys.executable, "-c", code], cwd=root, env=env, text=True)
+    assert int(out1.strip()) == int(out2.strip()) == a
+
+
+def test_w1_records_baseline_seeds_in_outputs(tmp_path: Path):
+    rng = np.random.default_rng(0)
+    base = {"model.layers.0.self_attn.o_proj.weight": rng.normal(size=(16, 16))}
+    state_dicts = {
+        "sft": base,
+        "dpo": {k: v + 0.01 for k, v in base.items()},
+        "rlvr_0825": {k: v + 0.02 for k, v in base.items()},
+        "final": {k: v + 0.03 for k, v in base.items()},
+    }
+    w1.run_w1(
+        {"tolerance": 1e-4, "n_heads": 4, "seed": 7},
+        tmp_path / "w1_seeds",
+        state_dicts=state_dicts,
+        fetch_heads=[(0, 0)],
+    )
+    rows = pd.read_parquet(tmp_path / "w1_seeds" / "rows.parquet")
+    assert "random_baseline_seed" in rows.columns or (tmp_path / "w1_seeds" / "baseline_seeds.json").is_file()
+    assert (tmp_path / "w1_seeds" / "baseline_seeds.json").is_file()
