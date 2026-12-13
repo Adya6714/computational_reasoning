@@ -1,7 +1,6 @@
 """Shared scientific-integrity helpers for L1 / L1n3 donor-cache patching pipeline."""
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from collections import defaultdict
@@ -271,11 +270,6 @@ def summarize_restore_shares(rows: Sequence[Mapping[str, Any]], *, tag: str | No
     }
 
 
-def _tokenizer_fingerprint(tok) -> str:
-    name = str(getattr(tok, "name_or_path", "") or "")
-    return hashlib.sha256(name.encode("utf-8")).hexdigest()[:16]
-
-
 def write_donor_cache_manifest(
     cache_dir: Path,
     *,
@@ -287,6 +281,9 @@ def write_donor_cache_manifest(
     tok,
     stage: str,
 ) -> None:
+    from rc.exp.phase1 import tokenizer_align as talign
+
+    tok_info = talign.tokenizer_content_fingerprint(tok)
     manifest = {
         "stage": stage,
         "n_items": len(units),
@@ -295,11 +292,88 @@ def write_donor_cache_manifest(
         "head_layers": [int(L) for L in head_layers],
         "heads": [[int(a), int(b)] for a, b in heads],
         "d_model": int(d_model),
-        "tokenizer_fingerprint": _tokenizer_fingerprint(tok),
+        "alignment_schema": talign.ALIGNMENT_SCHEMA,
+        "tokenizer": {
+            "content_fingerprint": tok_info["content_fingerprint"],
+            "provenance": tok_info["provenance"],
+        },
+        "item_alignments": {str(u.item_id): talign.item_alignment_fingerprint(tok, u) for u in units},
     }
     (Path(cache_dir) / "donor_cache_manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+
+
+def supplement_donor_cache_manifest_if_absent(
+    cache_dir: Path,
+    *,
+    units: Sequence[Any],
+    layers: Sequence[int],
+    head_layers: Sequence[int],
+    heads: Sequence[tuple[int, int]],
+    d_model: int,
+    tok,
+    stage: str = "",
+) -> bool:
+    """Add alignment + tokenizer content fields to a legacy cache without overwriting existing keys.
+
+    Requires every unit NPZ and ``assign``/``answer`` arrays to match recomputed alignment on ``tok``
+    (the donor checkpoint tokenizer). Returns True if the manifest file was updated.
+    """
+    from rc.exp.phase1 import tokenizer_align as talign
+
+    cache_dir = Path(cache_dir)
+    man_path = cache_dir / "donor_cache_manifest.json"
+    manifest: dict[str, Any] = {}
+    if man_path.is_file():
+        manifest = json.loads(man_path.read_text(encoding="utf-8"))
+        if manifest.get("item_alignments") and (manifest.get("tokenizer") or {}).get("content_fingerprint"):
+            return False
+    import numpy as np
+
+    item_alignments: dict[str, str] = {}
+    for unit in units:
+        iid = str(unit.item_id)
+        path = cache_dir / f"{iid}.npz"
+        if not path.is_file():
+            raise L1PipelineError(f"cannot supplement manifest: missing donor cache file {path}")
+        align = talign.item_alignment_payload(tok, unit)
+        blob = np.load(path)
+        np_assign = [int(x) for x in blob["assign"]]
+        np_answer = [int(x) for x in blob["answer"]]
+        if np_assign != align["assign_positions"] or np_answer != align["answer_positions"]:
+            raise L1PipelineError(
+                f"cannot supplement manifest: npz positions disagree with donor tokenizer for {iid}"
+            )
+        item_alignments[iid] = talign.item_alignment_fingerprint(tok, unit)
+    tok_info = talign.tokenizer_content_fingerprint(tok)
+    additions = {
+        "alignment_schema": talign.ALIGNMENT_SCHEMA,
+        "tokenizer": {
+            "content_fingerprint": tok_info["content_fingerprint"],
+            "provenance": tok_info["provenance"],
+        },
+        "item_alignments": item_alignments,
+    }
+    for key, val in additions.items():
+        if key not in manifest:
+            manifest[key] = val
+        elif key == "tokenizer" and isinstance(manifest[key], dict) and isinstance(val, dict):
+            for sk, sv in val.items():
+                manifest[key].setdefault(sk, sv)
+    if stage and "stage" not in manifest:
+        manifest["stage"] = stage
+    for field, val in (
+        ("n_items", len(units)),
+        ("item_ids", [str(u.item_id) for u in units]),
+        ("layers", [int(L) for L in layers]),
+        ("head_layers", [int(L) for L in head_layers]),
+        ("heads", [[int(a), int(b)] for a, b in heads]),
+        ("d_model", int(d_model)),
+    ):
+        manifest.setdefault(field, val)
+    man_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return True
 
 
 def assert_donor_cache_complete(
@@ -314,17 +388,39 @@ def assert_donor_cache_complete(
 ) -> dict[str, Any]:
     import numpy as np
 
+    from rc.exp.phase1 import tokenizer_align as talign
+
     cache_dir = Path(cache_dir)
     man_path = cache_dir / "donor_cache_manifest.json"
+    manifest: dict[str, Any] = {}
     if man_path.is_file():
         manifest = json.loads(man_path.read_text(encoding="utf-8"))
         if int(manifest.get("d_model", d_model)) != int(d_model):
             raise L1PipelineError(
                 f"donor cache d_model mismatch: manifest={manifest.get('d_model')} model={d_model}"
             )
-        fp = manifest.get("tokenizer_fingerprint")
-        if fp and fp != _tokenizer_fingerprint(tok):
-            raise L1PipelineError("donor cache tokenizer fingerprint mismatch vs recipient")
+        item_alignments = manifest.get("item_alignments")
+        if not item_alignments:
+            raise L1PipelineError(
+                "donor cache manifest lacks per-item alignment fingerprints (legacy cache); "
+                "regenerate donor cache on the donor checkpoint or run "
+                "supplement_donor_cache_manifest_if_absent with the donor tokenizer"
+            )
+        tok_block = manifest.get("tokenizer") or {}
+        donor_content = tok_block.get("content_fingerprint")
+        if not donor_content:
+            raise L1PipelineError(
+                "donor cache manifest lacks tokenizer content fingerprint; regenerate donor cache"
+            )
+        recip_content = talign.tokenizer_content_fingerprint(tok)["content_fingerprint"]
+        if donor_content != recip_content:
+            raise L1PipelineError(
+                "donor cache tokenizer content fingerprint mismatch vs recipient "
+                "(incompatible vocab/config/special tokens or chat template; fail closed)"
+            )
+        talign.assert_recipient_alignments(
+            item_alignments, tok, units, cache_dir=cache_dir, error_cls=L1PipelineError
+        )
     missing_files: list[str] = []
     bad_keys: list[str] = []
     for u in units:
