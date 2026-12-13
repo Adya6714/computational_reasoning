@@ -1,0 +1,64 @@
+"""R1 generator + runner unit tests (CPU only). Oracle on every item."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from rc.cli import app
+from rc.exp.phase1 import r1
+from rc.gen import r1_competition as gen
+
+
+def test_competing_writes_arms():
+    other = gen.competing_writes(arm="other_key", k=2, query="aaa", other="bbb", values=[11, 22])
+    assert other == ["bbb = 11", "bbb = 22"]
+    alias = gen.competing_writes(arm="alias_of_query", k=2, query="aaa", other="bbb", values=[11, 22])
+    assert alias[0] == "bbb = aaa"
+    assert alias[1:] == ["bbb = 11", "bbb = 22"]
+    assert gen.competing_writes(arm="other_key", k=0, query="aaa", other="bbb", values=[]) == []
+
+
+def test_generate_oracle_verified(tmp_path: Path):
+    result = gen.generate_r1(
+        out=tmp_path / "r1",
+        n_per_cell=2,
+        seed=11,
+        tiers=("T0", "T1"),
+        arms=("other_key", "alias_of_query"),
+        k_values=(0, 1, 2),
+    )
+    assert len(result.records) == 2 * 2 * 3 * 2 * 2  # tiers*arms*k*pairs*live/dead
+    check = gen.oracle_check_all(result.records)
+    assert check["failures"] == []
+    assert check["n_ok"] == check["n_total"]
+
+
+def test_slope_primary_contrast():
+    rows = [
+        {"arm": "other_key", "k": 0, "pair_role": "dead", "dead_follow": 0.1},
+        {"arm": "other_key", "k": 2, "pair_role": "dead", "dead_follow": 0.3},
+        {"arm": "other_key", "k": 4, "pair_role": "dead", "dead_follow": 0.5},
+    ]
+    slope = gen.slope_dead_follow_by_k(rows)
+    assert slope["by_arm"]["other_key"]["slope"] == 0.1
+
+
+def test_dry_run_cell_count():
+    plan = gen.dry_run(n_per_cell=60)
+    # 4 tiers × 2 arms × 5 k
+    assert plan["n_cells"] == 40
+    assert plan["n_pairs_total"] == 40 * 60
+
+
+def test_runner_smoke_and_cli(tmp_path: Path):
+    smoke = r1.run_cpu_smoke(tmp_path / "r1", n_per_cell=1)
+    assert smoke["oracle"]["failures"] == []
+    runner = CliRunner()
+    dry = runner.invoke(app, ["phase1", "r1-gen", "--dry-run", "--n-per-cell", "2", "--out", str(tmp_path / "g")])
+    assert dry.exit_code == 0, dry.output
+    gen_cli = runner.invoke(
+        app,
+        ["phase1", "r1-gen", "--n-per-cell", "1", "--seed", "3", "--out", str(tmp_path / "items")],
+    )
+    assert gen_cli.exit_code == 0, gen_cli.output

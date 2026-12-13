@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Phase 1 Qwen batch (repo at /home/cr_v3; Qwen3-4B cached).
+#
+# Steps: AG → G1 → G2 → R1 (Qwen sizes). Single end flag: never marks done mid-run.
+#
+#   bash scripts/run_phase1_qwen.sh
+#
+# Log /home/p1q.log, per-step status in /home/P1Q_STATUS, tar /home/p1q.tar.gz
+# (exclude caches; large graphs summarised), then write END to /home/P1Q_END.
+#
+# Detached worktree note: /home/cr_v3 may be detached — update with
+#   git fetch origin && git checkout --detach origin/rc-v1.1
+#
+# Does not freeze anything. No edits to prereg/ledger.jsonl or decisions/.
+# Continue after failures (do not set -e).
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+P1Q_LOG="${P1Q_LOG:-/home/p1q.log}"
+STATUS="${STATUS:-/home/P1Q_STATUS}"
+TAR_OUT="${TAR_OUT:-/home/p1q.tar.gz}"
+END_FLAG="${END_FLAG:-/home/P1Q_END}"
+DEVICE="${DEVICE:-cuda}"
+CFG="${CFG:-configs/campaigns/phase1_qwen.yaml}"
+
+AG_OUT="${AG_OUT:-store/runs/phase1_ag}"
+G1_OUT="${G1_OUT:-store/runs/phase1_g1}"
+G2_OUT="${G2_OUT:-store/runs/phase1_g2}"
+R1_OUT="${R1_OUT:-store/runs/phase1_r1_qwen}"
+
+FAILED=()
+PRODUCED=()
+
+mkdir -p "$(dirname "$P1Q_LOG")" "$(dirname "$STATUS")" "$(dirname "$END_FLAG")"
+: >"$STATUS"
+: >>"$P1Q_LOG"
+printf 'phase1_qwen start %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$P1Q_LOG"
+printf 'running\n' >"$STATUS"
+# Clear any stale END from a previous incomplete attempt only if we are starting fresh.
+rm -f "$END_FLAG"
+
+have_sums() {
+  [[ -f "$1/SHA256SUMS" ]]
+}
+
+note_status() {
+  local step="$1"
+  local state="$2"
+  printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$step" "$state" | tee -a "$STATUS" | tee -a "$P1Q_LOG"
+}
+
+note_fail() {
+  local step="$1"
+  FAILED+=("$step")
+  note_status "$step" "FAIL"
+}
+
+run_step() {
+  local step="$1"
+  local out="$2"
+  shift 2
+  echo "== $step ==" | tee -a "$P1Q_LOG"
+  note_status "$step" "start"
+  if have_sums "$out"; then
+    echo "skip $step: $out/SHA256SUMS exists" | tee -a "$P1Q_LOG"
+    note_status "$step" "skip"
+    PRODUCED+=("$out")
+    return 0
+  fi
+  "$@" >>"$P1Q_LOG" 2>&1
+  local code=$?
+  if [[ "$code" -ne 0 ]]; then
+    note_fail "$step"
+    return 0
+  fi
+  if [[ -d "$out" ]]; then
+    PRODUCED+=("$out")
+    if [[ ! -f "$out/SHA256SUMS" ]]; then
+      (cd "$out" && find . -type f ! -name SHA256SUMS -print0 \
+        | sort -z \
+        | xargs -0 sha256sum >SHA256SUMS) >>"$P1Q_LOG" 2>&1 || true
+    fi
+  fi
+  note_status "$step" "ok"
+}
+
+# Ensure exec_status stores exist (generator is CPU).
+if [[ ! -d store/exec_status_v3 ]]; then
+  echo "== gen exec_status_v3 ==" | tee -a "$P1Q_LOG"
+  uv run rc gen exec-status \
+    --config configs/gen/exec_status_v3_t0t3.yaml \
+    --set v3 --n-per-tier 80 --seed 401 \
+    --out store/exec_status_v3 >>"$P1Q_LOG" 2>&1 || note_fail "exec_status_v3_gen"
+fi
+if [[ ! -d store/exec_status_short ]]; then
+  echo "== gen exec_status_short ==" | tee -a "$P1Q_LOG"
+  uv run rc gen exec-status \
+    --config configs/gen/exec_status.yaml \
+    --set short --n-per-tier 80 --seed 401 \
+    --out store/exec_status_short >>"$P1Q_LOG" 2>&1 || note_fail "exec_status_short_gen"
+fi
+
+# Dry-run plans first (always; cheap).
+uv run rc phase1 plan all >>"$P1Q_LOG" 2>&1 || true
+
+run_step ag "$AG_OUT" \
+  uv run rc phase1 ag --config "$CFG" --device "$DEVICE" --resume --out "$AG_OUT"
+
+run_step g1 "$G1_OUT" \
+  uv run rc phase1 g1 --config "$CFG" --device "$DEVICE" --resume --out "$G1_OUT"
+
+run_step g2 "$G2_OUT" \
+  uv run rc phase1 g2 --config "$CFG" --device "$DEVICE" --resume --out "$G2_OUT"
+
+run_step r1_qwen "$R1_OUT" \
+  uv run rc phase1 r1 --config "$CFG" --models qwen --device "$DEVICE" --resume --out "$R1_OUT"
+
+# Tar produced run dirs (exclude HF caches and large raw graph blobs; keep summaries).
+TAR_LIST=()
+for d in "${PRODUCED[@]+"${PRODUCED[@]}"}"; do
+  [[ -d "$d" ]] && TAR_LIST+=("$d")
+done
+TAR_LIST+=("$P1Q_LOG" "$STATUS")
+echo "== tar ${TAR_OUT} ==" | tee -a "$P1Q_LOG"
+tar -czf "$TAR_OUT" \
+  --exclude='**/cache/**' \
+  --exclude='**/*.pt' \
+  --exclude='**/graphs/*.pt' \
+  --exclude='**/transcoders/**' \
+  "${TAR_LIST[@]}" >>"$P1Q_LOG" 2>&1 || note_fail "tar"
+
+# Single end flag — only written here, never mid-run.
+if [[ "${#FAILED[@]}" -eq 0 ]]; then
+  printf 'OK %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$END_FLAG"
+else
+  printf 'FAIL %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$END_FLAG"
+  printf '%s\n' "${FAILED[@]}" >>"$END_FLAG"
+fi
+note_status "END" "$(head -n1 "$END_FLAG")"
+echo "phase1_qwen finished: $(cat "$END_FLAG")" | tee -a "$P1Q_LOG"

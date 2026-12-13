@@ -1,0 +1,51 @@
+"""Phase 1 shared helpers: sanity gate, cells, slopes, random heads."""
+from __future__ import annotations
+
+import pytest
+
+from rc.exp.phase1 import common as c
+
+
+def test_sanity_gate_passes_within_tol():
+    c.sanity_gate(0.50, 0.51, tolerance=0.02)
+    c.sanity_gate(0.50, 0.50)
+
+
+def test_sanity_gate_aborts_outside_tol():
+    with pytest.raises(RuntimeError, match="sanity gate failed"):
+        c.sanity_gate(0.50, 0.55, tolerance=0.02)
+
+
+def test_parse_heads_and_frozen_share():
+    heads = c.parse_head_specs(["L23H5", "21:11", (24, 1)])
+    assert heads == [(23, 5), (21, 11), (24, 1)]
+    assert c.frozen_attention_share(0.8, 0.4) == pytest.approx(0.5)
+
+
+def test_layer_matched_random_heads_preserve_layers():
+    base = list(c.G1_FETCH_HEADS)
+    sets = c.layer_matched_random_heads(base, n_model_heads=32, seed=3, n_sets=5)
+    assert len(sets) == 5
+    base_layers = sorted(L for L, _ in base)
+    for s in sets:
+        assert sorted(L for L, _ in s) == base_layers
+        assert set(s).isdisjoint(set(base)) or len(set(s) & set(base)) < len(base)
+
+
+def test_slope_in_k():
+    assert c.slope_in_k([0, 1, 2, 4], [0.0, 0.1, 0.2, 0.4]) == pytest.approx(0.1)
+
+
+def test_primary_contrasts_cover_all():
+    for key in ("AG", "G1", "G2", "R1", "L1", "W1"):
+        assert key in c.PRIMARY_CONTRASTS
+        block = c.primary_contrast_block(key)
+        assert block["primary_contrast"]
+        assert "git_commit" in block
+
+
+def test_write_sums(tmp_path):
+    (tmp_path / "a.txt").write_text("hi\n", encoding="utf-8")
+    path = c.write_sums(tmp_path)
+    assert path.name == "SHA256SUMS"
+    assert c.have_sums(tmp_path)

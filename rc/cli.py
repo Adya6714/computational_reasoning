@@ -33,6 +33,7 @@ app.add_typer(__import__("rc.repr.cli", fromlist=["app"]).app, name="repr")
 _exec_status_app = __import__("rc.exp.exec_status", fromlist=["app"]).app
 __import__("rc.exp.exec_status_repr", fromlist=["register"]).register(_exec_status_app)
 app.add_typer(_exec_status_app, name="exec-status")
+__import__("rc.exp.phase1.cli", fromlist=["register"]).register(app)
 e0_app = typer.Typer(no_args_is_help=True, help="E0 competence and calibration.")
 app.add_typer(e0_app, name="e0")
 

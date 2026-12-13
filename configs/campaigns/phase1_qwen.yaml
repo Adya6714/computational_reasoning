@@ -1,0 +1,20 @@
+# Phase 1 Qwen batch: AG, G1, G2, R1 (Qwen sizes). Does not freeze anything.
+experiment: phase1_qwen
+name: phase1_qwen
+model: qwen3-4b
+prompt_id: P1b
+device: cuda
+revision: 1cfa9a7208912126459214e8b04321603b3df60c
+n_pairs: 120
+n_per_bucket: 10
+n_held_out: 160
+n_per_cell: 60
+items: store/exec_status_v3
+short_items: store/exec_status_short
+exec_items: store/exec_status_v3
+include_extra_head: true
+models: [qwen3-0.6b, qwen3-1.7b, qwen3-4b, qwen3-8b]
+budget:
+  a30_rupees_per_hour: 38.88
+  a100_rupees_per_hour: 84.24
+  gst: 0.18

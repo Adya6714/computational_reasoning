@@ -1,0 +1,9 @@
+# R1 competition dose-response generator (solver-verified).
+generator: r1_competition
+seed: 701
+n_per_cell: 60
+tiers: [T0, T1, T2, T3]
+arms: [other_key, alias_of_query]
+k_values: [0, 1, 2, 4, 8]
+out_default: store/r1_competition
+split: dev
