@@ -119,6 +119,13 @@ def dry_run(**kwargs: Any) -> dict[str, Any]:
     }
 
 
+def _matching_exact_support(label_audit: Mapping[str, Any]) -> Any:
+    block = label_audit.get("matching")
+    if isinstance(block, Mapping):
+        return block.get("common_support_exact_n")
+    return None
+
+
 def _resolve_trajectories_path(cfg: Mapping[str, Any]) -> Path | None:
     raw = cfg.get("f5_trajectories") or cfg.get("trajectories_csv")
     if raw:
@@ -461,11 +468,7 @@ def run_l1n3_compute(
         "restore_sensitivity": pipe.summarize_restore_shares(rows, tag="stable_control_sensitivity"),
         "restore_all_defined": pipe.summarize_restore_shares(rows),
         "matching_sensitivity_subsets": matching_restore,
-        "matching_common_support_exact_n": (
-            (label_audit.get("matching") or {}).get("common_support_exact_n")
-            if isinstance(label_audit.get("matching"), dict)
-            else None
-        ),
+        "matching_common_support_exact_n": _matching_exact_support(label_audit),
         "matching_note": "Only common_support_exact_n pairs have full covariate matches; do not claim full matching for all 53.",
         "primary_contrast": c.PRIMARY_CONTRASTS["L1n3"],
         "transition_table": list(pipe.L1N3_TRANSITION_TABLE),

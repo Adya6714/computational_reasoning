@@ -82,6 +82,7 @@ def build_discovery_pool(
 
     follows = Counter(dpo_follow[str(u.pair_id)] for u in pool)
     fams: set[str] = {str(u.family_id) for u in pool}
+    pool_item_ids = [str(u.item_id) for u in pool]
     audit = {
         "n_discovery_items": len(pool),
         "n_discovery_families": len(fams),
@@ -94,14 +95,14 @@ def build_discovery_pool(
         "label_source": "f5_trajectories_DPO_column",
         "trajectories_csv": str(trajectories_csv),
         "tiers": list(tiers),
-        "pool_item_ids": [str(u.item_id) for u in pool],
+        "pool_item_ids": pool_item_ids,
         "pool_pair_ids": [str(u.pair_id) for u in pool],
         "pool_family_ids": sorted(fams),
     }
     audit["pool_fingerprint"] = hashlib.sha256(
         json.dumps(
             {
-                "items": sorted(audit["pool_item_ids"]),
+                "items": sorted(pool_item_ids),
                 "families": sorted(fams),
                 "follows": audit["dpo_follow_counts"],
             },
