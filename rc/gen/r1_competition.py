@@ -6,6 +6,7 @@ copy of the queried key, then writes through that name). 60 pairs per cell.
 Solver-verified: the oracle (line tracer) must match LIVE/DEAD labels for every
 accepted item. LLMs never produce labels.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -40,6 +41,12 @@ K_VALUES = c.R1_K_VALUES
 ARMS = c.R1_ARMS
 TIERS = c.R1_TIERS
 MAX_DRAWS = 80
+
+
+def _r1_item_id(pair_id: str, role: str, program_text: str, cell: FactorCell) -> str:
+    """Stable unique id: pair + role + text + cell (avoids item_id_of collisions across draws)."""
+    payload = f"r1|{pair_id}|{role}|{program_text}\n{cell.canonical_json()}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
 @dataclass
@@ -190,18 +197,35 @@ def draw_pair(
         value = rng.randint(0, 9)
     distractors = [rng.randint(10, 99) for _ in range(max(int(k), 1))]
     live_lines, live_tags, live_assign = build_r1_source(
-        tier, live=True, query=query, other=other, baseline=baseline, value=value,
-        arm=arm, k=int(k), distractors=distractors,
+        tier,
+        live=True,
+        query=query,
+        other=other,
+        baseline=baseline,
+        value=value,
+        arm=arm,
+        k=int(k),
+        distractors=distractors,
     )
     dead_lines, dead_tags, dead_assign = build_r1_source(
-        tier, live=False, query=query, other=other, baseline=baseline, value=value,
-        arm=arm, k=int(k), distractors=distractors,
+        tier,
+        live=False,
+        query=query,
+        other=other,
+        baseline=baseline,
+        value=value,
+        arm=arm,
+        k=int(k),
+        distractors=distractors,
     )
     live_src, dead_src = _join(live_lines), _join(dead_lines)
     verify_pair(
-        live_src, dead_src,
-        assign_live=live_assign, assign_dead=dead_assign,
-        value=value, baseline=baseline,
+        live_src,
+        dead_src,
+        assign_live=live_assign,
+        assign_dead=dead_assign,
+        value=value,
+        baseline=baseline,
     )
     _hit, printed_dead = execute(dead_src)
     if printed_dead != baseline:
@@ -210,9 +234,9 @@ def draw_pair(
     if printed_live != value:
         raise ExecStatusError(f"LIVE printed {printed_live}, expected value {value}")
     cell = _make_cell(tier=tier, arm=arm, k=k, keys=keys, baseline=baseline, value=value)
-    pair_id = hashlib.sha256(
-        f"r1:{tier}:{arm}:{k}:{query}:{other}:{baseline}:{value}:{live_src}".encode()
-    ).hexdigest()[:16]
+    pair_id = hashlib.sha256(f"r1:{tier}:{arm}:{k}:{query}:{other}:{baseline}:{value}:{live_src}".encode()).hexdigest()[
+        :16
+    ]
     meta_base = {
         "tier": tier,
         "arm": arm,
@@ -226,15 +250,27 @@ def draw_pair(
     live_prog = _program(live_lines, live_tags, query, value)
     dead_prog = _program(dead_lines, dead_tags, query, baseline)
     live_row = _exec_finish(
-        cell, live_prog, split, commit,
+        cell,
+        live_prog,
+        split,
+        commit,
         meta={**meta_base, "executed": True, "printed": value},
-        pair_id=pair_id, role="live",
+        pair_id=pair_id,
+        role="live",
     )
     dead_row = _exec_finish(
-        cell, dead_prog, split, commit,
+        cell,
+        dead_prog,
+        split,
+        commit,
         meta={**meta_base, "executed": False, "printed": baseline},
-        pair_id=pair_id, role="dead",
+        pair_id=pair_id,
+        role="dead",
     )
+    # item_id_of(text, cell) collides across draws when k=0 (unused distractors) or
+    # identical programs reappear; stamp IDs from pair_id + role (always unique per accept).
+    live_row["item"]["item_id"] = _r1_item_id(pair_id, "live", live_prog.text, cell)
+    dead_row["item"]["item_id"] = _r1_item_id(pair_id, "dead", dead_prog.text, cell)
     live_row["r1"] = {"k": int(k), "arm": arm, "tier": tier}
     dead_row["r1"] = {"k": int(k), "arm": arm, "tier": tier}
     return {"live": live_row, "dead": dead_row, "pair_id": pair_id}
@@ -294,6 +330,8 @@ def generate_r1(
     slots = n_slots("dev")
     records: list[dict[str, Any]] = []
     cell_counts: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    seen_pairs: set[str] = set()
     report = [f"r1 competition seed={seed} n_per_cell={n_per_cell} commit={commit}"]
     for tier in tiers:
         if tier not in EARLY_TIERS and tier not in TIERS:
@@ -307,10 +345,26 @@ def generate_r1(
                     slot = (accepted + draws) % slots
                     try:
                         got = draw_pair(
-                            rng, tier=tier, arm=arm, k=int(k), split=split, commit=commit, slot=slot,
+                            rng,
+                            tier=tier,
+                            arm=arm,
+                            k=int(k),
+                            split=split,
+                            commit=commit,
+                            slot=slot,
                         )
                     except (ExecStatusError, ValueError, KeyError):
                         continue
+                    live_id = str(got["live"]["item"]["item_id"])
+                    dead_id = str(got["dead"]["item"]["item_id"])
+                    pid = str(got["pair_id"])
+                    if pid in seen_pairs or live_id in seen_ids or dead_id in seen_ids:
+                        continue
+                    if live_id == dead_id:
+                        continue
+                    seen_pairs.add(pid)
+                    seen_ids.add(live_id)
+                    seen_ids.add(dead_id)
                     records.append(got["live"])
                     records.append(got["dead"])
                     accepted += 1
@@ -318,9 +372,15 @@ def generate_r1(
                     raise ExecStatusError(
                         f"only {accepted}/{n_per_cell} pairs for {tier}/{arm}/k={k} after {draws} draws"
                     )
-                cell_counts.append({
-                    "tier": tier, "arm": arm, "k": int(k), "n_pairs": accepted, "draws": draws,
-                })
+                cell_counts.append(
+                    {
+                        "tier": tier,
+                        "arm": arm,
+                        "k": int(k),
+                        "n_pairs": accepted,
+                        "draws": draws,
+                    }
+                )
                 report.append(f"  {tier} {arm} k={k}: {accepted} pairs ({draws} draws)")
     files = {
         "items": write_split_file(split, out, "items.jsonl.zst", zstd_jsonl(records)),

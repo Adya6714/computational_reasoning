@@ -8,7 +8,7 @@ from typing import Annotated, Any, Optional
 
 import typer
 
-from rc.exp.phase1 import ag, g1, g2, l1, r1, w1
+from rc.exp.phase1 import ag, g1, g2, l1, preflight, r1, w1
 from rc.exp.phase1 import common as c
 from rc.gen import r1_competition as r1_gen
 
@@ -24,6 +24,17 @@ def _cfg(path: Path | None) -> dict:
     if path is None:
         return {}
     return c.load_yaml(path)
+
+
+@app.command("preflight")
+def preflight_cmd(
+    batch: Annotated[str, typer.Argument(help="qwen|olmo|all")],
+    out: Annotated[Optional[Path], typer.Option("--out")] = None,
+    no_download: Annotated[bool, typer.Option("--no-download", help="Verify cache only.")] = False,
+) -> None:
+    """Download/verify every HF snapshot the batch needs; fail before GPU work."""
+    result = preflight.run_preflight(batch, allow_download=not no_download, out=out)
+    typer.echo(json.dumps(result, indent=2, default=str))
 
 
 @app.command("plan")

@@ -149,6 +149,18 @@ uv run rc phase1 plan L1 >>"$P1O_LOG" 2>&1 || true
 uv run rc phase1 plan W1 >>"$P1O_LOG" 2>&1 || true
 uv run rc phase1 plan R1 >>"$P1O_LOG" 2>&1 || true
 
+# Preflight: download/verify Olmo SFT, DPO, RLVR step_0825, final before any GPU step.
+echo "== preflight olmo snapshots ==" | tee -a "$P1O_LOG"
+if ! uv run rc phase1 preflight olmo --out store/runs/phase1_preflight_olmo.json >>"$P1O_LOG" 2>&1; then
+  echo "FAIL preflight: incomplete or missing Olmo snapshots" | tee -a "$P1O_LOG"
+  note_fail "preflight"
+  printf 'FAIL %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$END_FLAG"
+  printf '%s\n' "${FAILED[@]}" >>"$END_FLAG"
+  note_status "END" "$(head -n1 "$END_FLAG")"
+  echo "phase1_olmo finished: $(cat "$END_FLAG")" | tee -a "$P1O_LOG"
+  exit 0
+fi
+
 run_step l1 "$L1_OUT" \
   uv run rc phase1 l1 --config "$CFG" --device "$DEVICE" --resume --out "$L1_OUT"
 

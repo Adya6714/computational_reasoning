@@ -27,6 +27,31 @@ PATCH_PAIRS = (
 )
 N_PAIRS = 320
 TOP_K_HEADS = 6
+# Default patch layers: every 2nd layer across depth (explicit; was silently last-5).
+DEFAULT_LAYER_STRIDE = 2
+
+
+def default_patch_layers(n_layers: int, *, stride: int = DEFAULT_LAYER_STRIDE) -> list[int]:
+    """Every ``stride``-th layer from 0 .. n_layers-1 (inclusive of 0)."""
+    n = max(int(n_layers), 0)
+    s = max(int(stride), 1)
+    return list(range(0, n, s))
+
+
+def resolve_patch_layers(cfg: Mapping[str, Any], n_layers: int) -> list[int]:
+    """Config ``patch_layers``: list[int] | "every_2" | "all". Default every 2nd."""
+    raw = cfg.get("patch_layers")
+    if raw is None:
+        return default_patch_layers(n_layers)
+    if isinstance(raw, str):
+        key = raw.strip().lower()
+        if key in ("every_2", "every2", "stride_2"):
+            return default_patch_layers(n_layers, stride=2)
+        if key == "all":
+            return list(range(n_layers))
+        raise ValueError(f"unknown patch_layers {raw!r}")
+    layers = [int(x) for x in raw]
+    return [L for L in layers if 0 <= L < n_layers]
 
 
 def plan_cells(*, n_pairs: int = N_PAIRS, n_layers: int = 32, top_k: int = TOP_K_HEADS) -> list[c.Cell]:
@@ -66,10 +91,12 @@ def plan_cells(*, n_pairs: int = N_PAIRS, n_layers: int = 32, top_k: int = TOP_K
     return cells
 
 
-def estimate(*, n_pairs: int = N_PAIRS) -> c.CostEstimate:
+def estimate(*, n_pairs: int = N_PAIRS, n_layers: int = 32, n_patch_layers: int | None = None) -> c.CostEstimate:
+    patch_L = int(n_patch_layers if n_patch_layers is not None else len(default_patch_layers(n_layers)))
     n_readout = len(STAGES) * n_pairs
-    n_patch = len(PATCH_PAIRS) * 2 * 2 * n_pairs
-    forwards = n_readout * 2 + n_patch * 2
+    # per directed patch pair: clean+noop + resid patch per layer + head-z patch
+    n_directed = len(PATCH_PAIRS) * 2
+    forwards = n_readout * 2 + n_directed * n_pairs * (2 + patch_L + 1)
     return c.cost_from_forwards(
         forwards,
         sec_per_forward_a100=0.45,
@@ -77,6 +104,7 @@ def estimate(*, n_pairs: int = N_PAIRS) -> c.CostEstimate:
         notes=[
             f"primary contrast: {c.PRIMARY_CONTRASTS['L1']}",
             f"forwards≈{forwards}",
+            f"patch_layers=every 2nd → {patch_L}/{n_layers} layers (config: patch_layers)",
             "never hold two 7B models; disk-cache donor activations",
         ],
     )
@@ -110,15 +138,18 @@ def rank_fetch_heads(rows: Sequence[Mapping[str, Any]], *, top_k: int = TOP_K_HE
     return ranked[:top_k]
 
 
-def dry_run(*, n_pairs: int = N_PAIRS) -> dict[str, Any]:
-    cells = plan_cells(n_pairs=n_pairs)
-    est = estimate(n_pairs=n_pairs)
+def dry_run(*, n_pairs: int = N_PAIRS, n_layers: int = 32) -> dict[str, Any]:
+    cells = plan_cells(n_pairs=n_pairs, n_layers=n_layers)
+    patch_L = default_patch_layers(n_layers)
+    est = estimate(n_pairs=n_pairs, n_layers=n_layers, n_patch_layers=len(patch_L))
     return {
         "n_cells": len(cells),
         "cells": c.cells_as_dicts(cells),
         "stages": list(STAGES),
         "patch_pairs": [f"{a}↔{b}" for a, b in PATCH_PAIRS],
         "n_pairs": n_pairs,
+        "patch_layers": patch_L,
+        "patch_layers_default": "every 2nd layer across depth",
         "token_positions": {
             "answer": "final prompt token",
             "literal": "assigned value on assign line",
@@ -388,17 +419,27 @@ def run_l1_compute(
         ]
     c.write_json(out / "fetch_heads.json", {"heads": tops, "stage": readout_stage, "n_d5_rows": len(d5_rows)})
     heads = [(int(h["layer"]), int(h["head"])) for h in tops]
-    layers = [L for L in range(loaded.n_layers)]
+    n_model_layers = int(loaded.n_layers)
+    patch_layers = resolve_patch_layers(cfg, n_model_layers)
     if owned:
         _free_model(loaded)
 
     all_rows: list[dict[str, Any]] = [{**r, "arm": "d5"} for r in d5_rows]
     cache_root = out / "donor_cache"
+    c.write_json(
+        out / "patch_layers.json",
+        {
+            "layers": patch_layers,
+            "n_layers_model": n_model_layers,
+            "default": "every 2nd layer across depth",
+            "n_patch_layers": len(patch_layers),
+        },
+    )
     for src, dst in patch_pairs:
         # donor
         donor, owned_d = load_stage(src)
         donor_units = units
-        d_layers = [L for L in layers if L < donor.n_layers][-5:] or list(range(min(2, donor.n_layers)))
+        d_layers = [L for L in patch_layers if L < donor.n_layers] or default_patch_layers(donor.n_layers)
         d_heads = c.scale_heads_to_model(heads, n_layers=donor.n_layers, n_heads=donor.n_heads)
         # donor clean metrics
         donor_clean = {}
@@ -436,6 +477,8 @@ def run_l1_compute(
         {
             "n_rows": len(all_rows),
             "n_fetch_heads": len(tops),
+            "patch_layers": patch_layers,
+            "n_patch_layers": len(patch_layers),
             "primary_contrast": c.PRIMARY_CONTRASTS["L1"],
         },
     )
@@ -468,6 +511,7 @@ def run_l1(
         "stages": list(STAGES),
         "patch_pairs": list(PATCH_PAIRS),
         "n_pairs": n_pairs,
+        "patch_layers": cfg.get("patch_layers") or "every_2",
         "template": cfg.get("prompt_id") or "P1b",
         **c.primary_contrast_block("L1", {"restoration_direction": "toward_dst|toward_src|tie"}),
     }

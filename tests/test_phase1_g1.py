@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
+import pytest
 from typer.testing import CliRunner
 
 from rc.cli import app
@@ -32,11 +33,20 @@ def test_default_heads_and_summary():
     assert (24, 31) in heads
     assert c.G1_FETCH_HEADS[0] in heads
     rows = [
-        {"effect_full": 1.0, "effect_frozen": 0.5, "frozen_share": 0.5},
-        {"effect_full": 0.8, "effect_frozen": 0.4, "frozen_share": 0.5},
+        {"arm": "i_ii", "layer": 16, "pair_id": "p0", "effect_full": 1.0, "effect_frozen": 0.5, "frozen_share": 0.5},
+        {"arm": "i_ii", "layer": 16, "pair_id": "p1", "effect_full": 0.8, "effect_frozen": 0.4, "frozen_share": 0.5},
+        {"arm": "i_ii", "layer": 17, "pair_id": "p0", "effect_full": 2.0, "effect_frozen": 0.5, "frozen_share": 0.25},
+        {"arm": "iii_six_head", "pair_id": "p0", "role": "live", "effect": 0.3},
+        {"arm": "iii_six_head", "pair_id": "p1", "role": "live", "effect": 0.4},
+        {"arm": "iii_rand_0", "pair_id": "p0", "role": "live", "effect": 0.1},
+        {"arm": "iii_rand_0", "pair_id": "p1", "role": "live", "effect": 0.2},
     ]
-    summary = g1.summarise_mediation(rows)
-    assert summary["mean_frozen_share"] == 0.5
+    summary = g1.summarise_mediation(rows, seed=0)
+    assert "mean_frozen_share" not in summary  # mean-of-ratios is misleading; dropped
+    assert summary["per_layer"]["16"]["median_frozen_share"] == 0.5
+    assert summary["per_layer"]["16"]["ratio_of_means"] == pytest.approx(0.5)
+    assert "lo" in summary["per_layer"]["16"]["frozen_share_ci95"]
+    assert "iii_rand_0" in summary["iii_paired_ci95"]["live"]
     assert "does not go through" in summary["interpretation"]
 
 

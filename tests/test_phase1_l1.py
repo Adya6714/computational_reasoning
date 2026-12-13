@@ -27,10 +27,13 @@ def test_rank_fetch_heads_and_restoration():
 
 
 def test_plan_and_smoke(tmp_path: Path):
-    plan = l1.dry_run(n_pairs=8)
+    plan = l1.dry_run(n_pairs=8, n_layers=32)
     assert any(c["step"] == "d5_readout" for c in plan["cells"])
     assert any(c["step"] == "patch_assign_resid" for c in plan["cells"])
     assert plan["estimate"]["forwards"] > 0
+    assert plan["patch_layers"] == list(range(0, 32, 2))
+    assert l1.default_patch_layers(8) == [0, 2, 4, 6]
+    assert l1.resolve_patch_layers({"patch_layers": "every_2"}, 10) == [0, 2, 4, 6, 8]
     smoke = l1.run_cpu_smoke(tmp_path / "l1")
     assert smoke["restoration_direction"] == "toward_dst"
     assert (tmp_path / "l1" / "fetch_heads.json").is_file()

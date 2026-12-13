@@ -43,8 +43,10 @@ def test_runner_scripts_exist_and_end_flag_pattern():
     assert "result_ok" in qwen and "result_ok" in olmo
     assert "rows.parquet" in qwen and "rows.parquet" in olmo
     assert "circuit-tracer==0.5.5" in qwen
-    assert "mwhanna/qwen3-4b-transcoders" in qwen
     assert "want_step" in qwen
+    assert "phase1 preflight qwen" in qwen
+    assert "phase1 preflight olmo" in olmo
+    assert "preflight" in qwen and "preflight" in olmo
 
 
 def test_campaign_configs_exist():

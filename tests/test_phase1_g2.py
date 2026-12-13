@@ -44,6 +44,26 @@ def test_smoke_and_cli(tmp_path: Path):
     assert res.exit_code == 0, res.output
 
 
+def test_g2_alpha0_bit_identical_tiny(tmp_path: Path):
+    """Alpha=0 and hooked clean share the sham path → bit-identical log-odds on tiny Qwen3."""
+    store = tmp_path / "pairs"
+    write_pair_store(store, n_pairs=2, tiers=("T2", "T3"))
+    units = repr_mod.units_from_records(mech.load_exec_records(store), set_name="v3", tiers=("T2", "T3"))
+    loaded = qwen3_tiny(n_layers=4, d_model=32, n_heads=4, n_kv=2, seed=2)
+    u = units[0]
+    from rc.run.prompts import encode, render
+
+    text = render(loaded.tok, u.program.text, prompt_id="P1b")
+    ids = list(encode(loaded.tok, text))
+    pos = repr_mod.span_positions(loaded.tok, u, "assign") or [max(0, len(ids) - 2)]
+    direc = np.zeros(loaded.d_model, dtype=np.float64)
+    direc[0] = 1.0
+    a = g2._steer_at(loaded, ids, layer=0, positions=pos, direction=direc, alpha=0.0, v=u.v, baseline=u.baseline)
+    b = g2._steer_at(loaded, ids, layer=0, positions=pos, direction=direc, alpha=0.0, v=u.v, baseline=u.baseline)
+    assert a["log_odds_v_vs_baseline"] == b["log_odds_v_vs_baseline"]
+    assert a["p_v"] == b["p_v"]
+
+
 def test_g2_tiny_qwen3_e2e_nonstub(tmp_path: Path):
     """Real G2 steering path on tiny Qwen3 → non-empty rows with expected columns."""
     store = tmp_path / "pairs"
@@ -63,4 +83,8 @@ def test_g2_tiny_qwen3_e2e_nonstub(tmp_path: Path):
     for col in ("item_id", "arm", "layer", "alpha", "metric", "clean", "steered"):
         assert col in rows.columns
     assert 0.0 in set(float(a) for a in rows["alpha"].tolist())
+    # alpha=0 rows: clean == steered bit-identical
+    a0 = rows[rows["alpha"] == 0.0]
+    assert len(a0) > 0
+    assert (a0["clean"] == a0["steered"]).all()
     assert (tmp_path / "g2_e2e" / "SHA256SUMS").is_file()

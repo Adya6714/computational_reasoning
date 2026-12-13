@@ -129,19 +129,98 @@ def dry_run(
     }
 
 
-def summarise_mediation(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    shares = [float(r["frozen_share"]) for r in rows if r.get("frozen_share") is not None]
-    full = [float(r["effect_full"]) for r in rows if r.get("effect_full") is not None]
-    frozen = [float(r["effect_frozen"]) for r in rows if r.get("effect_frozen") is not None]
+def _bootstrap_ci(
+    values: Sequence[float], *, seed: int = 0, n_boot: int = 2000, alpha: float = 0.05
+) -> dict[str, float]:
     import numpy as np
 
+    arr = np.asarray(list(values), dtype=np.float64)
+    if arr.size == 0:
+        return {"mean": float("nan"), "lo": float("nan"), "hi": float("nan"), "n": 0}
+    rng = np.random.default_rng(seed)
+    means = []
+    for _ in range(n_boot):
+        sample = rng.choice(arr, size=arr.size, replace=True)
+        means.append(float(np.mean(sample)))
+    lo, hi = np.quantile(means, [alpha / 2, 1 - alpha / 2])
+    return {"mean": float(np.mean(arr)), "lo": float(lo), "hi": float(hi), "n": int(arr.size)}
+
+
+def _paired_bootstrap_ci(
+    a: Sequence[float], b: Sequence[float], *, seed: int = 0, n_boot: int = 2000, alpha: float = 0.05
+) -> dict[str, float]:
+    """CI for mean(a - b) with paired resampling."""
+    import numpy as np
+
+    aa = np.asarray(list(a), dtype=np.float64)
+    bb = np.asarray(list(b), dtype=np.float64)
+    if aa.size == 0 or aa.size != bb.size:
+        return {"mean_diff": float("nan"), "lo": float("nan"), "hi": float("nan"), "n": 0}
+    diff = aa - bb
+    ci = _bootstrap_ci(diff.tolist(), seed=seed, n_boot=n_boot, alpha=alpha)
+    return {"mean_diff": ci["mean"], "lo": ci["lo"], "hi": ci["hi"], "n": ci["n"]}
+
+
+def summarise_mediation(rows: Sequence[Mapping[str, Any]], *, seed: int = 0) -> dict[str, Any]:
+    """Per-layer median share, ratio-of-means, bootstrap CIs; (iii) paired six-head vs random."""
+    import numpy as np
+
+    ii = [r for r in rows if r.get("arm") == "i_ii" or (r.get("effect_full") is not None and r.get("arm") is None)]
+    # Prefer explicit arm; fall back for smoke rows without arm
+    if not any(r.get("arm") == "i_ii" for r in rows):
+        ii = [r for r in rows if r.get("effect_full") is not None and r.get("effect_frozen") is not None]
+
+    by_layer: dict[int, list[Mapping[str, Any]]] = {}
+    for r in ii:
+        raw_layer = r.get("layer")
+        layer = int(raw_layer) if raw_layer is not None else -1
+        by_layer.setdefault(layer, []).append(r)
+
+    per_layer = {}
+    for layer, group in sorted(by_layer.items()):
+        shares = [float(r["frozen_share"]) for r in group if r.get("frozen_share") is not None]
+        full = [float(r["effect_full"]) for r in group if r.get("effect_full") is not None]
+        frozen = [float(r["effect_frozen"]) for r in group if r.get("effect_frozen") is not None]
+        mean_full = float(np.mean(full)) if full else float("nan")
+        mean_frozen = float(np.mean(frozen)) if frozen else float("nan")
+        ratio_of_means = (mean_frozen / mean_full) if abs(mean_full) > 1e-12 else float("nan")
+        per_layer[str(layer)] = {
+            "n": len(group),
+            "median_frozen_share": float(np.median(shares)) if shares else float("nan"),
+            "ratio_of_means": float(ratio_of_means),
+            "mean_effect_full": mean_full,
+            "mean_effect_frozen": mean_frozen,
+            "frozen_share_ci95": _bootstrap_ci(shares, seed=seed + layer + 1),
+            "ratio_of_means_note": "mean(effect_frozen) / mean(effect_full); not mean of ratios",
+        }
+
+    # (iii) paired CIs: six-head vs each random set, LIVE and DEAD
+    iii_six = [r for r in rows if r.get("arm") == "iii_six_head"]
+    iii_paired = {}
+    for role in ("live", "dead"):
+        six_by_pair = {str(r["pair_id"]): float(r["effect"]) for r in iii_six if r.get("role") == role}
+        role_block = {}
+        for ri in range(5):
+            arm = f"iii_rand_{ri}"
+            rand_rows = [r for r in rows if r.get("arm") == arm and r.get("role") == role]
+            pairs = sorted(set(six_by_pair) & {str(r["pair_id"]) for r in rand_rows})
+            if not pairs:
+                continue
+            a = [six_by_pair[p] for p in pairs]
+            b_map = {str(r["pair_id"]): float(r["effect"]) for r in rand_rows}
+            b = [b_map[p] for p in pairs]
+            role_block[arm] = _paired_bootstrap_ci(a, b, seed=seed + 100 + ri + (0 if role == "live" else 50))
+        iii_paired[role] = role_block
+
+    all_shares = [float(r["frozen_share"]) for r in ii if r.get("frozen_share") is not None]
     return {
-        "n": len(rows),
-        "mean_frozen_share": float(np.mean(shares)) if shares else float("nan"),
-        "mean_effect_full": float(np.mean(full)) if full else float("nan"),
-        "mean_effect_frozen": float(np.mean(frozen)) if frozen else float("nan"),
+        "n_ii_rows": len(ii),
+        "per_layer": per_layer,
+        "overall_median_frozen_share": float(np.median(all_shares)) if all_shares else float("nan"),
+        "iii_paired_ci95": iii_paired,
         "primary_contrast": c.PRIMARY_CONTRASTS["G1"],
         "interpretation": "high frozen_share ⇒ effect does not go through fetch heads",
+        "note": "Do not use mean-of-per-item ratios; prefer median share and ratio-of-means per layer.",
     }
 
 

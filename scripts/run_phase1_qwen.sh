@@ -124,24 +124,11 @@ run_step() {
     PRODUCED+=("$out")
     return 0
   fi
-  # AG: install circuit-tracer pin + require transcoder cache before the step.
+  # AG: install circuit-tracer pin (transcoders already verified in preflight).
   if [[ "$step" == "ag" ]]; then
     echo "== install circuit-tracer==0.5.5 ==" | tee -a "$P1Q_LOG"
     uv pip install "circuit-tracer==0.5.5" >>"$P1Q_LOG" 2>&1 || {
       echo "FAIL ag: circuit-tracer install failed" | tee -a "$P1Q_LOG"
-      note_fail "$step"
-      return 0
-    }
-    uv run python -c "
-from huggingface_hub import snapshot_download
-try:
-    p = snapshot_download('mwhanna/qwen3-4b-transcoders', local_files_only=True)
-    print('transcoders_ok', p)
-except Exception as e:
-    print('TRANSCODERS_MISSING', e)
-    raise SystemExit(2)
-" >>"$P1Q_LOG" 2>&1 || {
-      echo "FAIL ag: transcoder weights missing (~57 GB mwhanna/qwen3-4b-transcoders)" | tee -a "$P1Q_LOG"
       note_fail "$step"
       return 0
     }
@@ -185,6 +172,18 @@ fi
 
 # Dry-run plans first (always; cheap).
 uv run rc phase1 plan all >>"$P1Q_LOG" 2>&1 || true
+
+# Preflight: download/verify Qwen3 0.6B/1.7B/4B/8B + AG transcoders before any GPU step.
+echo "== preflight qwen snapshots ==" | tee -a "$P1Q_LOG"
+if ! uv run rc phase1 preflight qwen --out store/runs/phase1_preflight_qwen.json >>"$P1Q_LOG" 2>&1; then
+  echo "FAIL preflight: incomplete or missing Qwen/transcoder snapshots" | tee -a "$P1Q_LOG"
+  note_fail "preflight"
+  printf 'FAIL %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$END_FLAG"
+  printf '%s\n' "${FAILED[@]}" >>"$END_FLAG"
+  note_status "END" "$(head -n1 "$END_FLAG")"
+  echo "phase1_qwen finished: $(cat "$END_FLAG")" | tee -a "$P1Q_LOG"
+  exit 0
+fi
 
 run_step ag "$AG_OUT" \
   uv run rc phase1 ag --config "$CFG" --device "$DEVICE" --resume --out "$AG_OUT"

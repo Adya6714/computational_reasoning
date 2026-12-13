@@ -66,6 +66,21 @@ def test_runner_smoke_and_cli(tmp_path: Path):
     assert gen_cli.exit_code == 0, gen_cli.output
 
 
+def test_r1_full_size_unique_ids_loadable(tmp_path: Path):
+    """n_per_cell=60 × all cells: unique item_ids and load_exec_records accepts the file."""
+    from rc.exp import exec_status as mech
+
+    out = tmp_path / "r1_full"
+    result = gen.generate_r1(out=out, n_per_cell=60, seed=701)
+    ids = [r["item"]["item_id"] for r in result.records]
+    assert len(ids) == 40 * 60 * 2
+    assert len(ids) == len(set(ids)), "duplicate item_id in full R1 store"
+    loaded = mech.load_exec_records(out)
+    assert len(loaded) == len(ids)
+    loaded_ids = [r.item_id for r in loaded]
+    assert len(loaded_ids) == len(set(loaded_ids))
+
+
 def test_r1_tiny_qwen3_e2e_nonstub(tmp_path: Path):
     """Real R1 scoring path on tiny Qwen3 → non-empty rows with expected columns."""
     gen_result = gen.generate_r1(

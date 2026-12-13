@@ -178,20 +178,28 @@ def _steer_at(
     v: int,
     baseline: int,
 ) -> dict[str, float]:
+    """Steer residual at ``positions``. Alpha=0 uses sham (exact hooked no-op), same path as clean."""
     import torch
 
     from rc.exp import exec_status as mech
     from rc.exp.exec_status_repr import add_direction_at_positions
     from rc.run import hooks
 
+    pos = list(positions)
+    # Exact no-op: same hooked path as clean — sham writes resid back unchanged.
+    # Do NOT capture→patch with alpha*dir (even at 0): dtype casts / +0*dir break bit-identity.
+    if abs(float(alpha)) < 1e-12:
+        with hooks.sham(loaded, "resid", layer, pos):
+            return dict(mech.graded_continuations(loaded, ids, v, baseline))
+
     store: dict = {}
     device = next(loaded.model.parameters()).device
-    with hooks.capture(loaded, "resid", [layer], store, list(positions)):
+    with hooks.capture(loaded, "resid", [layer], store, pos):
         with torch.no_grad():
             loaded.model(input_ids=torch.tensor([list(ids)], device=device), use_cache=False)
     base = store[("resid", layer)][0]
-    values = add_direction_at_positions(base, positions, direction, alpha)
-    with hooks.patch_resid(loaded, layer, list(positions), values):
+    values = add_direction_at_positions(base, pos, direction, alpha)
+    with hooks.patch_resid(loaded, layer, pos, values):
         return dict(mech.graded_continuations(loaded, ids, v, baseline))
 
 
@@ -257,7 +265,18 @@ def run_g2_compute(
         # Prefer note locus when present; else assign (dead transfer / note proxy)
         note_pos = repr_mod.span_positions(loaded.tok, u, "condition") or assign
         for layer, direc in directions.items():
-            clean = mech.graded_continuations(loaded, ids, u.v, u.baseline)
+            steer_pos = note_pos if u.pair_role == "dead" else assign
+            # Clean through the same hooked path as alpha=0 (sham), not a bare forward.
+            clean = _steer_at(
+                loaded,
+                ids,
+                layer=layer,
+                positions=steer_pos,
+                direction=direc,
+                alpha=0.0,
+                v=u.v,
+                baseline=u.baseline,
+            )
             clean_m = float(clean["log_odds_v_vs_baseline"])
             rnd = norm_matched_random(direc, seed=int(cfg.get("seed") or 0) + layer + hash(u.item_id) % 997)
             for alpha in alphas:
@@ -265,13 +284,20 @@ def run_g2_compute(
                     loaded,
                     ids,
                     layer=layer,
-                    positions=note_pos if u.pair_role == "dead" else assign,
+                    positions=steer_pos,
                     direction=direc,
                     alpha=alpha,
                     v=u.v,
                     baseline=u.baseline,
                 )
                 if abs(alpha) < 1e-12:
+                    # Bit-identical: both clean and alpha=0 are sham on the same positions.
+                    if float(steered["log_odds_v_vs_baseline"]) != clean_m:
+                        raise RuntimeError(
+                            f"g2 alpha=0 not bit-identical to hooked clean: "
+                            f"clean={clean_m!r} a0={steered['log_odds_v_vs_baseline']!r} "
+                            f"item={u.item_id} L{layer}"
+                        )
                     c.sanity_gate(
                         clean_m, float(steered["log_odds_v_vs_baseline"]), label=f"g2_a0_{u.item_id}_L{layer}"
                     )
