@@ -65,6 +65,27 @@ def fit_labelled_direction(
     )
 
 
+def fit_labelled_direction_detailed(
+    loaded,
+    items: Sequence[Mapping[str, Any]],
+    *,
+    pos_label: str,
+    neg_label: str,
+    layer: int,
+) -> controls.DirectionFit:
+    from rc.run.prompts import encode
+
+    return controls.fit_labelled_direction_detailed(
+        loaded,
+        items,
+        pos_label=pos_label,
+        neg_label=neg_label,
+        layer=layer,
+        resid_at=g2_mod._resid_at,
+        encode_fn=lambda s: list(encode(loaded.tok, s)),
+    )
+
+
 def random_seed_policy(cfg: Mapping[str, Any]) -> dict[str, Any]:
     mode = str(cfg.get("random_seed_mode") or DEFAULT_RANDOM_SEED_MODE).strip().lower()
     if mode not in ("layer", "item"):
@@ -229,6 +250,13 @@ def run_g2n1_compute(
     ctrl_bundle = controls.load_control_sets(cfg, n_fit_legacy=int(cfg.get("n_fit") or N_FIT))
     cvp_set = ctrl_bundle["context_vs_prior"]
     cs_set = ctrl_bundle["copy_suppress"]
+    # Token-ID collision checks with the live tokenizer (extract collisions already checked).
+    controls.assert_control_set_nondegenerate(
+        cvp_set, encode_fn=lambda s: list(encode(loaded.tok, s))
+    )
+    controls.assert_control_set_nondegenerate(
+        cs_set, encode_fn=lambda s: list(encode(loaded.tok, s))
+    )
     # Always retain legacy sets in summary for comparison when running v2.
     legacy_cvp = controls.rule_labelled_context_prior_legacy(int(cfg.get("n_fit") or N_FIT))
     legacy_cs = controls.rule_labelled_copy_suppress_legacy(int(cfg.get("n_fit") or N_FIT))
@@ -256,12 +284,26 @@ def run_g2n1_compute(
     rows: list[dict[str, Any]] = []
     cosines: dict[str, Any] = {}
     diagnostics: dict[str, Any] = {}
+    direction_raw_norms: dict[str, Any] = {}
+    behavioural: dict[str, Any] = {}
     status_dirs: dict[int, np.ndarray] = {}
     random_seeds_used: list[dict[str, Any]] = []
     n_invalid = 0
     intervention_sites: dict[str, int] = {}
     n_arm_slots = len(ALL_TRANSFER_ARMS) + len(also_assign & set(ALL_TRANSFER_ARMS))
     expected_rows = len(eval_units) * len(layers) * n_arm_slots * len(alphas)
+
+    # Once: behavioural preference on independent control prompts (diagnostic only; no threshold change).
+    behavioural["context_vs_prior"] = controls.behavioural_preference_diagnostic(
+        loaded,
+        cvp_set.val or cvp_set.fit[: min(8, len(cvp_set.fit))],
+        graded_fn=lambda ld, ids, v, b: mech.graded_continuations(ld, ids, v, b),
+    )
+    behavioural["copy_suppress"] = controls.behavioural_preference_diagnostic(
+        loaded,
+        cs_set.val or cs_set.fit[: min(8, len(cs_set.fit))],
+        graded_fn=lambda ld, ids, v, b: mech.graded_continuations(ld, ids, v, b),
+    )
 
     for layer in layers:
         live_acts: list[np.ndarray] = []
@@ -281,22 +323,32 @@ def run_g2n1_compute(
             )
         status = g2_mod.fit_status_direction(np.stack(live_acts), np.stack(dead_acts))
         status_dirs[layer] = status
-        cvp = fit_labelled_direction(
+        cvp_fit = fit_labelled_direction_detailed(
             loaded, cvp_set.fit, pos_label=cvp_set.pos_label, neg_label=cvp_set.neg_label, layer=layer
         )
-        copy_d = fit_labelled_direction(
+        cs_fit = fit_labelled_direction_detailed(
             loaded, cs_set.fit, pos_label=cs_set.pos_label, neg_label=cs_set.neg_label, layer=layer
         )
+        cvp = cvp_fit.direction
+        copy_d = cs_fit.direction
+        direction_raw_norms[str(layer)] = {
+            "context_vs_prior": cvp_fit.as_dict(),
+            "copy_suppress": cs_fit.as_dict(),
+        }
         layer_rnd_seed = split_mod.stable_int_seed(seed, layer, "g2n1-random")
         layer_rnd = g2_mod.norm_matched_random(status, seed=layer_rnd_seed)
         # Legacy comparison directions (always fitted for audit; not used for transfer unless legacy set).
         if ctrl_bundle["control_set"] == controls.V2:
-            leg_cvp = fit_labelled_direction(
+            leg_cvp_fit = fit_labelled_direction_detailed(
                 loaded, legacy_cvp, pos_label="context", neg_label="prior", layer=layer
             )
-            leg_cs = fit_labelled_direction(
+            leg_cs_fit = fit_labelled_direction_detailed(
                 loaded, legacy_cs, pos_label="suppress", neg_label="copy", layer=layer
             )
+            leg_cvp = leg_cvp_fit.direction
+            leg_cs = leg_cs_fit.direction
+            direction_raw_norms[str(layer)]["legacy_context_vs_prior"] = leg_cvp_fit.as_dict()
+            direction_raw_norms[str(layer)]["legacy_copy_suppress"] = leg_cs_fit.as_dict()
             cosines[str(layer)] = {
                 "status_vs_cvp": cosine(status, cvp),
                 "status_vs_copy": cosine(status, copy_d),
@@ -317,11 +369,11 @@ def run_g2n1_compute(
         diagnostics[str(layer)] = {
             "context_vs_prior": controls.heldout_contrast_diagnostic(
                 loaded, cvp, cvp_set.val, pos_label=cvp_set.pos_label, neg_label=cvp_set.neg_label,
-                layer=layer, resid_at=g2_mod._resid_at,
+                layer=layer, resid_at=g2_mod._resid_at, raw_norm=cvp_fit.raw_norm,
             ),
             "copy_suppress": controls.heldout_contrast_diagnostic(
                 loaded, copy_d, cs_set.val, pos_label=cs_set.pos_label, neg_label=cs_set.neg_label,
-                layer=layer, resid_at=g2_mod._resid_at,
+                layer=layer, resid_at=g2_mod._resid_at, raw_norm=cs_fit.raw_norm,
             ),
         }
         for u in eval_units:
@@ -414,6 +466,9 @@ def run_g2n1_compute(
             "copy_suppress": cs_set.notes,
         },
         "heldout_diagnostics": diagnostics,
+        "direction_raw_norms": direction_raw_norms,
+        "behavioural_diagnostics": behavioural,
+        "collision_reports": ctrl_bundle.get("collision_reports"),
         "direction_fit_fingerprint": dir_fp,
         "intervention_site": (
             f"primary match_g2_arms={sorted(match_arms)}; "
@@ -426,11 +481,14 @@ def run_g2n1_compute(
         "intentional_differences": dict(split_mod.INTENTIONAL_DIFFERENCES),
         "coverage": split_mod.coverage_report(status_units, fit_tiers=g2_mod.FIT_TIERS),
         "n_random_seeds_recorded": len(random_seeds_used),
+        "min_direction_raw_norm": controls.MIN_DIRECTION_RAW_NORM,
     }
     c.write_json(out / "summary.json", summary)
     c.write_json(out / "cosines.json", cosines)
     c.write_json(out / "control_coverage.json", ctrl_bundle["coverage"])
     c.write_json(out / "heldout_diagnostics.json", diagnostics)
+    c.write_json(out / "direction_raw_norms.json", direction_raw_norms)
+    c.write_json(out / "behavioural_diagnostics.json", behavioural)
     c.write_json(out / "random_seeds.json", {"policy": seed_pol, "seeds": random_seeds_used[:500]})
     return {
         "n_rows": len(rows),
