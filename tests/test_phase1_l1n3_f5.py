@@ -104,4 +104,4 @@ def test_expected_intervention_row_counts_dry_run():
     plan = l1_n3.dry_run(include_sensitivity=True)
     n = plan["proposed_cohort"]["n_with_sensitivity"]
     assert n == 123
-    assert plan["estimate"]["forwards"] == n * (1 + 1 + 16 + 1 + 16 + 1)
+    assert plan["estimate"]["forwards"] == 168 + n * (1 + 1 + 16 + 1 + 16 + 1)

@@ -19,6 +19,7 @@ from typing import Any
 from rc.common.manifest import DirtyTreeError, write_manifest
 from rc.exp.phase1 import common as c
 from rc.exp.phase1 import l1 as l1_mod
+from rc.exp.phase1 import l1_d5_discovery as d5disc
 from rc.exp.phase1 import l1_n3_f5 as f5
 from rc.exp.phase1 import l1_pipeline as pipe
 
@@ -65,15 +66,16 @@ def estimate(
 ) -> c.CostEstimate:
     # Historical: no 3-stage labeling forwards. Fresh: +3 sequential gen/prefer passes.
     label_forwards = 0 if label_source == "historical" else n_items * 3
-    # D5 + donor cache clean + resid layers + heads + random resid + random heads
+    discovery_forwards = 168
     patch_forwards = n_items * (1 + 1 + n_layers + 1 + n_layers + 1)
-    forwards = label_forwards + patch_forwards
+    forwards = label_forwards + discovery_forwards + patch_forwards
     notes = [
         f"primary contrast: {c.PRIMARY_CONTRASTS['L1n3']}",
         f"forwards≈{forwards}",
         f"label_source={label_source}",
+        "D5 discovery on family-disjoint pool (~168 items), not intervention cohort",
         "proposed cohort: 53 rebroken + 53 matched 000 (+ optional sensitivity 000)",
-        "models sequential: DPO cache then final patch (SFT only if fresh labeling)",
+        "models sequential: DPO discovery+cache release, then final patch",
         "random resid/attn are site controls, not F5 behavioural controls",
     ]
     return c.cost_from_forwards(
@@ -243,27 +245,94 @@ def run_l1n3_compute(
         )
     c.write_json(out / "label_audit.json", label_audit)
 
-    # --- DPO only: D5 + donor cache, then release before final ---
+    gpu_log: list[dict[str, Any]] = []
+    eval_families = {str(x.get("family_id") or x["unit"].family_id) for x in labelled}
+    eval_items = {str(x["item_id"]) for x in labelled}
+    traj_for_disc = traj_path if label_source == "historical" and traj_path else None
+    inject_heads = cfg.get("inject_fetch_heads")
+
+    pipe.log_stage_gpu("pre_dpo", gpu_log, event="start")
+    dpo = None
     dpo, owned_dpo = load("olmo3-7b-think-dpo")
     holder["dpo"] = dpo
-    d5_rows = l1_mod.d5_readout(dpo, units_sel)
-    tops = pipe.require_fetch_heads(
-        l1_mod.rank_fetch_heads(d5_rows, top_k=int(cfg.get("top_k") or l1_mod.TOP_K_HEADS)),
-        context="L1n3 DPO D5 ranking",
-    )
+    pipe.log_stage_gpu("dpo_loaded", gpu_log, event="after_load")
+
+    dpo_follow = d5disc.load_dpo_follow_by_pair_id(traj_for_disc) if traj_for_disc else {}
+    discovery_audit: dict[str, Any] = {}
+    ranking_audit: dict[str, Any] = {}
+    strategy = d5disc.discovery_strategy_report({"n_dpo_followed": 0, "n_dpo_ignored": 0})
+
+    if inject_heads:
+        tops = [dict(h) for h in inject_heads]
+        ranking_method = str(cfg.get("ranking_method") or "inject")
+        discovery_audit = {"skipped": True, "reason": "inject_fetch_heads"}
+    else:
+        if traj_for_disc is None:
+            raise pipe.L1PipelineError(
+                "L1n3 D5 discovery requires f5_trajectories (family-disjoint discovery pool)"
+            )
+        disc_units, pool_audit = d5disc.build_discovery_pool(
+            units,
+            trajectories_csv=traj_for_disc,
+            evaluation_family_ids=eval_families,
+            evaluation_item_ids=eval_items,
+        )
+        strategy = d5disc.discovery_strategy_report(pool_audit)
+        overlap_items = set(pool_audit["pool_item_ids"]) & eval_items
+        pool_audit["evaluation_item_overlap"] = sorted(overlap_items)
+        d5_disc_rows = l1_mod.d5_readout(
+            dpo,
+            disc_units,
+            dpo_follow_by_pair=dpo_follow,
+            context="L1n3_discovery",
+        )
+        masses = l1_mod.d5_item_masses_from_readout_rows(d5_disc_rows)
+        try:
+            tops, ranking_audit = d5disc.rank_fetch_heads_conditional(
+                masses,
+                top_k=int(cfg.get("top_k") or l1_mod.TOP_K_HEADS),
+                bootstrap_seed=seed,
+            )
+            ranking_method = "behavioural_contrast"
+        except pipe.L1PipelineError as exc:
+            tops, ranking_audit = d5disc.rank_fetch_heads_exploratory_mass(
+                masses, top_k=int(cfg.get("top_k") or l1_mod.TOP_K_HEADS)
+            )
+            ranking_method = "exploratory_mass_only"
+            ranking_audit["behavioural_contrast_error"] = str(exc)
+        discovery_audit = {
+            "pool": pool_audit,
+            "strategy": strategy,
+            "ranking": ranking_audit,
+            "n_discovery_d5_rows": len(d5_disc_rows),
+            "evaluation_item_overlap_count": len(overlap_items),
+        }
+        c.write_json(out / "discovery_audit.json", discovery_audit)
+
+    tops = pipe.require_fetch_heads(tops, context="L1n3 D5 discovery ranking")
     heads = [(int(h["layer"]), int(h["head"])) for h in tops]
     c.write_json(
         out / "fetch_heads.json",
-        {"heads": tops, "stage": "olmo3-7b-think-dpo", "source": "L1n3", "n_d5_rows": len(d5_rows)},
+        {
+            "heads": tops,
+            "stage": "olmo3-7b-think-dpo",
+            "source": "L1n3_discovery",
+            "ranking_method": ranking_method,
+            "discovery_fingerprint": discovery_audit.get("pool", {}).get("pool_fingerprint"),
+            "ranking_fingerprint": ranking_audit.get("ranking_fingerprint"),
+            "w1_provenance_note": "W1/W1b must record ranking_method from this file",
+        },
     )
-    patch_layers = l1_mod.resolve_patch_layers(cfg, dpo.n_layers)
-    r_layers_plan = [L for L in patch_layers if L < dpo.n_layers]
-    b_heads_plan = c.scale_heads_to_model(heads, n_layers=dpo.n_layers, n_heads=dpo.n_heads)
+    dpo_n_layers = int(dpo.n_layers)
+    dpo_n_heads = int(dpo.n_heads)
+    patch_layers = l1_mod.resolve_patch_layers(cfg, dpo_n_layers)
+    r_layers_plan = [L for L in patch_layers if L < dpo_n_layers]
+    b_heads_plan = c.scale_heads_to_model(heads, n_layers=dpo_n_layers, n_heads=dpo_n_heads)
     rand_layers = pipe.random_resid_layers(
-        r_layers_plan, dpo.n_layers, seed=seed, count=len(r_layers_plan)
+        r_layers_plan, dpo_n_layers, seed=seed, count=len(r_layers_plan)
     )
     rand_heads = pipe.random_control_heads(
-        b_heads_plan, dpo.n_layers, dpo.n_heads, seed=seed + 17
+        b_heads_plan, dpo_n_layers, dpo_n_heads, seed=seed + 17
     )
     cache_layers = sorted(set(r_layers_plan) | set(rand_layers))
     cache_heads = sorted(set(b_heads_plan) | set(rand_heads))
@@ -282,14 +351,15 @@ def run_l1n3_compute(
         heads=cache_heads,
         stage="olmo3-7b-think-dpo",
     )
-    if owned_dpo:
-        pipe.release_model_slot(holder, "dpo")
-    else:
-        holder.pop("dpo", None)
+    pipe.log_stage_gpu("dpo_pre_release", gpu_log, event="after_discovery_cache")
+    pipe.release_owned_model(holder, "dpo", owned=owned_dpo)
+    dpo = None
+    pipe.log_stage_gpu("dpo_released", gpu_log, event="after_release")
 
-    # --- Final recipient ---
+    final = None
     final, owned_final = load("olmo3-7b-think")
     holder["final"] = final
+    pipe.log_stage_gpu("final_loaded", gpu_log, event="after_load")
     r_layers = [L for L in r_layers_plan if L < final.n_layers]
     b_heads = c.scale_heads_to_model(heads, n_layers=final.n_layers, n_heads=final.n_heads)
     rand_layers = [L for L in rand_layers if L < final.n_layers]
@@ -359,10 +429,9 @@ def run_l1n3_compute(
     )
     _annotate(c_heads, "random_heads")
 
-    if owned_final:
-        pipe.release_model_slot(holder, "final")
-    else:
-        holder.pop("final", None)
+    pipe.release_owned_model(holder, "final", owned=owned_final)
+    final = None
+    c.write_json(out / "gpu_stage_log.json", {"entries": gpu_log})
 
     if not rows:
         raise pipe.L1PipelineError(
@@ -371,6 +440,17 @@ def run_l1n3_compute(
 
     path = c.write_rows_parquet(out, rows)
     restore_rebroken = pipe.summarize_restore_shares(rows, tag="rebroken")
+    matching_restore: dict[str, Any] = {}
+    for subset, desc in f5.matching_subset_definitions().items():
+        iids = f5.item_ids_for_matching_subset(labelled, subset)
+        sub_rows = [r for r in rows if str(r["item_id"]) in iids]
+        matching_restore[subset] = {
+            "description": desc,
+            "n_items": len(iids),
+            "restore_rebroken": pipe.summarize_restore_shares(sub_rows, tag="rebroken"),
+            "restore_stable_control": pipe.summarize_restore_shares(sub_rows, tag="stable_control"),
+            "restore_sensitivity": pipe.summarize_restore_shares(sub_rows, tag="stable_control_sensitivity"),
+        }
     summary: dict[str, Any] = {
         "n_rows": len(rows),
         "n_items": len(units_sel),
@@ -380,15 +460,20 @@ def run_l1n3_compute(
         "restore_stable_control": pipe.summarize_restore_shares(rows, tag="stable_control"),
         "restore_sensitivity": pipe.summarize_restore_shares(rows, tag="stable_control_sensitivity"),
         "restore_all_defined": pipe.summarize_restore_shares(rows),
+        "matching_sensitivity_subsets": matching_restore,
+        "matching_common_support_exact_n": label_audit.get("matching", {}).get("common_support_exact_n"),
+        "matching_note": "Only common_support_exact_n pairs have full covariate matches; do not claim full matching for all 53.",
         "primary_contrast": c.PRIMARY_CONTRASTS["L1n3"],
         "transition_table": list(pipe.L1N3_TRANSITION_TABLE),
         "random_controls": control_doc,
         "label_audit_path": "label_audit.json",
+        "discovery_audit_path": "discovery_audit.json",
         "cohort_fingerprint": label_audit.get("cohort_fingerprint"),
         "mean_restore_rebroken_defined_only": restore_rebroken["mean_defined_only"],
         "remaining_design_notes": [
             "Random resid/head arms are intervention-site controls, not F5 behavioural controls.",
             "F5 never-follow (SFT,DPO)=78 is preserved in label_audit; primary controls are matched 000.",
+            "D5 fetch heads ranked on family-disjoint discovery pool, not intervention cohort.",
         ],
     }
     c.write_json(out / "summary.json", summary)

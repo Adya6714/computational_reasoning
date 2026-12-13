@@ -325,9 +325,16 @@ def resolve_olmo_fetch_heads(
         tried.append(f"{label}:{path}")
         if not path.is_file():
             continue
-        heads = parse_fetch_heads_payload(json_load(path))
+        raw_payload = json_load(path)
+        heads = parse_fetch_heads_payload(raw_payload)
         if heads:
-            return heads, f"{label}:{path}"
+            method = ""
+            if isinstance(raw_payload, Mapping):
+                method = str(raw_payload.get("ranking_method") or "")
+            src = f"{label}:{path}"
+            if method:
+                src = f"{src} (ranking_method={method})"
+            return heads, src
     raise MissingFetchHeadsError(
         "W1 needs Olmo fetch heads from L1 fetch_heads.json or L1n3 ranked heads; "
         "refusing Qwen G1_FETCH_HEADS fallback. Tried: " + "; ".join(tried)

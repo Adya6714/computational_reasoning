@@ -134,7 +134,12 @@ def test_l1n3_follow_override_e2e(tmp_path: Path):
             follow[str(u.item_id)] = {"sft": 0.0, "dpo": 0.0, "final": 0.0}  # stable 000
     out = tmp_path / "l1n3_ok"
     result = l1_n3.run_l1n3(
-        {"top_k": 2, "patch_layers": "every_2", "seed": 0, "label_source": "override"},
+        {
+            "top_k": 2,
+            "patch_layers": "every_2",
+            "seed": 0,
+            "inject_fetch_heads": [{"layer": 0, "head": 0, "delta": 0.2}],
+        },
         out,
         device="cpu",
         loaded_by_stage={

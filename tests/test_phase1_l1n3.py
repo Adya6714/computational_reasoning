@@ -50,7 +50,15 @@ def test_l1n3_tiny_e2e(tmp_path: Path):
             else {"sft": 0.0, "dpo": 0.0, "final": 0.0}
         )
     result = l1_n3.run_l1n3(
-        {"top_k": 2, "patch_layers": "every_2", "seed": 0},
+        {
+            "top_k": 2,
+            "patch_layers": "every_2",
+            "seed": 0,
+            "inject_fetch_heads": [
+                {"layer": 0, "head": 0, "delta": 0.5, "mean_followed": 0.5, "mean_ignored": 0.0},
+                {"layer": 0, "head": 1, "delta": 0.3, "mean_followed": 0.3, "mean_ignored": 0.0},
+            ],
+        },
         tmp_path / "l1n3",
         device="cpu",
         loaded_by_stage={

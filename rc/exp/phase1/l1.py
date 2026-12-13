@@ -123,21 +123,53 @@ def restoration_direction(clean_src: float, patched: float, clean_dst: float) ->
 
 
 def rank_fetch_heads(rows: Sequence[Mapping[str, Any]], *, top_k: int = TOP_K_HEADS) -> list[dict[str, Any]]:
-    from collections import defaultdict
+    """Rank via conditional means (delegates to discovery module)."""
+    from rc.exp.phase1 import l1_d5_discovery as d5disc
 
-    acc: dict[tuple[int, int], list[float]] = defaultdict(list)
+    masses = d5_item_masses_from_readout_rows(rows)
+    tops, _audit = d5disc.rank_fetch_heads_conditional(masses, top_k=top_k, bootstrap_n=0)
+    return tops
+
+
+def d5_item_masses_from_readout_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Normalize d5_readout rows to per-(item,layer,head) masses with explicit followed bit."""
+    out: list[dict[str, Any]] = []
     for row in rows:
-        key = (int(row["layer"]), int(row["head"]))
-        followed = float(row.get("attn_followed") or 0.0)
-        ignored = float(row.get("attn_ignored") or 0.0)
-        acc[key].append(followed - ignored)
-    ranked: list[dict[str, Any]] = []
-    for (L, H), v in acc.items():
-        if not v:
+        if "followed" in row and "attn_mass" in row:
+            out.append(
+                {
+                    "item_id": str(row["item_id"]),
+                    "layer": int(row["layer"]),
+                    "head": int(row["head"]),
+                    "attn_mass": float(row["attn_mass"]),
+                    "followed": bool(row["followed"]),
+                }
+            )
             continue
-        ranked.append({"layer": L, "head": H, "delta": sum(v) / len(v), "label": c.head_label(L, H)})
-    ranked.sort(key=lambda r: -abs(float(r["delta"])))
-    return ranked[:top_k]
+        # Legacy smoke rows: exactly one of attn_followed / attn_ignored is the mass
+        mass_f = float(row.get("attn_followed") or 0.0)
+        mass_i = float(row.get("attn_ignored") or 0.0)
+        if mass_f > 0 and mass_i == 0:
+            out.append(
+                {
+                    "item_id": str(row.get("item_id") or "legacy"),
+                    "layer": int(row["layer"]),
+                    "head": int(row["head"]),
+                    "attn_mass": mass_f,
+                    "followed": True,
+                }
+            )
+        elif mass_i > 0 and mass_f == 0:
+            out.append(
+                {
+                    "item_id": str(row.get("item_id") or "legacy"),
+                    "layer": int(row["layer"]),
+                    "head": int(row["head"]),
+                    "attn_mass": mass_i,
+                    "followed": False,
+                }
+            )
+    return out
 
 
 def dry_run(*, n_pairs: int = N_PAIRS, n_layers: int = 32) -> dict[str, Any]:
@@ -174,11 +206,16 @@ def run_cpu_smoke(out: Path) -> dict[str, Any]:
     out.mkdir(parents=True, exist_ok=True)
     plan = dry_run(n_pairs=8)
     c.write_json(out / "dry_run.json", plan)
-    rows = [
-        {"layer": layer, "head": head, "attn_followed": 0.4 + 0.05 * head, "attn_ignored": 0.1}
-        for layer in range(20, 26)
-        for head in range(4)
-    ]
+    rows = []
+    for layer in range(20, 26):
+        for head in range(4):
+            mass = 0.4 + 0.05 * head
+            rows.append(
+                {"item_id": "f", "layer": layer, "head": head, "attn_mass": mass, "followed": True}
+            )
+            rows.append(
+                {"item_id": "i", "layer": layer, "head": head, "attn_mass": 0.1, "followed": False}
+            )
     tops = rank_fetch_heads(rows, top_k=6)
     direction = restoration_direction(0.7, 0.4, 0.3)
     c.sanity_gate(0.55, 0.55, label="l1_noop")
@@ -210,45 +247,72 @@ def _free_model(loaded=None, holder: dict | None = None, *keys: str) -> None:
         pass
 
 
-def d5_readout(loaded, units: Sequence[Any], *, layers: Sequence[int] | None = None) -> list[dict[str, Any]]:
-    """Attention mass answer→assign literal, split by followed vs ignored when gen labels exist."""
+def d5_readout(
+    loaded,
+    units: Sequence[Any],
+    *,
+    layers: Sequence[int] | None = None,
+    dpo_follow_by_pair: Mapping[str, int] | None = None,
+    context: str = "d5_readout",
+) -> list[dict[str, Any]]:
+    """Attention mass answer→assign literal with explicit DPO-era follow labels.
+
+    DEAD units require historical ``dpo_follow_by_pair`` or observed ``gen_value``.
+    Missing labels must not be treated as ignored (fail closed).
+    """
     import torch
 
     from rc.exp import exec_status_repr as repr_mod
+    from rc.exp.phase1 import l1_d5_discovery as d5disc
     from rc.run import hooks
     from rc.run.prompts import encode, render
 
     layers = list(layers) if layers is not None else list(range(max(0, loaded.n_layers - 8), loaded.n_layers))
     rows: list[dict[str, Any]] = []
+    missing_gen: list[str] = []
     for unit in units:
+        if str(unit.pair_role) == "live":
+            followed = True
+        elif dpo_follow_by_pair is not None:
+            followed = d5disc.follow_label_for_unit(unit, dpo_follow_by_pair, context=context)
+        elif unit.gen_value is not None:
+            followed = bool(int(unit.gen_value) == int(unit.v))
+        else:
+            missing_gen.append(str(unit.item_id))
+            continue
         text = render(loaded.tok, unit.program.text, prompt_id=unit.prompt_id)
         ids = list(encode(loaded.tok, text))
         answer = [len(ids) - 1]
-        keys = repr_mod.span_positions(loaded.tok, unit, "assign") or [max(0, len(ids) - 2)]
+        assign_keys = repr_mod.span_positions(loaded.tok, unit, "assign") or [max(0, len(ids) - 2)]
         store: dict = {}
         device = next(loaded.model.parameters()).device
         with hooks.capture_attn_rows(loaded, layers, store, answer):
             with torch.no_grad():
                 loaded.model(input_ids=torch.tensor([ids], device=device), use_cache=False)
-        followed = bool(unit.gen_value is not None and int(unit.gen_value) == int(unit.v))
         for layer in layers:
             w = store.get(("attn_rows", layer))
             if w is None:
                 continue
-            # [B,H,P,T]
             for head in range(int(w.shape[1])):
-                mass = float(w[0, head, 0, keys].sum().item())
+                mass = float(w[0, head, 0, assign_keys].sum().item())
                 rows.append(
                     {
                         "item_id": unit.item_id,
+                        "pair_id": unit.pair_id,
                         "pair_role": unit.pair_role,
                         "layer": layer,
                         "head": head,
-                        "attn_followed": mass if followed or unit.pair_role == "live" else 0.0,
-                        "attn_ignored": mass if (not followed and unit.pair_role == "dead") else 0.0,
                         "attn_mass": mass,
+                        "followed": followed,
+                        "attn_followed": mass if followed else 0.0,
+                        "attn_ignored": mass if not followed else 0.0,
                     }
                 )
+    if missing_gen:
+        raise pipe.L1PipelineError(
+            f"{context}: {len(missing_gen)} DEAD units lack gen_value and no dpo_follow_by_pair "
+            f"— refusing silent ignored classification. e.g. {missing_gen[0]}"
+        )
     return rows
 
 
@@ -455,7 +519,17 @@ def run_l1_compute(
     readout_stage = "olmo3-7b-think-dpo" if "olmo3-7b-think-dpo" in stages else stages[0]
     loaded, owned = load_stage(readout_stage)
     holder["readout"] = loaded
-    d5_rows = d5_readout(loaded, units)
+    d5_follow = None
+    if cfg.get("f5_trajectories"):
+        from rc.exp.phase1 import l1_d5_discovery as d5disc
+
+        d5_follow = d5disc.load_dpo_follow_by_pair_id(str(cfg["f5_trajectories"]))
+    d5_rows = d5_readout(
+        loaded,
+        units,
+        dpo_follow_by_pair=d5_follow,
+        context=f"L1 D5 readout ({readout_stage})",
+    )
     tops = pipe.require_fetch_heads(
         rank_fetch_heads(d5_rows, top_k=int(cfg.get("top_k") or TOP_K_HEADS)),
         context=f"L1 D5 readout ({readout_stage})",
@@ -465,9 +539,10 @@ def run_l1_compute(
     n_model_layers = int(loaded.n_layers)
     patch_layers = resolve_patch_layers(cfg, n_model_layers)
     if owned:
-        pipe.release_model_slot(holder, "readout")
+        pipe.release_owned_model(holder, "readout", owned=True)
     else:
         holder.pop("readout", None)
+    loaded = None
 
     all_rows: list[dict[str, Any]] = [{**r, "arm": "d5"} for r in d5_rows]
     cache_root = out / "donor_cache"
@@ -499,10 +574,11 @@ def run_l1_compute(
             donor, donor_units, cache_root / f"{src}_to_{dst}", layers=d_layers, heads=d_heads, stage=src
         )
         if owned_d:
-            pipe.release_model_slot(holder, "donor")
+            pipe.release_owned_model(holder, "donor", owned=True)
         else:
             holder.pop("donor", None)
-        # recipient
+        donor = None
+        recip = None
         recip, owned_r = load_stage(dst)
         holder["recip"] = recip
         r_layers = [L for L in d_layers if L < recip.n_layers]
@@ -531,9 +607,10 @@ def run_l1_compute(
             row["dst"] = dst
         all_rows.extend(patch_rows)
         if owned_r:
-            pipe.release_model_slot(holder, "recip")
+            pipe.release_owned_model(holder, "recip", owned=True)
         else:
             holder.pop("recip", None)
+        recip = None
 
     if not all_rows:
         raise pipe.L1PipelineError(

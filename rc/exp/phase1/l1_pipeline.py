@@ -121,15 +121,28 @@ def classify_l1n3_tag(prefs: Mapping[str, float]) -> str:
 
 
 def release_model_slot(holder: dict[str, Any], *keys: str) -> None:
-    """Drop model references from ``holder`` then GC / empty CUDA cache.
-
-    Deleting a function-local name alone does not free models still held by
-    ``stage_models`` / ``loaded_by_stage`` / caller closures.
-    """
-    import gc
-
+    """Drop model references from ``holder`` then GC / empty CUDA cache."""
     for key in keys:
         holder.pop(key, None)
+    finalize_gpu_release()
+
+
+def release_owned_model(
+    holder: dict[str, Any],
+    key: str,
+    *,
+    owned: bool,
+) -> None:
+    """Clear holder before loading the next stage; caller must set local model var to None."""
+    holder.pop(key, None)
+    if owned:
+        pass
+    finalize_gpu_release()
+
+
+def finalize_gpu_release() -> None:
+    import gc
+
     gc.collect()
     try:
         import torch
@@ -138,6 +151,28 @@ def release_model_slot(holder: dict[str, Any], *keys: str) -> None:
             torch.cuda.empty_cache()
     except Exception:
         pass
+
+
+def gpu_memory_snapshot() -> dict[str, float | bool]:
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return {"cuda": False}
+        return {
+            "cuda": True,
+            "allocated_bytes": float(torch.cuda.memory_allocated()),
+            "reserved_bytes": float(torch.cuda.memory_reserved()),
+        }
+    except Exception:
+        return {"cuda": False}
+
+
+def log_stage_gpu(stage: str, log: list[dict[str, Any]] | None, *, event: str) -> None:
+    snap = gpu_memory_snapshot()
+    snap.update({"stage": stage, "event": event})
+    if log is not None:
+        log.append(snap)
 
 
 def measure_checkpoint_prefer_v_sequential(
