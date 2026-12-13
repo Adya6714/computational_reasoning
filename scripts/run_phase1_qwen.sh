@@ -221,18 +221,30 @@ for step in $STEPS; do
 done
 
 # Tar produced run dirs (exclude HF caches and large raw graph blobs; keep summaries).
+# Do NOT archive the live log while redirecting tar stderr into it (tar: file changed as we read it).
 TAR_LIST=()
 for d in "${PRODUCED[@]+"${PRODUCED[@]}"}"; do
   [[ -d "$d" ]] && TAR_LIST+=("$d")
 done
-TAR_LIST+=("$P1Q_LOG" "$STATUS")
-echo "== tar ${TAR_OUT} ==" | tee -a "$P1Q_LOG"
+LOG_SNAP="${P1Q_LOG}.snapshot"
+cp -f "$P1Q_LOG" "$LOG_SNAP"
+TAR_LIST+=("$LOG_SNAP" "$STATUS")
+TAR_DIAG="${TAR_OUT}.tar.log"
+echo "== tar ${TAR_OUT} (diag -> ${TAR_DIAG}; log snapshot ${LOG_SNAP}) ==" | tee -a "$P1Q_LOG"
+set +e
 tar -czf "$TAR_OUT" \
   --exclude='**/cache/**' \
   --exclude='**/*.pt' \
   --exclude='**/graphs/*.pt' \
   --exclude='**/transcoders/**' \
-  "${TAR_LIST[@]}" >>"$P1Q_LOG" 2>&1 || note_fail "tar"
+  "${TAR_LIST[@]}" >"$TAR_DIAG" 2>&1
+TAR_RC=$?
+set -uo pipefail
+cat "$TAR_DIAG" >>"$P1Q_LOG" || true
+if [[ "$TAR_RC" -ne 0 ]]; then
+  echo "FAIL tar: exit=$TAR_RC (see ${TAR_DIAG})" | tee -a "$P1Q_LOG"
+  note_fail "tar"
+fi
 
 # Single end flag — only written here, never mid-run.
 if [[ "${#FAILED[@]}" -eq 0 ]]; then

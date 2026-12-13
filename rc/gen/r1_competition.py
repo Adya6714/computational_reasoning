@@ -448,7 +448,10 @@ def slope_dead_follow_by_k(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
             continue
         rate = row.get("dead_follow")
         if rate is None:
-            rate = row.get("exact_v")
+            rate = row.get("followed")
+        if rate is None:
+            rate = row.get("prefer_v")
+        # Never fall back to exact_v (generation accuracy ≠ teacher-forced preference).
         if rate is None:
             continue
         buckets[(arm, k)].append(float(rate))

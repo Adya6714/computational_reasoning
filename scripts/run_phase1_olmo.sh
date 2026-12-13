@@ -266,17 +266,29 @@ for step in $STEPS; do
   esac
 done
 
+# Do NOT archive the live log while redirecting tar stderr into it (tar: file changed as we read it).
 TAR_LIST=()
 for d in "${PRODUCED[@]+"${PRODUCED[@]}"}"; do
   [[ -d "$d" ]] && TAR_LIST+=("$d")
 done
-TAR_LIST+=("$P1O_LOG" "$STATUS")
-echo "== tar ${TAR_OUT} ==" | tee -a "$P1O_LOG"
+LOG_SNAP="${P1O_LOG}.snapshot"
+cp -f "$P1O_LOG" "$LOG_SNAP"
+TAR_LIST+=("$LOG_SNAP" "$STATUS")
+TAR_DIAG="${TAR_OUT}.tar.log"
+echo "== tar ${TAR_OUT} (diag -> ${TAR_DIAG}; log snapshot ${LOG_SNAP}) ==" | tee -a "$P1O_LOG"
+set +e
 tar -czf "$TAR_OUT" \
   --exclude='**/cache/**' \
   --exclude='**/*.safetensors' \
   --exclude='**/checkpoints/**' \
-  "${TAR_LIST[@]}" >>"$P1O_LOG" 2>&1 || note_fail "tar"
+  "${TAR_LIST[@]}" >"$TAR_DIAG" 2>&1
+TAR_RC=$?
+set -uo pipefail
+cat "$TAR_DIAG" >>"$P1O_LOG" || true
+if [[ "$TAR_RC" -ne 0 ]]; then
+  echo "FAIL tar: exit=$TAR_RC (see ${TAR_DIAG})" | tee -a "$P1O_LOG"
+  note_fail "tar"
+fi
 
 if [[ "${#FAILED[@]}" -eq 0 ]]; then
   printf 'OK %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$END_FLAG"

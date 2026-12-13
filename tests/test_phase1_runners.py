@@ -58,6 +58,11 @@ def test_runner_scripts_exist_and_end_flag_pattern():
     assert "phase1 preflight olmo" in olmo
     assert "preflight" in qwen and "preflight" in olmo
     assert "intervention_status" in olmo
+    # Tar must archive a log snapshot, not redirect into the live log being archived.
+    assert "LOG_SNAP" in qwen and "LOG_SNAP" in olmo
+    assert 'TAR_LIST+=("$LOG_SNAP" "$STATUS")' in qwen
+    assert 'TAR_LIST+=("$LOG_SNAP" "$STATUS")' in olmo
+    assert "TAR_DIAG" in qwen and "TAR_DIAG" in olmo
 
 
 def test_campaign_configs_exist():

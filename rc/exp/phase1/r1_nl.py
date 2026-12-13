@@ -244,11 +244,19 @@ def assert_r1nl_rows(
         raise R1nlDatasetError(
             f"R1nl unique scored items={len(item_ids)} != expected {exp['n_items']}"
         )
-    # NaN primary metrics
+    # NaN primary metrics — never silently coerce; reject invalid rows.
     for r in rows:
-        for key in ("followed", "log_odds"):
+        for key in ("followed", "log_odds", "p_v"):
             val = r.get(key)
-            if val is None or (isinstance(val, float) and not math.isfinite(float(val))):
+            if val is None:
+                raise R1nlDatasetError(f"R1nl missing {key} on item={r.get('item_id')}")
+            try:
+                fval = float(val)
+            except (TypeError, ValueError) as exc:
+                raise R1nlDatasetError(
+                    f"R1nl non-numeric {key} on item={r.get('item_id')}: {val!r}"
+                ) from exc
+            if not math.isfinite(fval):
                 raise R1nlDatasetError(f"R1nl non-finite {key} on item={r.get('item_id')}")
     return {"expected": exp, "n_rows": len(rows), "n_unique_items": len(item_ids), "dataset_fingerprint": dataset_fp}
 
@@ -424,6 +432,69 @@ def load_r1nl_records(cfg: Mapping[str, Any], out: Path, *, n_per_cell: int) -> 
     return records, meta
 
 
+def _atomic_write_rows(dir_path: Path, rows: Sequence[Mapping[str, Any]], name: str = "rows.parquet") -> Path:
+    """Write parquet via temp file then replace (crash-safe checkpoint)."""
+    import pandas as pd
+
+    dir_path = Path(dir_path)
+    dir_path.mkdir(parents=True, exist_ok=True)
+    final = dir_path / name
+    tmp = dir_path / f".{name}.tmp"
+    if not rows:
+        raise R1nlDatasetError(f"refusing empty checkpoint write {final}")
+    pd.DataFrame(list(rows)).to_parquet(tmp)
+    tmp.replace(final)
+    return final
+
+
+def _mark_incomplete_invalid(out: Path, *, reason: str, rows: Sequence[Mapping[str, Any]] | None = None) -> Path:
+    """Retain diagnostic artifacts under incomplete_invalid/; never SHA256SUMS success."""
+    out = Path(out)
+    inv = out / "incomplete_invalid"
+    inv.mkdir(parents=True, exist_ok=True)
+    c.write_json(
+        inv / "INVALID.json",
+        {
+            "status": "incomplete_invalid",
+            "reason": reason,
+            "success": False,
+            "sha256sums_written": False,
+        },
+    )
+    if rows:
+        try:
+            _atomic_write_rows(inv, rows, "raw_rows.parquet")
+        except Exception as exc:  # noqa: BLE001 — best-effort retention
+            (inv / "raw_rows_write_error.txt").write_text(str(exc), encoding="utf-8")
+    # Ensure top-level success marker is absent
+    sums = out / "SHA256SUMS"
+    if sums.is_file():
+        sums.rename(inv / "SHA256SUMS.quarantined")
+    return inv
+
+
+def _load_model_checkpoint(ckpt_dir: Path, *, model_name: str, n_expected_items: int) -> list[dict[str, Any]] | None:
+    """Return validated per-model checkpoint rows, or None if missing/unsafe."""
+    import pandas as pd
+
+    path = ckpt_dir / model_name / "rows.parquet"
+    if not path.is_file():
+        return None
+    rows = pd.read_parquet(path).to_dict("records")
+    if len(rows) != n_expected_items:
+        return None
+    if any(str(r.get("model") or "") != model_name for r in rows):
+        return None
+    for r in rows:
+        for key in ("followed", "log_odds", "p_v"):
+            try:
+                if not math.isfinite(float(r[key])):
+                    return None
+            except (KeyError, TypeError, ValueError):
+                return None
+    return rows
+
+
 def run_r1nl_compute(
     cfg: Mapping[str, Any],
     out: Path,
@@ -433,8 +504,13 @@ def run_r1nl_compute(
     loaded_by_model: Mapping[str, Any] | None = None,
     records: Sequence[Any] | None = None,
     n_per_cell: int | None = None,
+    resume_checkpoints: bool = True,
 ) -> dict[str, Any]:
-    """Score NL items with program.text (NL distractors embedded); NL slope aggregation."""
+    """Score NL items with program.text (NL distractors embedded); NL slope aggregation.
+
+    Persists per-model atomic checkpoints and raw pre-validation rows so GPU work is
+    not lost when final validation fails. Invalid runs are marked incomplete_invalid.
+    """
     import time
 
     from rc.exp import e2_interchange as e2
@@ -442,102 +518,144 @@ def run_r1nl_compute(
     t0 = time.time()
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    ckpt_root = out / "checkpoints"
+    incomplete = out / "incomplete"
+    incomplete.mkdir(parents=True, exist_ok=True)
     n_per_cell = int(n_per_cell if n_per_cell is not None else cfg.get("n_per_cell") or c.R1_PAIRS_PER_CELL)
-    if records is None:
-        records, ds_meta = load_r1nl_records(cfg, out, n_per_cell=n_per_cell)
-    else:
-        ds_meta = assert_r1nl_records(records, n_per_cell=n_per_cell)
+    all_rows: list[dict[str, Any]] = []
+    try:
+        if records is None:
+            records, ds_meta = load_r1nl_records(cfg, out, n_per_cell=n_per_cell)
+        else:
+            ds_meta = assert_r1nl_records(records, n_per_cell=n_per_cell)
 
-    dict_recs: list[dict[str, Any]] = []
-    for r in records:
-        if hasattr(r, "to_json"):
-            d = r.to_json()
-            v3 = getattr(r, "v3", None) or d.get("v3") or {}
-            d.setdefault(
-                "r1",
-                {
-                    "k": v3.get("k"),
-                    "arm": v3.get("arm"),
-                    "tier": v3.get("tier"),
-                    "nl": True,
-                },
-            )
-            dict_recs.append(d)
-        elif isinstance(r, dict):
-            d = dict(r)
-            v3 = d.get("v3") or {}
-            d.setdefault(
-                "r1",
-                {"k": v3.get("k"), "arm": v3.get("arm"), "tier": v3.get("tier"), "nl": True},
-            )
-            dict_recs.append(d)
+        dict_recs: list[dict[str, Any]] = []
+        for r in records:
+            if hasattr(r, "to_json"):
+                d = r.to_json()
+                v3 = getattr(r, "v3", None) or d.get("v3") or {}
+                d.setdefault(
+                    "r1",
+                    {
+                        "k": v3.get("k"),
+                        "arm": v3.get("arm"),
+                        "tier": v3.get("tier"),
+                        "nl": True,
+                    },
+                )
+                dict_recs.append(d)
+            elif isinstance(r, dict):
+                d = dict(r)
+                v3 = d.get("v3") or {}
+                d.setdefault(
+                    "r1",
+                    {"k": v3.get("k"), "arm": v3.get("arm"), "tier": v3.get("tier"), "nl": True},
+                )
+                dict_recs.append(d)
 
-    check = r1_gen.oracle_check_all(dict_recs)
-    if check["failures"]:
-        raise RuntimeError(f"R1nl oracle failures: {check['failures'][:5]}")
-    if int(check["n_ok"]) != len(dict_recs) or int(check["n_total"]) != len(dict_recs):
-        raise R1nlDatasetError(
-            f"R1nl oracle {check['n_ok']}/{check['n_total']} != n_records={len(dict_recs)}"
+        check = r1_gen.oracle_check_all(dict_recs)
+        if check["failures"]:
+            raise RuntimeError(f"R1nl oracle failures: {check['failures'][:5]}")
+        if int(check["n_ok"]) != len(dict_recs) or int(check["n_total"]) != len(dict_recs):
+            raise R1nlDatasetError(
+                f"R1nl oracle {check['n_ok']}/{check['n_total']} != n_records={len(dict_recs)}"
+            )
+
+        prompt_id = str(cfg.get("prompt_id") or "P1b")
+        n_items = len(records)
+        resumed_models: list[str] = []
+        for name in models:
+            scored: list[dict[str, Any]] | None = None
+            if resume_checkpoints:
+                scored = _load_model_checkpoint(ckpt_root, model_name=name, n_expected_items=n_items)
+            if scored is not None:
+                resumed_models.append(name)
+            else:
+                if loaded_by_model and name in loaded_by_model:
+                    loaded = loaded_by_model[name]
+                else:
+                    loaded = e2.load_model({**dict(cfg), "model": name, "device": device})
+                scored = r1_mod.score_records(loaded, records, model_name=name, prompt_id=prompt_id)
+                for row in scored:
+                    if row.get("arm") not in gen.NL_ARMS or int(row.get("k", -1)) < 0:
+                        raise R1nlDatasetError(
+                            f"R1nl scored row lost NL meta: arm={row.get('arm')!r} k={row.get('k')!r} "
+                            f"item={row.get('item_id')}"
+                        )
+                _atomic_write_rows(ckpt_root / name, scored, "rows.parquet")
+                c.write_json(
+                    ckpt_root / name / "checkpoint_meta.json",
+                    {
+                        "model": name,
+                        "n_rows": len(scored),
+                        "dataset_fingerprint": ds_meta["dataset_fingerprint"],
+                        "status": "scored_unvalidated",
+                    },
+                )
+                if loaded_by_model is None:
+                    del loaded
+                    import gc
+
+                    gc.collect()
+            all_rows.extend(scored)
+
+        # Persist raw scored rows BEFORE final validation (crash / assert retention).
+        raw_path = _atomic_write_rows(incomplete, all_rows, "raw_rows_prevalidation.parquet")
+        c.write_json(
+            incomplete / "STATUS.json",
+            {
+                "status": "raw_scored_prevalidation",
+                "n_rows": len(all_rows),
+                "resumed_models": resumed_models,
+                "success": False,
+            },
         )
 
-    all_rows: list[dict[str, Any]] = []
-    prompt_id = str(cfg.get("prompt_id") or "P1b")
-    for name in models:
-        if loaded_by_model and name in loaded_by_model:
-            loaded = loaded_by_model[name]
-        else:
-            loaded = e2.load_model({**dict(cfg), "model": name, "device": device})
-        scored = r1_mod.score_records(loaded, records, model_name=name, prompt_id=prompt_id)
-        # Ensure NL meta survived scoring (program.text path uses unit.program.text)
-        for row in scored:
-            if row.get("arm") not in gen.NL_ARMS or int(row.get("k", -1)) < 0:
-                raise R1nlDatasetError(
-                    f"R1nl scored row lost NL meta: arm={row.get('arm')!r} k={row.get('k')!r} "
-                    f"item={row.get('item_id')}"
-                )
-        all_rows.extend(scored)
-        if loaded_by_model is None:
-            del loaded
-            import gc
-
-            gc.collect()
-
-    row_meta = assert_r1nl_rows(
-        all_rows,
-        n_models=len(models),
-        n_per_cell=n_per_cell,
-        dataset_fp=str(ds_meta["dataset_fingerprint"]),
-    )
-    path = c.write_rows_parquet(out, all_rows)
-    slope = slope_dead_follow_by_k_nl(
-        [{**r, "dead_follow": r["followed"]} for r in all_rows if r.get("pair_role") == "dead"]
-    )
-    summary = {
-        "n_rows": len(all_rows),
-        "n_items_scored": row_meta["n_unique_items"],
-        "n_records_loaded": len(records),
-        "n_models": len(models),
-        "n_per_cell": n_per_cell,
-        "expected": expected_counts(n_per_cell=n_per_cell, n_models=len(models)),
-        "dataset_fingerprint": ds_meta["dataset_fingerprint"],
-        "items_dir": ds_meta.get("items_dir"),
-        "arms": list(gen.NL_ARMS),
-        "slope": slope,
-        "oracle": check,
-        "primary_contrast": c.PRIMARY_CONTRASTS["R1nl"],
-        "nl_arms": list(gen.NL_ARMS),
-        "scoring_prompt": "render(program.text) — NL distractors embedded in program source",
-    }
-    assert_r1nl_summary(summary)
-    c.write_json(out / "summary.json", summary)
-    c.write_json(out / "dataset_meta.json", ds_meta)
-    return {
-        "n_rows": len(all_rows),
-        "gpu_seconds": time.time() - t0,
-        "rows_path": str(path),
-        "slope": slope,
-        "dataset_fingerprint": ds_meta["dataset_fingerprint"],
-    }
+        row_meta = assert_r1nl_rows(
+            all_rows,
+            n_models=len(models),
+            n_per_cell=n_per_cell,
+            dataset_fp=str(ds_meta["dataset_fingerprint"]),
+        )
+        path = _atomic_write_rows(out, all_rows, "rows.parquet")
+        slope = slope_dead_follow_by_k_nl(
+            [{**r, "dead_follow": r["followed"]} for r in all_rows if r.get("pair_role") == "dead"]
+        )
+        summary = {
+            "n_rows": len(all_rows),
+            "n_items_scored": row_meta["n_unique_items"],
+            "n_records_loaded": len(records),
+            "n_models": len(models),
+            "n_per_cell": n_per_cell,
+            "expected": expected_counts(n_per_cell=n_per_cell, n_models=len(models)),
+            "dataset_fingerprint": ds_meta["dataset_fingerprint"],
+            "items_dir": ds_meta.get("items_dir"),
+            "arms": list(gen.NL_ARMS),
+            "slope": slope,
+            "oracle": check,
+            "primary_contrast": c.PRIMARY_CONTRASTS["R1nl"],
+            "nl_arms": list(gen.NL_ARMS),
+            "scoring_prompt": "render(program.text) — NL distractors embedded in program source",
+            "followed_metric": "prefer_v",
+            "exact_generation_claimed": False,
+            "resumed_models": resumed_models,
+            "raw_prevalidation_path": str(raw_path),
+        }
+        assert_r1nl_summary(summary)
+        c.write_json(out / "summary.json", summary)
+        c.write_json(out / "dataset_meta.json", ds_meta)
+        c.write_json(incomplete / "STATUS.json", {"status": "validated", "success": True})
+        return {
+            "n_rows": len(all_rows),
+            "gpu_seconds": time.time() - t0,
+            "rows_path": str(path),
+            "slope": slope,
+            "dataset_fingerprint": ds_meta["dataset_fingerprint"],
+            "resumed_models": resumed_models,
+        }
+    except Exception as exc:
+        _mark_incomplete_invalid(out, reason=f"{type(exc).__name__}: {exc}", rows=all_rows or None)
+        raise
 
 
 def run_r1nl(

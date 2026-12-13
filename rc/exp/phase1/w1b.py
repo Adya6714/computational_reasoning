@@ -168,13 +168,20 @@ def score_units(loaded, units: Sequence[Any], *, label: str) -> tuple[list[dict[
         ids = list(encode(loaded.tok, text))
         graded = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
         n_forwards += 1
-        log_odds = float(graded["log_odds_v_vs_baseline"])
-        if log_odds != log_odds:  # NaN
-            raise W1bInterventionError(f"invalid NaN log_odds for {unit.item_id} arm={label}")
-        dead_follow = float(graded["prefer_v"]) if unit.pair_role == "dead" else float("nan")
-        live_acc = float(graded.get("exact_v") or graded["prefer_v"]) if unit.pair_role == "live" else float("nan")
+        from rc.exp.phase1 import r1 as r1_mod
+
+        scores = r1_mod.extract_preference_scores(
+            graded, item_id=str(unit.item_id), pair_role=str(unit.pair_role)
+        )
+        log_odds = scores["log_odds"]
+        prefer = scores["prefer_v"]
+        # Teacher-forced preference for both roles; exact_v kept separate (often unavailable).
+        dead_follow = prefer if unit.pair_role == "dead" else float("nan")
+        live_pref = prefer if unit.pair_role == "live" else float("nan")
+        exact = scores["exact_v"]
+        live_acc = exact if (unit.pair_role == "live" and scores["exact_v_available"]) else float("nan")
         note_follow = float(graded["prefer_baseline"]) if "prefer_baseline" in graded else (
-            1.0 - float(graded["prefer_v"]) if unit.pair_role == "dead" else float("nan")
+            1.0 - prefer if unit.pair_role == "dead" else float("nan")
         )
         rows.append({
             "item_id": unit.item_id,
@@ -183,8 +190,13 @@ def score_units(loaded, units: Sequence[Any], *, label: str) -> tuple[list[dict[
             "arm": label,
             "dead_follow": dead_follow,
             "live_accuracy": live_acc,
+            "live_prefer_v": live_pref,
+            "exact_v": exact,
+            "exact_v_available": bool(scores["exact_v_available"]),
+            "prefer_v": prefer,
             "note_follow": note_follow,
             "log_odds": log_odds,
+            "p_v": scores["p_v"],
         })
     return rows, n_forwards
 

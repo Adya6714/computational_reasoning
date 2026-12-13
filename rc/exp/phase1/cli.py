@@ -208,6 +208,17 @@ def r1_cmd(
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 
 
+@app.command("r1-recover")
+def r1_recover_cmd(
+    src: Annotated[Path, typer.Option("--src", help="Source R1 run dir or rows.parquet")],
+    out: OutOpt = Path("store/runs/phase1_r1_recovered"),
+    verify_dead: Annotated[bool, typer.Option("--verify-dead/--no-verify-dead")] = True,
+) -> None:
+    """CPU-only: reconstruct followed=float(log_odds>0) into a NEW directory. Preserves source."""
+    result = r1.recover_r1_parquet(src, out, verify_dead=verify_dead)
+    typer.echo(json.dumps(result, indent=2, default=str))
+
+
 @app.command("r1-gen")
 def r1_gen_cmd(
     out: OutOpt = Path("store/r1_competition"),
