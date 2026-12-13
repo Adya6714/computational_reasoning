@@ -461,7 +461,11 @@ def run_l1n3_compute(
         "restore_sensitivity": pipe.summarize_restore_shares(rows, tag="stable_control_sensitivity"),
         "restore_all_defined": pipe.summarize_restore_shares(rows),
         "matching_sensitivity_subsets": matching_restore,
-        "matching_common_support_exact_n": label_audit.get("matching", {}).get("common_support_exact_n"),
+        "matching_common_support_exact_n": (
+            (label_audit.get("matching") or {}).get("common_support_exact_n")
+            if isinstance(label_audit.get("matching"), dict)
+            else None
+        ),
         "matching_note": "Only common_support_exact_n pairs have full covariate matches; do not claim full matching for all 53.",
         "primary_contrast": c.PRIMARY_CONTRASTS["L1n3"],
         "transition_table": list(pipe.L1N3_TRANSITION_TABLE),

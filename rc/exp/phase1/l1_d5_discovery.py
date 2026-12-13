@@ -81,7 +81,7 @@ def build_discovery_pool(
         )
 
     follows = Counter(dpo_follow[str(u.pair_id)] for u in pool)
-    fams = {str(u.family_id) for u in pool}
+    fams: set[str] = {str(u.family_id) for u in pool}
     audit = {
         "n_discovery_items": len(pool),
         "n_discovery_families": len(fams),
@@ -262,7 +262,8 @@ def rank_fetch_heads_exploratory_mass(
     from rc.exp.phase1 import common as c
 
     for h in tops:
-        h["label"] = c.head_label(int(h["layer"]), int(h["head"]))
+        lbl = c.head_label(int(h["layer"]), int(h["head"]))
+        h["label"] = lbl  # type: ignore[assignment]
         h["delta"] = float(h["mean_mass"])  # legacy key for parsers
     audit = {
         "ranking_method": "exploratory_mass_only",

@@ -153,7 +153,7 @@ def finalize_gpu_release() -> None:
         pass
 
 
-def gpu_memory_snapshot() -> dict[str, float | bool]:
+def gpu_memory_snapshot() -> dict[str, float | bool | str]:
     try:
         import torch
 
