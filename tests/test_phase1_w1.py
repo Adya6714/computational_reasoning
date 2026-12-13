@@ -22,10 +22,34 @@ def test_changed_fraction_and_cosine():
     assert w1.cosine_delta(a, -a) == pytest.approx(-1.0)
 
 
+def test_classify_skips_attn_norms_and_biases():
+    assert w1.classify_parameter("model.layers.0.self_attn.q_norm.weight")["category"] == "attn_norm"
+    assert w1.attn_proj_kind("model.layers.0.self_attn.q_norm.weight") is None
+    assert not w1.is_attn_qkv_o("model.layers.0.self_attn.q_norm.weight")
+    assert not w1.is_attn_qkv_o("model.layers.0.self_attn.q_proj.bias")
+    assert w1.attn_proj_kind("model.layers.0.self_attn.q_proj.weight") == "q"
+    assert w1.is_gate_matrix("model.layers.18.mlp.gate_proj.weight")
+    assert not w1.is_gate_matrix("model.layers.18.self_attn.q_norm.weight")
+    flag_norm = w1.flag_matrix("model.layers.23.self_attn.q_norm.weight", fetch_heads=[(23, 5)])
+    assert not flag_norm["flagged"]
+    flag_q = w1.flag_matrix("model.layers.23.self_attn.q_proj.weight", fetch_heads=[(23, 5)])
+    assert flag_q["flagged"] and "fetch_head_qkvo" in flag_q["reasons"]
+    with pytest.raises(ValueError, match="q_norm"):
+        w1.per_head_delta_norms(np.ones(128), n_heads=32, matrix_name="model.layers.0.self_attn.q_norm.weight")
+    with pytest.raises(w1.W1CoverageError, match="expected 2d"):
+        w1.validate_w1_tensor_schema(
+            {"model.layers.0.self_attn.q_proj.weight": (128,)},
+            n_heads=32,
+            n_kv_heads=32,
+        )
+
+
 def test_per_head_and_overlap():
     delta = np.zeros((8, 4))
     delta[0:2] = 1.0
-    norms = w1.per_head_delta_norms(delta, n_heads=4)
+    norms = w1.per_head_delta_norms(
+        delta, n_heads=4, matrix_name="model.layers.0.self_attn.q_proj.weight"
+    )
     assert len(norms) == 4
     assert norms[0] > norms[2]
     overlap = w1.fetch_head_overlap(

@@ -308,6 +308,22 @@ def plan_head_slice_reversion(
     }
 
 
+def assert_flagged_are_revertible(flagged: Sequence[str]) -> None:
+    """Refuse attention/MLP norms, biases, and other rank-1 tensors."""
+    from rc.exp.phase1.w1 import classify_parameter
+
+    banned = {"attn_norm", "bias", "layernorm", "rotary_buffer"}
+    bad = []
+    for name in flagged:
+        spec = classify_parameter(name)
+        if spec["category"] in banned or spec.get("expected_rank") == 1:
+            bad.append(f"{name} (category={spec['category']})")
+    if bad:
+        raise W1bInterventionError(
+            "W1b refuses to revert normalization/bias tensors: " + ", ".join(bad[:8])
+        )
+
+
 def apply_reverts_to_model(model, dpo_tensors: Mapping[str, Any], flagged: Sequence[str]) -> list[str]:
     """In-place revert; require every flagged name present with matching shape."""
     import torch
@@ -327,6 +343,10 @@ def apply_reverts_to_model(model, dpo_tensors: Mapping[str, Any], flagged: Seque
         if tuple(tensor.shape) != tuple(dest.shape):
             raise W1bInterventionError(
                 f"shape mismatch for {name}: DPO {tuple(tensor.shape)} vs final {tuple(dest.shape)}"
+            )
+        if dest.ndim != 2:
+            raise W1bInterventionError(
+                f"W1b revert requires a 2d projection; {name!r} has shape {tuple(dest.shape)}"
             )
         converted = tensor.to(device=dest.device, dtype=dest.dtype)
         if not converted.isfinite().all():
@@ -442,6 +462,8 @@ def run_w1b_compute(
     out.mkdir(parents=True, exist_ok=True)
     flagged = [str(x) for x in (flagged_matrices if flagged_matrices is not None else cfg.get("flagged") or [])]
     requested = list(flagged)
+    if flagged:
+        assert_flagged_are_revertible(flagged)
 
     if units is None:
         units = select_w1b_eval_units(cfg)

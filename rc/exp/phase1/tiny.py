@@ -105,6 +105,77 @@ def olmo3_tiny(*, n_layers: int = 4, d_model: int = 64, n_heads: int = 4, seed: 
     return wrap(model, TinyTok(), _mcfg("tiny-olmo3"))
 
 
+def olmo3_named_parameter_tensors(loaded) -> dict[str, Any]:
+    """Every ``named_parameters`` tensor (no rotary buffers). CPU, detached."""
+    return {k: v.detach().contiguous().cpu() for k, v in loaded.model.named_parameters()}
+
+
+def export_olmo3_tiny_checkpoints(
+    root,
+    *,
+    n_layers: int = 2,
+    d_model: int = 32,
+    n_heads: int = 4,
+    seeds: dict[str, int] | None = None,
+):
+    """Write four complete tiny Olmo3 safetensors dirs (sft/dpo/rlvr_0825/final). No downloads."""
+    from pathlib import Path
+
+    from safetensors.torch import save_file
+
+    seeds = dict(seeds or {"sft": 1, "dpo": 2, "rlvr_0825": 3, "final": 4})
+    root = Path(root)
+    out: dict[str, Path] = {}
+    for stage, seed in seeds.items():
+        loaded = olmo3_tiny(n_layers=n_layers, d_model=d_model, n_heads=n_heads, seed=int(seed))
+        dest = root / stage
+        dest.mkdir(parents=True, exist_ok=True)
+        payload = olmo3_named_parameter_tensors(loaded)
+        save_file(payload, str(dest / "model.safetensors"))
+        out[stage] = dest
+    return out
+
+
+def load_olmo3_tiny_from_checkpoint(
+    path,
+    *,
+    n_layers: int = 2,
+    d_model: int = 32,
+    n_heads: int = 4,
+):
+    """Reload a tiny Olmo3 from exported safetensors (architecture-faithful, no HF download)."""
+    from pathlib import Path
+
+    import torch
+    from safetensors.torch import load_file
+    from transformers import Olmo3Config, Olmo3ForCausalLM
+
+    path = Path(path)
+    blob = path / "model.safetensors" if path.is_dir() else path
+    ocfg = Olmo3Config(
+        vocab_size=256,
+        hidden_size=d_model,
+        intermediate_size=d_model * 2,
+        num_hidden_layers=n_layers,
+        num_attention_heads=n_heads,
+        num_key_value_heads=n_heads,
+        max_position_embeddings=256,
+        pad_token_id=0,
+        eos_token_id=1,
+    )
+    ocfg._attn_implementation = "eager"
+    model = Olmo3ForCausalLM(ocfg).eval()
+    sd = load_file(str(blob))
+    missing, unexpected = model.load_state_dict(sd, strict=False)
+    missing_params = [k for k in missing if k in dict(model.named_parameters())]
+    if missing_params or unexpected:
+        raise RuntimeError(f"tiny Olmo3 load mismatch missing={missing_params[:8]} unexpected={list(unexpected)[:8]}")
+    for p in model.parameters():
+        p.requires_grad_(False)
+    model.to(dtype=torch.float32)
+    return wrap(model, TinyTok(), _mcfg("tiny-olmo3"))
+
+
 def make_live_dead_pair(
     *,
     pair_id: str = "p0",

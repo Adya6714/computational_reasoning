@@ -48,17 +48,136 @@ def cosine_delta(delta_a: np.ndarray, delta_b: np.ndarray) -> float:
     return float(np.dot(a, b) / denom)
 
 
-def attn_proj_kind(name: str) -> str | None:
+# How each Olmo3 parameter class is used. Global stats = delta_norm / changed_fraction /
+# cosine_delta / random_matrix_baseline / sparse_aware_random_baseline (all ravel; any rank).
+PARAMETER_HANDLING: dict[str, dict[str, Any]] = {
+    "attn_proj": {
+        "per_head_norms": True,
+        "flag_fetch_qkvo": True,
+        "w1b_revert": True,
+        "global_stats": True,
+        "rank": 2,
+        "examples": ("self_attn.q_proj.weight", "k_proj.weight", "v_proj.weight", "o_proj.weight"),
+    },
+    "attn_norm": {
+        "per_head_norms": False,
+        "flag_fetch_qkvo": False,
+        "w1b_revert": False,
+        "global_stats": True,
+        "rank": 1,
+        "examples": ("self_attn.q_norm.weight", "self_attn.k_norm.weight"),
+    },
+    "mlp_gate": {
+        "per_head_norms": False,
+        "flag_gate_L16_20": True,
+        "w1b_revert": True,
+        "global_stats": True,
+        "rank": 2,
+        "examples": ("mlp.gate_proj.weight",),
+    },
+    "mlp_proj": {
+        "per_head_norms": False,
+        "flag_fetch_qkvo": False,
+        "w1b_revert": False,
+        "global_stats": True,
+        "rank": 2,
+        "examples": ("mlp.up_proj.weight", "mlp.down_proj.weight"),
+    },
+    "layernorm": {
+        "per_head_norms": False,
+        "flag_fetch_qkvo": False,
+        "w1b_revert": False,
+        "global_stats": True,
+        "rank": 1,
+        "examples": ("post_attention_layernorm.weight", "post_feedforward_layernorm.weight", "model.norm.weight"),
+    },
+    "embedding": {
+        "per_head_norms": False,
+        "w1b_revert": False,
+        "global_stats": True,
+        "examples": ("model.embed_tokens.weight",),
+    },
+    "lm_head": {
+        "per_head_norms": False,
+        "w1b_revert": False,
+        "global_stats": True,
+        "examples": ("lm_head.weight",),
+    },
+    "bias": {
+        "per_head_norms": False,
+        "flag_fetch_qkvo": False,
+        "w1b_revert": False,
+        "global_stats": True,
+        "rank": 1,
+        "examples": ("*.bias",),
+    },
+    "rotary_buffer": {
+        "per_head_norms": False,
+        "w1b_revert": False,
+        "global_stats": True,
+        "examples": ("rotary_emb.*inv_freq",),
+    },
+    "other": {
+        "per_head_norms": False,
+        "w1b_revert": False,
+        "global_stats": True,
+        "examples": (),
+    },
+}
+
+_ATTN_PROJ_PARENTS = {"q_proj": "q", "k_proj": "k", "v_proj": "v", "o_proj": "o", "out_proj": "o"}
+_ATTN_NORM_PARENTS = {"q_norm", "k_norm", "v_norm"}
+_MLP_PROJ_PARENTS = {"up_proj", "down_proj"}
+
+
+def classify_parameter(name: str) -> dict[str, Any]:
+    """Classify a checkpoint tensor by module path (not by substring 'attn')."""
+    parts = [p for p in str(name).split(".") if p]
+    leaf = parts[-1] if parts else str(name)
+    parent = parts[-2] if len(parts) >= 2 else ""
     low = str(name).lower()
-    if "q_proj" in low:
-        return "q"
-    if "k_proj" in low:
-        return "k"
-    if "v_proj" in low:
-        return "v"
-    if "o_proj" in low or "out_proj" in low:
-        return "o"
-    return None
+    handling = PARAMETER_HANDLING
+    if "inv_freq" in low or "rotary" in low:
+        cat = "rotary_buffer"
+    elif leaf == "bias":
+        cat = "bias"
+    elif parent in _ATTN_NORM_PARENTS:
+        cat = "attn_norm"
+    elif parent in _ATTN_PROJ_PARENTS and leaf == "weight":
+        cat = "attn_proj"
+    elif parent == "gate_proj" and leaf == "weight":
+        cat = "mlp_gate"
+    elif parent in _MLP_PROJ_PARENTS and leaf == "weight":
+        cat = "mlp_proj"
+    elif "embed_tokens" in low:
+        cat = "embedding"
+    elif "lm_head" in low:
+        cat = "lm_head"
+    elif "layernorm" in low or parent == "norm" or low.endswith(".norm.weight"):
+        cat = "layernorm"
+    else:
+        cat = "other"
+    spec = dict(handling[cat])
+    kind = _ATTN_PROJ_PARENTS.get(parent) if cat == "attn_proj" else None
+    return {
+        "name": str(name),
+        "category": cat,
+        "kind": kind,
+        "per_head_norms": bool(spec.get("per_head_norms")),
+        "flag_fetch_qkvo": bool(spec.get("flag_fetch_qkvo")),
+        "flag_gate": bool(spec.get("flag_gate_L16_20")),
+        "w1b_revert": bool(spec.get("w1b_revert")),
+        "global_stats": bool(spec.get("global_stats", True)),
+        "expected_rank": spec.get("rank"),
+    }
+
+
+def attn_proj_kind(name: str) -> str | None:
+    """Return q/k/v/o only for 2D projection *weights*, never norms or biases."""
+    spec = classify_parameter(name)
+    if spec["category"] != "attn_proj":
+        return None
+    return spec["kind"]
 
 
 def per_head_delta_norms(
@@ -73,13 +192,21 @@ def per_head_delta_norms(
     Olmo/Qwen: q and o use ``n_heads``; k and v use ``n_kv_heads`` (GQA).
     """
     w = np.asarray(delta, dtype=np.float64)
-    if w.ndim != 2:
-        raise ValueError("expected a 2d weight matrix")
     kind = attn_proj_kind(matrix_name)
+    if kind is None:
+        raise ValueError(
+            f"per-head norms only for q/k/v/o projection weights; "
+            f"got {matrix_name!r} shape={tuple(w.shape)}"
+        )
+    if w.ndim != 2:
+        raise ValueError(
+            f"expected 2d q/k/v/o projection {matrix_name!r}, "
+            f"got ndim={w.ndim} shape={tuple(w.shape)}"
+        )
     n_kv = int(n_kv_heads or n_heads)
     n_split = n_kv if kind in {"k", "v"} else int(n_heads)
     if n_split <= 0:
-        raise ValueError("n_heads must be positive")
+        raise ValueError(f"n_heads must be positive (matrix={matrix_name!r})")
     # q/k/v: (n_split * head_dim, hidden); o: (hidden, n_heads * head_dim)
     if kind == "o" and w.shape[1] % n_split == 0:
         head_dim = w.shape[1] // n_split
@@ -91,7 +218,8 @@ def per_head_delta_norms(
         head_dim = w.shape[1] // n_split
         return [float(np.linalg.norm(w[:, h * head_dim : (h + 1) * head_dim])) for h in range(n_split)]
     raise ValueError(
-        f"cannot split {matrix_name or 'matrix'} shape {tuple(w.shape)} into {n_split} heads"
+        f"cannot split {matrix_name or 'matrix'} shape {tuple(w.shape)} into {n_split} heads "
+        f"(kind={kind})"
     )
 
 
@@ -150,13 +278,11 @@ def parse_layer_from_matrix(name: str) -> int | None:
 
 
 def is_gate_matrix(name: str) -> bool:
-    low = str(name).lower()
-    return "gate_proj" in low or ".gate." in low or low.endswith("gate")
+    return classify_parameter(name)["category"] == "mlp_gate"
 
 
 def is_attn_qkv_o(name: str) -> bool:
-    low = str(name).lower()
-    return any(s in low for s in ("q_proj", "k_proj", "v_proj", "o_proj", "qkv", "out_proj"))
+    return classify_parameter(name)["category"] == "attn_proj"
 
 
 def flag_matrix(
@@ -207,6 +333,61 @@ def _safetensor_files(path: Path) -> list[Path]:
     if not files:
         raise FileNotFoundError(f"no safetensors under {path}")
     return files
+
+
+def peek_safetensor_shapes(path: Path) -> dict[str, tuple[int, ...]]:
+    """Tensor shapes from safetensors metadata (no value load)."""
+    from safetensors import safe_open
+
+    shapes: dict[str, tuple[int, ...]] = {}
+    for f in _safetensor_files(path):
+        with safe_open(str(f), framework="pt") as st:
+            for key in st.keys():
+                if key in shapes:
+                    raise W1CoverageError(f"duplicate tensor key {key!r} in {f}")
+                shapes[key] = tuple(st.get_slice(key).get_shape())
+    return shapes
+
+
+def validate_w1_tensor_schema(
+    shapes: Mapping[str, Sequence[int]],
+    *,
+    n_heads: int,
+    n_kv_heads: int | None = None,
+) -> dict[str, Any]:
+    """Fail closed on malformed q/k/v/o projections before delta work."""
+    n_kv = int(n_kv_heads or n_heads)
+    by_cat: dict[str, list[str]] = {}
+    for name, shape in sorted(shapes.items(), key=lambda kv: kv[0]):
+        spec = classify_parameter(name)
+        cat = str(spec["category"])
+        by_cat.setdefault(cat, []).append(str(name))
+        rank = spec.get("expected_rank")
+        ndim = len(tuple(shape))
+        if cat == "attn_proj":
+            if ndim != 2:
+                raise W1CoverageError(
+                    f"expected 2d q/k/v/o projection {name!r}, got shape={tuple(shape)}"
+                )
+            kind = spec["kind"]
+            n_split = n_kv if kind in {"k", "v"} else int(n_heads)
+            if int(shape[0]) % n_split != 0 and int(shape[1]) % n_split != 0:
+                raise W1CoverageError(
+                    f"q/k/v/o projection {name!r} shape {tuple(shape)} is not divisible "
+                    f"by n_split={n_split} (kind={kind}, n_heads={n_heads}, n_kv_heads={n_kv})"
+                )
+        elif rank is not None and ndim != int(rank):
+            raise W1CoverageError(
+                f"tensor {name!r} category={cat} expected rank {rank}, got shape={tuple(shape)}"
+            )
+    return {
+        "n_tensors": len(shapes),
+        "by_category": {k: len(v) for k, v in sorted(by_cat.items())},
+        "names_by_category": {k: v for k, v in sorted(by_cat.items())},
+        "handling": {k: {kk: vv for kk, vv in spec.items() if kk != "examples"} for k, spec in PARAMETER_HANDLING.items()},
+        "n_heads": int(n_heads),
+        "n_kv_heads": n_kv,
+    }
 
 
 def index_safetensors(path: Path) -> dict[str, Path]:
@@ -296,7 +477,9 @@ def analyse_transition_streaming(
             "changed_fraction": changed_fraction(delta, tolerance=tolerance),
             "shape": list(a.shape),
         }
-        if "self_attn" in name or ".attn." in name:
+        spec = classify_parameter(name)
+        row["category"] = spec["category"]
+        if spec["per_head_norms"]:
             row["per_head_norms"] = per_head_delta_norms(
                 delta, n_heads=n_heads, n_kv_heads=n_kv_heads, matrix_name=name
             )
@@ -344,6 +527,7 @@ def dry_run() -> dict[str, Any]:
         "requires_fetch_heads": "behavioural_contrast from completed L1/L1n3",
         "attn_geometry": olmo_attn_geometry(),
         "qkvo_reversion_note": "W1b reverts full matrices; head-slice is a follow-up, not head causality",
+        "parameter_handling": PARAMETER_HANDLING,
         "primary_contrast": c.PRIMARY_CONTRASTS["W1"],
         "estimate": {"hours_a30": 0.0, "hours_a100": 0.0, "disk_gb": est.disk_gb, "forwards": 0, "notes": est.notes},
     }
@@ -570,6 +754,19 @@ def run_w1_compute(
             )
         names = sorted(common)
 
+    if state_dicts is not None:
+        schema_shapes = {n: tuple(np.asarray(state_dicts["final"][n]).shape) for n in names}
+    else:
+        assert indexes is not None
+        schema_shapes = {}
+        for shard in sorted(set(indexes["final"].values())):
+            schema_shapes.update(peek_safetensor_shapes(shard))
+        missing_schema = [n for n in names if n not in schema_shapes]
+        if missing_schema:
+            raise W1CoverageError(f"schema peek missing tensors: {missing_schema[:8]}")
+    schema = validate_w1_tensor_schema(schema_shapes, n_heads=n_heads, n_kv_heads=n_kv_heads)
+    c.write_json(out / "tensor_schema.json", schema)
+
     rows: list[dict[str, Any]] = []
     cosines: dict[str, float] = {}
     flagged_matrices: list[str] = []
@@ -592,7 +789,9 @@ def run_w1_compute(
                 "changed_fraction": changed_fraction(delta, tolerance=tolerance),
                 "shape": list(delta.shape),
             }
-            if "attn" in name or "self_attn" in name:
+            spec = classify_parameter(name)
+            row["category"] = spec["category"]
+            if spec["per_head_norms"]:
                 row["per_head_norms"] = per_head_delta_norms(
                     delta, n_heads=n_heads, n_kv_heads=n_kv_heads, matrix_name=name
                 )
@@ -661,6 +860,7 @@ def run_w1_compute(
             "baseline_seed_kind": "stable_int_seed(run_seed, matrix, kind)",
             "baseline_seeds": baseline_seeds,
             "memory": "tensor-wise four-checkpoint; deltas not retained",
+            "tensor_schema": schema,
         },
     )
     c.write_json(out / "baseline_seeds.json", {"seed": seed, "baselines": baseline_seeds})
