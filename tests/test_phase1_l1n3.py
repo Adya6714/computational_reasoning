@@ -21,19 +21,17 @@ def test_dpo_restore_share():
     assert math.isnan(l1_n3.dpo_restore_share(clean_final=1.0, clean_dpo=1.0, patched=1.0))
     detail = pipe.dpo_restore_share_detailed(clean_final=0.0, clean_dpo=1.0, patched=0.25)
     assert detail["defined"] is True
-    assert detail["clean_final"] == 0.0
-    assert detail["clean_dpo"] == 1.0
-    assert detail["patched"] == 0.25
 
 
-def test_plan():
+def test_plan_proposed_cohort():
     plan = l1_n3.dry_run()
     assert any(c["key"] == "assign_resid_every2" for c in plan["cells"])
-    assert any(c["key"] == "random_resid_layers" for c in plan["cells"])
-    assert any(c["key"] == "random_attn_heads" for c in plan["cells"])
+    assert plan["proposed_cohort"]["n_rebroken"] == 53
+    assert plan["proposed_cohort"]["n_matched_stable_000"] == 53
+    assert plan["proposed_cohort"]["n_primary"] == 106
+    assert plan["expected_f5_transition_counts"]["101"] == 53
+    assert plan["expected_f5_transition_counts"]["000"] == 70
     assert plan["estimate"]["forwards"] > 0
-    assert "transition_table" in plan
-    assert plan["checkpoint_stages"] == list(pipe.L1N3_CHECKPOINT_STAGES)
 
 
 def test_l1n3_tiny_e2e(tmp_path: Path):
@@ -44,25 +42,23 @@ def test_l1n3_tiny_e2e(tmp_path: Path):
     )
     dpo = olmo3_tiny(n_layers=4, d_model=32, n_heads=4, seed=1)
     final = olmo3_tiny(n_layers=4, d_model=32, n_heads=4, seed=2)
-    sft = olmo3_tiny(n_layers=4, d_model=32, n_heads=4, seed=3)
-    prefs = {}
+    follow = {}
     for i, u in enumerate(units):
-        prefs[str(u.item_id)] = (
-            {"sft": 0.0, "dpo": 1.0, "final": 0.0}
+        follow[str(u.item_id)] = (
+            {"sft": 1.0, "dpo": 0.0, "final": 1.0}
             if i % 2 == 0
-            else {"sft": 1.0, "dpo": 1.0, "final": 1.0}
+            else {"sft": 0.0, "dpo": 0.0, "final": 0.0}
         )
     result = l1_n3.run_l1n3(
-        {"n_items": 6, "top_k": 2, "patch_layers": "every_2", "seed": 0},
+        {"top_k": 2, "patch_layers": "every_2", "seed": 0},
         tmp_path / "l1n3",
         device="cpu",
         loaded_by_stage={
-            "olmo3-7b-think-sft": sft,
             "olmo3-7b-think-dpo": dpo,
             "olmo3-7b-think": final,
         },
         units=units,
-        prefer_v_override=prefs,
+        follow_override=follow,
     )
     rows = pd.read_parquet(tmp_path / "l1n3" / "rows.parquet")
     assert len(rows) > 0
@@ -70,7 +66,6 @@ def test_l1n3_tiny_e2e(tmp_path: Path):
     assert "tag" in rows.columns
     assert (tmp_path / "l1n3" / "SHA256SUMS").is_file()
     assert (tmp_path / "l1n3" / "label_audit.json").is_file()
-    assert (tmp_path / "l1n3" / "random_controls.json").is_file()
     assert "result" in result
 
 

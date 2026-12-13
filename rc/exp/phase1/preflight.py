@@ -39,7 +39,14 @@ STEP_MODEL_DEPS: dict[str, tuple[str, ...]] = {
     "r1": QWEN_MODELS,  # alias when family unspecified
     "r1nl": QWEN_MODELS,
     "l1": OLMO_MODELS,
+    # Historical F5 labels (default): patching only needs DPO donor + final recipient.
     "l1n3": ("olmo3-7b-think-dpo", "olmo3-7b-think"),
+    # Fresh generation-follow labeling: SFT + DPO + final (sequential load).
+    "l1n3_fresh": (
+        "olmo3-7b-think-sft",
+        "olmo3-7b-think-dpo",
+        "olmo3-7b-think",
+    ),
     "w1": OLMO_MODELS,  # streams all stage checkpoints
     "w1b": ("olmo3-7b-think", "olmo3-7b-think-dpo"),
     "r1_olmo": ("olmo3-7b-think-dpo", "olmo3-7b-think"),
@@ -125,22 +132,11 @@ def verify_or_download(
     *,
     allow_download: bool = True,
 ) -> dict[str, Any]:
-    """Ensure a complete HF snapshot is present. Downloads with network when allowed."""
-    from huggingface_hub import snapshot_download
-    from huggingface_hub.errors import LocalEntryNotFoundError
-    from huggingface_hub.utils import HfHubHTTPError
+    """Ensure inference-capable HF snapshot (safetensors + tokenizer), not full repo."""
+    from rc.exp.phase1.snapshot_resolve import SnapshotResolveError, ensure_inference_snapshot
 
     try:
-        from huggingface_hub.errors import IncompleteSnapshotError
-    except ImportError:  # pragma: no cover
-        IncompleteSnapshotError = RuntimeError  # type: ignore[misc, assignment]
-
-    kwargs: dict[str, Any] = {"repo_id": hf_id}
-    if revision:
-        kwargs["revision"] = revision
-
-    try:
-        path = Path(snapshot_download(**kwargs, local_files_only=True))
+        path = ensure_inference_snapshot(hf_id, revision, allow_download=False)
         size = _dir_size_bytes(path)
         return {
             "hf_id": hf_id,
@@ -150,19 +146,21 @@ def verify_or_download(
             "gb": round(size / (1024**3), 3),
             "status": "ok_cached",
         }
-    except Exception as exc:
-        incomplete = isinstance(exc, IncompleteSnapshotError) or "Incomplete" in type(exc).__name__
-        missing = isinstance(exc, (LocalEntryNotFoundError, FileNotFoundError, OSError))
+    except SnapshotResolveError:
         if not allow_download:
-            raise RuntimeError(f"snapshot incomplete or missing for {hf_id}@{revision or 'main'}: {exc}") from exc
-        if not (incomplete or missing or isinstance(exc, HfHubHTTPError)):
-            pass
+            raise
+    except Exception as exc:
+        if not allow_download:
+            raise RuntimeError(
+                f"snapshot incomplete or missing for {hf_id}@{revision or 'main'}: {exc}"
+            ) from exc
 
     try:
-        path = Path(snapshot_download(**kwargs, local_files_only=False))
+        path = ensure_inference_snapshot(hf_id, revision, allow_download=True)
     except Exception as exc:
         raise RuntimeError(
-            f"preflight failed for {hf_id}@{revision or 'main'}: {exc}. Fix the snapshot before any GPU step."
+            f"preflight failed for {hf_id}@{revision or 'main'}: {exc}. "
+            f"Fix safetensors+tokenizer inference snapshot before any GPU step."
         ) from exc
     size = _dir_size_bytes(path)
     return {

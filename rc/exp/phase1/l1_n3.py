@@ -1,7 +1,8 @@
 """L1 N3: gate vs payload — restore DPO behaviour into final on re-broken items.
 
-Items: re-broken (SFT follows, DPO fixed, final follows) + never-followed controls,
-labelled from measured checkpoint prefer_v on identical item IDs (not pair_role/tier heuristics).
+Primary cohort: F5 *generation* follow transitions on T0–T3 DEAD
+(rebroken = SFT=1, DPO=0, final=1), plus matched stable 000 controls.
+Historical trajectories CSV is the production label source.
 
 Patch DPO→final at (a) assign residual every 2nd layer, (b) top fetch heads at answer,
 (c) disjoint random resid layers and (d) disjoint random attention heads.
@@ -18,9 +19,14 @@ from typing import Any
 from rc.common.manifest import DirtyTreeError, write_manifest
 from rc.exp.phase1 import common as c
 from rc.exp.phase1 import l1 as l1_mod
+from rc.exp.phase1 import l1_n3_f5 as f5
 from rc.exp.phase1 import l1_pipeline as pipe
 
-N_ITEMS = 80
+# Proposed design: 53 rebroken + 53 matched 000 (+ 17 sensitivity optional).
+N_REBROKEN = f5.EXPECTED_REBROKEN
+N_MATCHED_CONTROLS = f5.EXPECTED_REBROKEN
+N_ITEMS_PRIMARY = N_REBROKEN + N_MATCHED_CONTROLS  # 106
+N_ITEMS = N_ITEMS_PRIMARY  # dry-run / estimate default = proposed primary
 
 
 def dpo_restore_share(*, clean_final: float, clean_dpo: float, patched: float) -> float:
@@ -31,21 +37,18 @@ def dpo_restore_share(*, clean_final: float, clean_dpo: float, patched: float) -
 
 
 def rule_label_rebroken(units: Sequence[Any]) -> list[dict[str, Any]]:
-    """REMOVED from production. Pair_role/tier heuristics are not scientific labels.
-
-    Raise so callers cannot silently use the old API. Use ``label_units_from_checkpoints``.
-    """
+    """REMOVED. Pair_role/tier heuristics and prefer_v primary labels are not scientific."""
     raise pipe.L1PipelineError(
-        "rule_label_rebroken(pair_role/tier) removed from production. "
-        "Use label_units_from_checkpoints / classify_l1n3_tag with measured prefer_v "
-        f"(transition table: {pipe.L1N3_TRANSITION_TABLE})"
+        "rule_label_rebroken removed. Use F5 generation trajectories via "
+        "l1_n3_f5.build_historical_cohort (follow 101 = rebroken)."
     )
 
 
 def plan_cells(*, n_items: int = N_ITEMS, n_layers: int = 16) -> list[c.Cell]:
     return [
-        c.Cell("L1n3", "select", "rebroken_plus_controls", n_items, {
-            "rebroken": "SFT follows, DPO fixed, final follows (measured prefer_v)",
+        c.Cell("L1n3", "select", "f5_rebroken_plus_matched_000", n_items, {
+            "rebroken": "follow 101 (SFT=1,DPO=0,final=1) from F5 generation",
+            "controls": "matched stable 000",
         }),
         c.Cell("L1n3", "patch_a", "assign_resid_every2", n_items * n_layers, {"primary": "dpo_restore_share"}),
         c.Cell("L1n3", "patch_b", "fetch_heads_answer", n_items, {"site": "attn_z"}),
@@ -54,31 +57,55 @@ def plan_cells(*, n_items: int = N_ITEMS, n_layers: int = 16) -> list[c.Cell]:
     ]
 
 
-def estimate(*, n_items: int = N_ITEMS, n_layers: int = 16) -> c.CostEstimate:
-    # SFT+DPO+final prefer_v labeling + donor cache + recipient patches (4 arms)
-    forwards = n_items * (3 + 1 + n_layers + 1 + n_layers + 1)
+def estimate(
+    *,
+    n_items: int = N_ITEMS,
+    n_layers: int = 16,
+    label_source: str = "historical",
+) -> c.CostEstimate:
+    # Historical: no 3-stage labeling forwards. Fresh: +3 sequential gen/prefer passes.
+    label_forwards = 0 if label_source == "historical" else n_items * 3
+    # D5 + donor cache clean + resid layers + heads + random resid + random heads
+    patch_forwards = n_items * (1 + 1 + n_layers + 1 + n_layers + 1)
+    forwards = label_forwards + patch_forwards
+    notes = [
+        f"primary contrast: {c.PRIMARY_CONTRASTS['L1n3']}",
+        f"forwards≈{forwards}",
+        f"label_source={label_source}",
+        "proposed cohort: 53 rebroken + 53 matched 000 (+ optional sensitivity 000)",
+        "models sequential: DPO cache then final patch (SFT only if fresh labeling)",
+        "random resid/attn are site controls, not F5 behavioural controls",
+    ]
     return c.cost_from_forwards(
         forwards,
         model_family_name="olmo",
         disk_gb=30.0,
-        notes=[
-            f"primary contrast: {c.PRIMARY_CONTRASTS['L1n3']}",
-            f"forwards≈{forwards}",
-            "requires SFT+DPO+final loaded for checkpoint labeling",
-            "random resid and attn controls counted separately",
-        ],
+        notes=notes,
     )
 
 
 def dry_run(**kwargs: Any) -> dict[str, Any]:
-    cells = plan_cells()
-    est = estimate()
+    label_source = str(kwargs.get("label_source") or "historical")
+    include_sens = bool(kwargs.get("include_sensitivity", True))
+    n_items = N_ITEMS_PRIMARY + (f5.EXPECTED_STABLE_000 - N_MATCHED_CONTROLS if include_sens else 0)
+    cells = plan_cells(n_items=n_items)
+    est = estimate(n_items=n_items, label_source=label_source)
     return {
         "n_cells": len(cells),
         "cells": c.cells_as_dicts(cells),
         "primary_contrast": c.PRIMARY_CONTRASTS["L1n3"],
         "transition_table": list(pipe.L1N3_TRANSITION_TABLE),
-        "checkpoint_stages": list(pipe.L1N3_CHECKPOINT_STAGES),
+        "checkpoint_stages_patching": ["olmo3-7b-think-dpo", "olmo3-7b-think"],
+        "checkpoint_stages_fresh_label": list(pipe.L1N3_CHECKPOINT_STAGES),
+        "proposed_cohort": {
+            "n_rebroken": N_REBROKEN,
+            "n_matched_stable_000": N_MATCHED_CONTROLS,
+            "n_sensitivity_000": f5.EXPECTED_STABLE_000 - N_MATCHED_CONTROLS,
+            "n_primary": N_ITEMS_PRIMARY,
+            "n_with_sensitivity": N_ITEMS_PRIMARY + (f5.EXPECTED_STABLE_000 - N_MATCHED_CONTROLS),
+            "include_sensitivity_default": include_sens,
+        },
+        "expected_f5_transition_counts": dict(f5.EXPECTED_T0T3_TRANSITION_COUNTS),
         "estimate": {
             "hours_a30": est.hours_a30,
             "hours_a100": est.hours_a100,
@@ -90,6 +117,13 @@ def dry_run(**kwargs: Any) -> dict[str, Any]:
     }
 
 
+def _resolve_trajectories_path(cfg: Mapping[str, Any]) -> Path | None:
+    raw = cfg.get("f5_trajectories") or cfg.get("trajectories_csv")
+    if raw:
+        return Path(str(raw))
+    return None
+
+
 def run_l1n3_compute(
     cfg: Mapping[str, Any],
     out: Path,
@@ -97,8 +131,9 @@ def run_l1n3_compute(
     device: str,
     loaded_by_stage: Mapping[str, Any] | None = None,
     units: Sequence[Any] | None = None,
-    n_items: int = N_ITEMS,
+    n_items: int | None = None,
     prefer_v_override: Mapping[str, Mapping[str, float]] | None = None,
+    follow_override: Mapping[str, Mapping[str, float]] | None = None,
 ) -> dict[str, Any]:
     import time
 
@@ -115,6 +150,11 @@ def run_l1n3_compute(
         units = repr_mod.units_from_records(mech.load_exec_records(items), set_name="v3")
     units = list(units)
 
+    label_source = str(cfg.get("label_source") or "historical").lower()
+    include_sensitivity = bool(cfg.get("include_sensitivity", True))
+    seed = int(cfg.get("seed") or 0)
+    holder: dict[str, Any] = {}
+
     def load(name: str):
         if loaded_by_stage and name in loaded_by_stage:
             return loaded_by_stage[name], False
@@ -125,37 +165,87 @@ def run_l1n3_compute(
             {**dict(cfg), "model": name, "device": device, "local_files_only": True}
         ), True
 
-    # --- Checkpoint-measured labels (fail closed if stages unavailable) ---
-    owned_label: list[Any] = []
-    stages_needed = list(pipe.L1N3_CHECKPOINT_STAGES)
-    stage_models: dict[str, Any] = {}
-    if prefer_v_override is None:
-        for name in stages_needed:
-            m, owned = load(name)
-            stage_models[name] = m
-            if owned:
-                owned_label.append(m)
+    # --- Primary cohort: historical F5 generation follow (default) ---
+    traj_path = _resolve_trajectories_path(cfg)
+    if follow_override is not None:
+        # Isolated test hook: inject follow bits keyed by item_id (not production).
+        labelled = []
+        for u in units:
+            iid = str(u.item_id)
+            if iid not in follow_override:
+                continue
+            fol = follow_override[iid]
+            tag = pipe.classify_l1n3_tag_from_follow(fol)
+            labelled.append(
+                {
+                    "unit": u,
+                    "item_id": iid,
+                    "tag": tag,
+                    "cohort_role": tag,
+                    "checkpoint_follow": dict(fol),
+                    "follow_code": f5.follow_code(int(fol["sft"]), int(fol["dpo"]), int(fol["final"])),
+                    "f5_grp": f5.f5_group(int(fol["sft"]), int(fol["dpo"])),
+                }
+            )
+        if not any(x["tag"] == "rebroken" for x in labelled):
+            raise pipe.L1PipelineError("follow_override produced no rebroken (101) items")
+        label_audit = {"label_source": "follow_override", "n_selected": len(labelled)}
+    elif label_source == "historical":
+        if traj_path is None:
+            raise pipe.L1PipelineError(
+                "L1n3 label_source=historical requires cfg['f5_trajectories'] path to "
+                "t_f5_item_trajectories.csv (not committed publicly)"
+            )
+        labelled, label_audit = f5.build_historical_cohort(
+            traj_path,
+            units,
+            seed=seed,
+            include_sensitivity=include_sensitivity,
+        )
+    elif label_source == "fresh":
+        raise pipe.L1PipelineError(
+            "label_source=fresh generation-follow scoring is not enabled in this build; "
+            "provide historical F5 trajectories (validated Phase 0 labels)"
+        )
     else:
-        # Tests may inject prefer_v; still need DPO+final for patching.
-        for name in ("olmo3-7b-think-dpo", "olmo3-7b-think"):
-            m, owned = load(name)
-            stage_models[name] = m
-            if owned:
-                owned_label.append(m)
-        for name in stages_needed:
-            stage_models.setdefault(name, stage_models.get("olmo3-7b-think-dpo"))
+        raise pipe.L1PipelineError(
+            f"unknown label_source={label_source!r}; use historical (+ f5_trajectories)"
+        )
 
-    labelled, label_audit = pipe.label_units_from_checkpoints(
-        stage_models,
-        units,
-        n_items=int(n_items),
-        prompt_id=str(cfg.get("prompt_id") or "P1b"),
-        prefer_v_override=prefer_v_override,
-    )
+    # Optional secondary prefer_v diagnostic (never used for selection).
+    if prefer_v_override is not None or bool(cfg.get("measure_prefer_v_diagnostic")):
+        if prefer_v_override is not None:
+            pv = {str(k): dict(v) for k, v in prefer_v_override.items()}
+        else:
+            pv = pipe.measure_checkpoint_prefer_v_sequential(
+                load,
+                [x["unit"] for x in labelled],
+                prompt_id=str(cfg.get("prompt_id") or "P1b"),
+                persist_path=out / "prefer_v_diagnostic.json",
+            )
+        follow_by = {
+            str(x["item_id"]): {
+                "sft": float(x["checkpoint_follow"]["sft"]),
+                "dpo": float(x["checkpoint_follow"]["dpo"]),
+                "final": float(x["checkpoint_follow"]["final"]),
+            }
+            for x in labelled
+            if "checkpoint_follow" in x
+        }
+        label_audit["prefer_v_disagreement"] = f5.prefer_v_vs_follow_disagreement(follow_by, pv)
+        label_audit["prefer_v_note"] = "secondary diagnostic only; not used for cohort selection"
+
     units_sel = [x["unit"] for x in labelled]
+    if n_items is not None and int(n_items) < len(units_sel):
+        raise pipe.L1PipelineError(
+            f"refusing to truncate cohort: n_items={n_items} < selected={len(units_sel)}. "
+            f"Omit n_items or set include_sensitivity=false; never drop primary rebroken."
+        )
     c.write_json(out / "label_audit.json", label_audit)
 
-    dpo = stage_models["olmo3-7b-think-dpo"]
+    # --- DPO only: D5 + donor cache, then release before final ---
+    dpo, owned_dpo = load("olmo3-7b-think-dpo")
+    holder["dpo"] = dpo
     d5_rows = l1_mod.d5_readout(dpo, units_sel)
     tops = pipe.require_fetch_heads(
         l1_mod.rank_fetch_heads(d5_rows, top_k=int(cfg.get("top_k") or l1_mod.TOP_K_HEADS)),
@@ -167,8 +257,6 @@ def run_l1n3_compute(
         {"heads": tops, "stage": "olmo3-7b-think-dpo", "source": "L1n3", "n_d5_rows": len(d5_rows)},
     )
     patch_layers = l1_mod.resolve_patch_layers(cfg, dpo.n_layers)
-    seed = int(cfg.get("seed") or 0)
-    # Choose random controls before caching so donor activations cover both arms.
     r_layers_plan = [L for L in patch_layers if L < dpo.n_layers]
     b_heads_plan = c.scale_heads_to_model(heads, n_layers=dpo.n_layers, n_heads=dpo.n_heads)
     rand_layers = pipe.random_resid_layers(
@@ -194,11 +282,14 @@ def run_l1n3_compute(
         heads=cache_heads,
         stage="olmo3-7b-think-dpo",
     )
-    for m in owned_label:
-        if m is not dpo and m is not stage_models.get("olmo3-7b-think"):
-            l1_mod._free_model(m)
+    if owned_dpo:
+        pipe.release_model_slot(holder, "dpo")
+    else:
+        holder.pop("dpo", None)
 
-    final = stage_models["olmo3-7b-think"]
+    # --- Final recipient ---
+    final, owned_final = load("olmo3-7b-think")
+    holder["final"] = final
     r_layers = [L for L in r_layers_plan if L < final.n_layers]
     b_heads = c.scale_heads_to_model(heads, n_layers=final.n_layers, n_heads=final.n_heads)
     rand_layers = [L for L in rand_layers if L < final.n_layers]
@@ -215,6 +306,10 @@ def run_l1n3_compute(
             "resid": "same count as primary assign layers; layers disjoint from primary",
             "heads": "same cardinality + layer multiset as primary; (layer,head) disjoint",
         },
+        "note": (
+            "These are random *site* controls for the patch intervention. "
+            "F5 behavioural controls are stable_control / stable_control_sensitivity tags."
+        ),
     }
     c.write_json(out / "random_controls.json", control_doc)
 
@@ -239,12 +334,10 @@ def run_l1n3_compute(
         final, units_sel, cache, layers=r_layers, heads=[], donor_clean=dpo_clean, arm="assign_resid"
     )
     _annotate(a_rows, "assign_resid")
-
     b_rows = l1_mod.patch_from_cache(
         final, units_sel, cache, layers=[], heads=b_heads, donor_clean=dpo_clean, arm="fetch_heads_z"
     )
     _annotate(b_rows, "fetch_heads")
-
     c_resid = l1_mod.patch_from_cache(
         final,
         units_sel,
@@ -255,7 +348,6 @@ def run_l1n3_compute(
         arm="random_assign_resid",
     )
     _annotate(c_resid, "random_resid")
-
     c_heads = l1_mod.patch_from_cache(
         final,
         units_sel,
@@ -267,8 +359,10 @@ def run_l1n3_compute(
     )
     _annotate(c_heads, "random_heads")
 
-    if final in owned_label:
-        l1_mod._free_model(final)
+    if owned_final:
+        pipe.release_model_slot(holder, "final")
+    else:
+        holder.pop("final", None)
 
     if not rows:
         raise pipe.L1PipelineError(
@@ -283,14 +377,19 @@ def run_l1n3_compute(
         "n_assign_layers": len(r_layers),
         "n_fetch_heads": len(b_heads),
         "restore_rebroken": restore_rebroken,
-        "restore_never_followed": pipe.summarize_restore_shares(rows, tag="never_followed"),
+        "restore_stable_control": pipe.summarize_restore_shares(rows, tag="stable_control"),
+        "restore_sensitivity": pipe.summarize_restore_shares(rows, tag="stable_control_sensitivity"),
         "restore_all_defined": pipe.summarize_restore_shares(rows),
         "primary_contrast": c.PRIMARY_CONTRASTS["L1n3"],
         "transition_table": list(pipe.L1N3_TRANSITION_TABLE),
         "random_controls": control_doc,
         "label_audit_path": "label_audit.json",
-        # Finite-only mean on rebroken (undefined shares excluded from denominator).
+        "cohort_fingerprint": label_audit.get("cohort_fingerprint"),
         "mean_restore_rebroken_defined_only": restore_rebroken["mean_defined_only"],
+        "remaining_design_notes": [
+            "Random resid/head arms are intervention-site controls, not F5 behavioural controls.",
+            "F5 never-follow (SFT,DPO)=78 is preserved in label_audit; primary controls are matched 000.",
+        ],
     }
     c.write_json(out / "summary.json", summary)
     return {
@@ -298,6 +397,7 @@ def run_l1n3_compute(
         "gpu_seconds": time.time() - t0,
         "rows_path": str(path),
         "summary": summary,
+        "label_audit": label_audit,
     }
 
 
@@ -311,11 +411,15 @@ def run_l1n3(
     loaded_by_stage: Mapping[str, Any] | None = None,
     units: Sequence[Any] | None = None,
     prefer_v_override: Mapping[str, Mapping[str, float]] | None = None,
+    follow_override: Mapping[str, Mapping[str, float]] | None = None,
 ) -> dict[str, Any]:
     out = Path(out)
     if resume and c.skip_if_done(out):
         return {"skipped": True, "out": str(out)}
-    plan = dry_run()
+    plan = dry_run(
+        label_source=str(cfg.get("label_source") or "historical"),
+        include_sensitivity=bool(cfg.get("include_sensitivity", True)),
+    )
     if dry_run_only:
         return plan
     out.mkdir(parents=True, exist_ok=True)
@@ -338,8 +442,9 @@ def run_l1n3(
         device=device_s,
         loaded_by_stage=loaded_by_stage,
         units=units,
-        n_items=int(cfg.get("n_items") or N_ITEMS),
+        n_items=cfg.get("n_items"),
         prefer_v_override=prefer_v_override,
+        follow_override=follow_override,
     )
     c.finish_step(
         out,

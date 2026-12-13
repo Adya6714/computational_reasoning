@@ -188,15 +188,26 @@ def run_cpu_smoke(out: Path) -> dict[str, Any]:
     return payload
 
 
-def _free_model(loaded) -> None:
-    import gc
+def _free_model(loaded=None, holder: dict | None = None, *keys: str) -> None:
+    """Release model references. Prefer ``holder`` + keys so caller maps drop refs too.
 
-    import torch
+    Deleting a function-local name alone does not free models still held by
+    ``loaded_by_stage`` / ``stage_models`` / closures.
+    """
+    if holder is not None:
+        pipe.release_model_slot(holder, *keys)
+        return
+    import gc
 
     del loaded
     gc.collect()
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
 
 
 def d5_readout(loaded, units: Sequence[Any], *, layers: Sequence[int] | None = None) -> list[dict[str, Any]]:
@@ -428,6 +439,8 @@ def run_l1_compute(
         units = repr_mod.units_from_records(mech.load_exec_records(items), set_name="v3")[: max(n_pairs * 2, 8)]
     units = list(units)[: max(n_pairs * 2, 8)]
 
+    holder: dict[str, Any] = {}
+
     def load_stage(name: str):
         if loaded_by_stage and name in loaded_by_stage:
             return loaded_by_stage[name], False
@@ -438,9 +451,10 @@ def run_l1_compute(
             {**dict(cfg), "model": name, "device": device, "local_files_only": True}
         ), True
 
-    # --- D5 readout on first available stage (prefer DPO) ---
+    # --- D5 readout on first available stage (prefer DPO); sequential — one model at a time ---
     readout_stage = "olmo3-7b-think-dpo" if "olmo3-7b-think-dpo" in stages else stages[0]
     loaded, owned = load_stage(readout_stage)
+    holder["readout"] = loaded
     d5_rows = d5_readout(loaded, units)
     tops = pipe.require_fetch_heads(
         rank_fetch_heads(d5_rows, top_k=int(cfg.get("top_k") or TOP_K_HEADS)),
@@ -451,7 +465,9 @@ def run_l1_compute(
     n_model_layers = int(loaded.n_layers)
     patch_layers = resolve_patch_layers(cfg, n_model_layers)
     if owned:
-        _free_model(loaded)
+        pipe.release_model_slot(holder, "readout")
+    else:
+        holder.pop("readout", None)
 
     all_rows: list[dict[str, Any]] = [{**r, "arm": "d5"} for r in d5_rows]
     cache_root = out / "donor_cache"
@@ -465,12 +481,12 @@ def run_l1_compute(
         },
     )
     for src, dst in patch_pairs:
-        # donor
+        # donor — cache then release before recipient
         donor, owned_d = load_stage(src)
+        holder["donor"] = donor
         donor_units = units
         d_layers = [L for L in patch_layers if L < donor.n_layers] or default_patch_layers(donor.n_layers)
         d_heads = c.scale_heads_to_model(heads, n_layers=donor.n_layers, n_heads=donor.n_heads)
-        # donor clean metrics
         donor_clean = {}
         from rc.run.prompts import encode, render
 
@@ -483,9 +499,12 @@ def run_l1_compute(
             donor, donor_units, cache_root / f"{src}_to_{dst}", layers=d_layers, heads=d_heads, stage=src
         )
         if owned_d:
-            _free_model(donor)
+            pipe.release_model_slot(holder, "donor")
+        else:
+            holder.pop("donor", None)
         # recipient
         recip, owned_r = load_stage(dst)
+        holder["recip"] = recip
         r_layers = [L for L in d_layers if L < recip.n_layers]
         r_heads = c.scale_heads_to_model(heads, n_layers=recip.n_layers, n_heads=recip.n_heads)
         resid_rows = patch_from_cache(
@@ -512,7 +531,9 @@ def run_l1_compute(
             row["dst"] = dst
         all_rows.extend(patch_rows)
         if owned_r:
-            _free_model(recip)
+            pipe.release_model_slot(holder, "recip")
+        else:
+            holder.pop("recip", None)
 
     if not all_rows:
         raise pipe.L1PipelineError(

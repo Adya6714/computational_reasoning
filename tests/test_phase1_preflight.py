@@ -40,6 +40,18 @@ def test_selective_preflight_olmo_w1b_only():
     assert "olmo3-7b-think-sft" not in names
 
 
+def test_l1n3_deps_historical_vs_fresh():
+    hist = set(preflight.models_for_steps("olmo", ["l1n3"]))
+    assert hist == {"olmo3-7b-think-dpo", "olmo3-7b-think"}
+    assert "olmo3-7b-think-sft" not in hist
+    fresh = set(preflight.models_for_steps("olmo", ["l1n3_fresh"]))
+    assert fresh == {
+        "olmo3-7b-think-sft",
+        "olmo3-7b-think-dpo",
+        "olmo3-7b-think",
+    }
+
+
 def test_preflight_fails_loud_when_incomplete(tmp_path: Path):
     def boom(*_a, **_k):
         raise RuntimeError("IncompleteSnapshotError: missing shards")

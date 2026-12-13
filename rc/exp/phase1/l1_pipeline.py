@@ -11,8 +11,9 @@ from typing import Any, Literal
 
 ArmName = Literal["assign_resid", "fetch_heads_z", "random_assign_resid", "random_heads_z"]
 
-# Design header (rc/exp/phase1/l1_n3.py): re-broken = SFT follows, DPO fixed, final follows.
-# Operationalized with teacher-forced prefer_v at assign-site rivalry (v vs baseline) — no PI thresholds.
+# Primary L1n3 labels use *generation* follow = int(gen == assigned) from F5 (see l1_n3_f5).
+# On DEAD items, follow=1 is the erroneous assigned-value behaviour.
+# Rebroken = SFT follow=1, DPO follow=0, final follow=1 (code 101) — NOT prefer_v 0→1→0.
 L1N3_CHECKPOINT_STAGES: tuple[str, str, str] = (
     "olmo3-7b-think-sft",
     "olmo3-7b-think-dpo",
@@ -22,25 +23,27 @@ L1N3_CHECKPOINT_STAGES: tuple[str, str, str] = (
 L1N3_TRANSITION_TABLE: tuple[dict[str, str], ...] = (
     {
         "tag": "rebroken",
-        "definition": "SFT follows, DPO fixed, final follows (design L1n3)",
-        "operational": "prefer_v_sft==0 AND prefer_v_dpo==1 AND prefer_v_final==0",
+        "f5_code": "101",
+        "definition": "SFT follows assigned, DPO fixed (does not follow), final re-follows (F5)",
+        "operational": "follow_sft==1 AND follow_dpo==0 AND follow_final==1",
         "interpretation": (
-            "prefer_v==1 means log_odds(v)>0 (teacher-forced preference for assigned v over baseline); "
-            "prefer_v==0 means preference for baseline. "
-            "'Follows' / re-broken note-following ⟺ prefer_v==0; 'fixed' at DPO ⟺ prefer_v==1."
+            "On DEAD items, follow=int(gen_value==assigned_value) is erroneous note-following. "
+            "Rebroken is the 101 subset of DPO-fixed. Teacher-forced prefer_v is diagnostic only."
         ),
     },
     {
-        "tag": "never_followed",
-        "definition": "Control items that do not re-follow at final",
-        "operational": "prefer_v_final==1 AND NOT rebroken",
-        "interpretation": "Final checkpoint prefers v (does not exhibit note-following pattern)",
+        "tag": "stable_control",
+        "f5_code": "000",
+        "definition": "Never followed at SFT/DPO/final (stable non-followers)",
+        "operational": "follow_sft==0 AND follow_dpo==0 AND follow_final==0",
+        "interpretation": "Matched behavioural controls for rebroken.",
     },
     {
         "tag": "excluded",
-        "definition": "Does not match rebroken or never_followed selection",
-        "operational": "all other checkpoint patterns",
-        "interpretation": "Not used in primary L1n3 contrast rows",
+        "f5_code": "*",
+        "definition": "Other F5 codes (audit only; not primary contrast)",
+        "operational": "all other SFT/DPO/final follow patterns on T0–T3 DEAD",
+        "interpretation": "F5 groups (DPO-fixed, never-follow, …) reported separately from matched 000.",
     },
 )
 
@@ -99,19 +102,80 @@ def measure_checkpoint_prefer_v(
     return out
 
 
+def classify_l1n3_tag_from_follow(follows: Mapping[str, float]) -> str:
+    """Primary tag from generation follow bits (F5). Keys: sft/dpo/final ∈ {0,1}."""
+    from rc.exp.phase1.l1_n3_f5 import classify_follow_tag
+
+    sft = int(follows["sft"])
+    dpo = int(follows["dpo"])
+    fin = int(follows["final"])
+    return classify_follow_tag(sft, dpo, fin)
+
+
 def classify_l1n3_tag(prefs: Mapping[str, float]) -> str:
-    pv_sft = float(prefs.get("sft", float("nan")))
-    pv_dpo = float(prefs.get("dpo", float("nan")))
-    pv_final = float(prefs.get("final", float("nan")))
-    for v in (pv_sft, pv_dpo, pv_final):
-        if not math.isfinite(v):
-            raise L1PipelineError(f"nonfinite checkpoint prefer_v for classification: {prefs!r}")
-    rebroken = pv_sft == 0.0 and pv_dpo == 1.0 and pv_final == 0.0
-    if rebroken:
-        return "rebroken"
-    if pv_final == 1.0:
-        return "never_followed"
-    return "excluded"
+    """DEPRECATED name kept for tests: interprets values as *follow* bits, not prefer_v.
+
+    Historical bug used prefer_v 0→1→0; correct rebroken is follow 1→0→1.
+    """
+    return classify_l1n3_tag_from_follow(prefs)
+
+
+def release_model_slot(holder: dict[str, Any], *keys: str) -> None:
+    """Drop model references from ``holder`` then GC / empty CUDA cache.
+
+    Deleting a function-local name alone does not free models still held by
+    ``stage_models`` / ``loaded_by_stage`` / caller closures.
+    """
+    import gc
+
+    for key in keys:
+        holder.pop(key, None)
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
+def measure_checkpoint_prefer_v_sequential(
+    load_fn,
+    units: Sequence[Any],
+    *,
+    stages: Sequence[str] = L1N3_CHECKPOINT_STAGES,
+    prompt_id: str = "P1b",
+    persist_path: Path | None = None,
+) -> dict[str, dict[str, float]]:
+    """Teacher-forced prefer_v diagnostic: one stage at a time, persist, release."""
+    from rc.exp import exec_status as mech
+    from rc.run.prompts import encode, render
+
+    out: dict[str, dict[str, float]] = {str(u.item_id): {} for u in units}
+    holder: dict[str, Any] = {}
+    stage_key = {
+        "olmo3-7b-think-sft": "sft",
+        "olmo3-7b-think-dpo": "dpo",
+        "olmo3-7b-think": "final",
+    }
+    for stage in stages:
+        loaded, owned = load_fn(stage)
+        holder[stage] = loaded
+        key = stage_key.get(stage, stage)
+        for u in units:
+            text = render(loaded.tok, u.program.text, prompt_id=prompt_id)
+            ids = list(encode(loaded.tok, text))
+            graded = mech.graded_continuations(loaded, ids, u.v, u.baseline)
+            out[str(u.item_id)][key] = prefer_v_from_graded(graded)
+        if owned:
+            release_model_slot(holder, stage)
+        else:
+            holder.pop(stage, None)
+    if persist_path is not None:
+        Path(persist_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(persist_path).write_text(json.dumps(out, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return out
 
 
 def label_units_from_checkpoints(
@@ -122,47 +186,17 @@ def label_units_from_checkpoints(
     prompt_id: str = "P1b",
     prefer_v_override: Mapping[str, Mapping[str, float]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Return labelled units + audit dict (transition table copy and per-item prefs)."""
-    if prefer_v_override is not None:
-        prefs = {str(k): dict(v) for k, v in prefer_v_override.items()}
-        for u in units:
-            if str(u.item_id) not in prefs:
-                prefs[str(u.item_id)] = measure_checkpoint_prefer_v(
-                    loaded_by_stage, [u], prompt_id=prompt_id
-                )[str(u.item_id)]
-    else:
-        prefs = measure_checkpoint_prefer_v(
-            loaded_by_stage, units, prompt_id=prompt_id
-        )
-    labelled: list[dict[str, Any]] = []
-    counts: dict[str, int] = defaultdict(int)
-    for u in units:
-        iid = str(u.item_id)
-        if iid not in prefs:
-            raise L1PipelineError(f"missing checkpoint measurements for item_id={iid}")
-        tag = classify_l1n3_tag(prefs[iid])
-        counts[tag] += 1
-        labelled.append({"unit": u, "tag": tag, "checkpoint_prefer_v": dict(prefs[iid])})
-    rebroken = [x for x in labelled if x["tag"] == "rebroken"]
-    controls = [x for x in labelled if x["tag"] == "never_followed"]
-    if not rebroken:
-        raise L1PipelineError(
-            "no items classified rebroken after checkpoint prefer_v measurement — "
-            "refusing production L1n3 (need SFT follows / DPO fixed / final follows pattern)"
-        )
-    if not controls:
-        raise L1PipelineError("no never_followed control items after checkpoint labeling")
-    selected = (rebroken + controls)[: max(int(n_items), 1)]
-    audit = {
-        "transition_table": list(L1N3_TRANSITION_TABLE),
-        "checkpoint_stages": list(L1N3_CHECKPOINT_STAGES),
-        "tag_counts_all": dict(counts),
-        "n_rebroken": len(rebroken),
-        "n_never_followed": len(controls),
-        "n_selected": len(selected),
-        "per_item_prefer_v": prefs,
-    }
-    return selected, audit
+    """REMOVED as primary cohort selector.
+
+    Prefer_v is teacher-forced and was previously wired with reversed semantics.
+    Use ``l1_n3_f5.build_historical_cohort`` (generation follow) instead.
+    """
+    raise L1PipelineError(
+        "label_units_from_checkpoints/prefer_v primary labeling removed. "
+        "Use historical F5 generation trajectories (l1_n3_f5.build_historical_cohort) "
+        "or label_source=fresh with generation follow. "
+        f"Canonical transition table: {list(L1N3_TRANSITION_TABLE)}"
+    )
 
 
 def dpo_restore_share_detailed(*, clean_final: float, clean_dpo: float, patched: float) -> dict[str, Any]:
