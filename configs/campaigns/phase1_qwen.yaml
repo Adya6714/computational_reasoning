@@ -9,6 +9,9 @@ n_pairs: 320
 n_per_bucket: 10
 # AG held-out pairs (not G2/G2n1 max_eval).
 n_held_out: 160
+# Production AG inputs (family-disjoint 40 graphs / 160 held-out). Rebuild with:
+#   F5_TRAJECTORIES=... uv run rc phase1 ag --prepare-manifest --config configs/campaigns/phase1_qwen.yaml --out store/ag
+ag_input_manifest: configs/campaigns/ag_input_manifest.json
 n_per_cell: 60
 # PI chooses 10 or 20 for G1b random-head control sets.
 n_random_sets: 20

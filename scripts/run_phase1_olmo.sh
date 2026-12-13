@@ -44,6 +44,24 @@ printf 'STEPS=%s\n' "$STEPS" | tee -a "$P1O_LOG"
 printf 'running\n' >"$STATUS"
 rm -f "$END_FLAG"
 
+# Historical F5 labels: env or portable store path. Never a Mac-only hardcoded CSV.
+NEED_F5=0
+for _s in $STEPS; do
+  case "$_s" in l1|l1n3|w1b) NEED_F5=1 ;; esac
+done
+if [[ "$NEED_F5" == 1 ]]; then
+  if [[ -n "${F5_TRAJECTORIES:-}" && -f "$F5_TRAJECTORIES" ]]; then
+    printf 'F5_TRAJECTORIES=%s\n' "$F5_TRAJECTORIES" | tee -a "$P1O_LOG"
+  elif [[ -f "$ROOT/store/f5/t_f5_item_trajectories.csv" ]]; then
+    export F5_TRAJECTORIES="$ROOT/store/f5/t_f5_item_trajectories.csv"
+    printf 'F5_TRAJECTORIES=%s\n' "$F5_TRAJECTORIES" | tee -a "$P1O_LOG"
+  else
+    echo "FAIL: L1/L1n3/W1b need F5_TRAJECTORIES or store/f5/t_f5_item_trajectories.csv" | tee -a "$P1O_LOG"
+    echo "END FAIL missing_f5" >"$END_FLAG"
+    exit 1
+  fi
+fi
+
 echo "== disk /home ==" | tee -a "$P1O_LOG"
 df -h /home 2>/dev/null | tee -a "$P1O_LOG" || df -h / | tee -a "$P1O_LOG" || true
 echo "== GPU memory ==" | tee -a "$P1O_LOG"

@@ -23,9 +23,24 @@ class _U:
         self.tier = tier
         self.gen_value = None
         self.v = 1
-        self.program = type("P", (), {"text": "x=1\nprint(x)\n"})()
+        self.program = type("P", (), {"text": "x=1\nprint(x)\n", "lines": {"assign": 1, "read": 2}})()
         self.prompt_id = "P1b"
         self.baseline = 0
+
+
+def test_dead_ranking_skips_live_units():
+    loaded = olmo3_tiny(n_layers=2, d_model=16, n_heads=2, seed=0)
+    dead = _U("d", "p0", "f0", role="dead")
+    dead.gen_value = 1
+    live = _U("l", "p0", "f0", role="live")
+    live.gen_value = 1
+    rows = l1.d5_readout(loaded, [dead, live], ranking_population="dead")
+    assert rows
+    assert all(r["pair_role"] == "dead" for r in rows)
+    rows_all = l1.d5_readout(loaded, [dead, live], ranking_population="all")
+    assert {r["pair_role"] for r in rows_all} == {"dead", "live"}
+    live_rows = [r for r in rows_all if r["pair_role"] == "live"]
+    assert live_rows and all(r["followed"] is True for r in live_rows)
 
 
 def test_missing_gen_value_fails_not_ignored():

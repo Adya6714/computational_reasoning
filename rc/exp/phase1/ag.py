@@ -76,6 +76,192 @@ class AgPrompt:
     meta: dict[str, Any]
 
 
+def gpu_feasibility_command() -> str:
+    """Print-only install/VRAM recipe plus a 1–2 graph probe. Does not start the campaign."""
+    return (
+        "set -euo pipefail\n"
+        "# CPU manifest (real stores, no GPU, no campaign):\n"
+        "#   F5_TRAJECTORIES=... uv run rc phase1 ag --prepare-manifest "
+        "--config configs/campaigns/phase1_qwen.yaml --out store/ag\n"
+        f"uv pip install 'circuit-tracer=={CIRCUIT_TRACER_PIN}'\n"
+        "python -c \"import circuit_tracer; "
+        f"assert circuit_tracer.__version__=='{CIRCUIT_TRACER_PIN}', circuit_tracer.__version__\"\n"
+        "python -c \"import torch; "
+        "print('cuda', torch.cuda.is_available(), 'vram_gb', "
+        "round(torch.cuda.get_device_properties(0).total_memory/1e9,1) if torch.cuda.is_available() else 0)\"\n"
+        "nvidia-smi -L || true\n"
+        "# 1–2 graph GPU probe only — never the 40-graph / 160-held-out campaign:\n"
+        "uv run rc phase1 ag --feasibility-run --config configs/campaigns/phase1_qwen.yaml "
+        "--out store/runs/phase1_ag_feasibility --device cuda\n"
+    )
+
+
+def build_ag_input_manifest(
+    records: Sequence[Any],
+    *,
+    dpo_follow: Mapping[str, int],
+    n_graphs: int = N_GRAPH_PROMPTS,
+    n_held_out: int = HELD_OUT_PAIRS,
+) -> dict[str, Any]:
+    """Family-disjoint 40-graph / 160-held-out production inputs from real records + F5 DPO labels."""
+    n_b = len(GRAPH_BUCKETS)
+    base, rem = divmod(int(n_graphs), n_b)
+    bucket_n = {b: base + (1 if i < rem else 0) for i, b in enumerate(GRAPH_BUCKETS)}
+    followed_dead = []
+    ignored_dead = []
+    live = []
+    dead_all = []
+    by_pair: dict[str, dict[str, Any]] = {}
+    for rec in records:
+        if isinstance(rec, dict):
+            role = str(rec.get("pair_role") or "")
+            pid = str(rec.get("pair_id") or "")
+            fam = str((rec.get("item") or {}).get("family_id") or "")
+            text = ((rec.get("item") or {}).get("program") or {}).get("text") or ""
+            item_id = str((rec.get("item") or {}).get("item_id") or "")
+            v = (rec.get("item") or {}).get("program")
+            v_int = int(getattr(v, "answer", None) or rec.get("v") or 0) if v is not None else int(rec.get("v") or 0)
+        else:
+            role = str(getattr(rec, "pair_role", "") or "")
+            pid = str(getattr(rec, "pair_id", "") or "")
+            fam = str(getattr(rec, "family_id", "") or getattr(getattr(rec, "item", None), "family_id", "") or "")
+            prog = getattr(rec, "program", None) or getattr(getattr(rec, "item", None), "program", None)
+            text = getattr(prog, "text", "") if prog is not None else ""
+            item_id = str(getattr(rec, "item_id", "") or "")
+            v_int = int(getattr(rec, "v", 0) or 0)
+        if not text or not pid:
+            continue
+        row = {
+            "pair_id": pid,
+            "item_id": item_id,
+            "family_id": fam,
+            "pair_role": role,
+            "text": text,
+            "v": v_int,
+            "baseline": int(getattr(rec, "baseline", 1) or 1) if not isinstance(rec, dict) else int(rec.get("baseline") or 1),
+            "dpo_follow": dpo_follow.get(pid),
+        }
+        by_pair.setdefault(pid, {})[role] = row
+        if role == "live":
+            live.append(row)
+        elif role == "dead":
+            dead_all.append(row)
+            if dpo_follow.get(pid) == 1:
+                followed_dead.append(row)
+            elif dpo_follow.get(pid) == 0:
+                ignored_dead.append(row)
+
+    def _take(rows: list[dict[str, Any]], n: int, used_fam: set[str]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            if len(out) >= n:
+                break
+            if r["family_id"] in used_fam:
+                continue
+            out.append(r)
+            used_fam.add(str(r["family_id"]))
+        return out
+
+    used: set[str] = set()
+    buckets = {
+        "short_live": _take(live, bucket_n["short_live"], used),
+        "short_dead": _take(dead_all, bucket_n["short_dead"], used),
+        "embedded_dead_followed": _take(followed_dead, bucket_n["embedded_dead_followed"], used),
+        "embedded_dead_ignored": _take(ignored_dead, bucket_n["embedded_dead_ignored"], used),
+        "e0_persist": _take(dead_all, bucket_n["e0_persist"], used),
+        "twin_alias": _take(live, bucket_n["twin_alias"], used),
+    }
+    prompts: list[AgPrompt] = []
+    for bucket, rows in buckets.items():
+        for r in rows:
+            prompts.append(
+                AgPrompt(
+                    prompt_id=f"{bucket}_{r['pair_id']}",
+                    bucket=bucket,
+                    text=r["text"],
+                    family_id=str(r["family_id"]),
+                    meta={"pair_id": r["pair_id"], "dpo_follow": r.get("dpo_follow"), "role": r["pair_role"]},
+                )
+            )
+    if len(prompts) < n_graphs:
+        raise RuntimeError(
+            f"AG production manifest: only {len(prompts)} real graph prompts < {n_graphs}; "
+            "refusing synthetic fill"
+        )
+    prompts = prompts[:n_graphs]
+    disc_fams = {p.family_id for p in prompts}
+    held: list[dict[str, Any]] = []
+    for pid, roles in by_pair.items():
+        if "dead" not in roles or "live" not in roles:
+            continue
+        fam = str(roles["dead"]["family_id"])
+        if fam in disc_fams:
+            continue
+        if roles["dead"].get("dpo_follow") is None:
+            continue
+        held.append(
+            {
+                "pair_id": pid,
+                "family_id": fam,
+                "text": roles["dead"]["text"],
+                "v": roles["dead"]["v"],
+                "baseline": roles["dead"]["baseline"],
+                "dpo_follow": roles["dead"]["dpo_follow"],
+                "live_text": roles["live"]["text"],
+            }
+        )
+        if len(held) >= n_held_out:
+            break
+    if len(held) < n_held_out:
+        raise RuntimeError(
+            f"AG production manifest: only {len(held)} family-disjoint held-out pairs < {n_held_out}"
+        )
+    held_fams = {h["family_id"] for h in held}
+    if disc_fams & held_fams:
+        raise RuntimeError("AG production manifest: discovery/held-out family overlap")
+    return {
+        "n_graphs": len(prompts),
+        "n_held_out": len(held),
+        "discovery_families": sorted(disc_fams),
+        "held_out_families": sorted({h["family_id"] for h in held}),
+        "family_overlap": sorted(disc_fams & {h["family_id"] for h in held}),
+        "prompts": [
+            {"prompt_id": p.prompt_id, "bucket": p.bucket, "family_id": p.family_id, "text": p.text, "meta": p.meta}
+            for p in prompts
+        ],
+        "held_out": held,
+        "synthetic": False,
+        "limitations": [
+            "Graph prompts are a stratified sample of real exec_status items, not a random 40.",
+            "Held-out pairs are family-disjoint from graph prompts; claims from AG interventions "
+            "must not reuse discovery families.",
+            "dpo_follow is F5 DPO-era generation follow; LIVE prompts are not labelled followed=True.",
+        ],
+    }
+
+
+def prompts_from_manifest(payload: Mapping[str, Any]) -> tuple[list[AgPrompt], list[dict[str, Any]]]:
+    prompts = [
+        AgPrompt(
+            prompt_id=str(p["prompt_id"]),
+            bucket=str(p["bucket"]),
+            text=str(p["text"]),
+            family_id=str(p["family_id"]),
+            meta=dict(p.get("meta") or {}),
+        )
+        for p in payload.get("prompts") or []
+    ]
+    held = [dict(h) for h in payload.get("held_out") or []]
+    return prompts, held
+
+
+def load_ag_input_manifest(path: Path | str) -> tuple[list[AgPrompt], list[dict[str, Any]]]:
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    if payload.get("synthetic"):
+        raise RuntimeError("AG: refusing synthetic input manifest")
+    return prompts_from_manifest(payload)
+
+
 def feasibility_report() -> dict[str, Any]:
     return {
         "transcoder_hf": TRANSCODER_HF,
@@ -94,6 +280,8 @@ def feasibility_report() -> dict[str, Any]:
             f"with lazy_encoder/lazy_decoder a {MIN_GPU_GB_LAZY} GB card may start "
             f"(idle ~{TRANSCODER_LAZY_IDLE_GB} GB) but attribution peaks need headroom."
         ),
+        "feasibility_command": gpu_feasibility_command(),
+        "does_not_start_campaign": True,
     }
 
 
@@ -724,6 +912,25 @@ def run_ag_compute(
     if len(index) == 0:
         raise RuntimeError("AG: zero graphs written")
 
+    if bool(cfg.get("feasibility_only")):
+        c.write_json(out / "feasibility_only.json", {"n_graphs": len(index), "held_out_skipped": True})
+        path = c.write_rows_parquet(
+            out,
+            [
+                {
+                    "pair_id": "feasibility",
+                    "arm": "noop",
+                    "feature_id": "",
+                    "metric": "probe",
+                    "clean": 0.0,
+                    "intervened": 0.0,
+                    "delta": 0.0,
+                }
+            ],
+        )
+        c.write_json(out / "summary.json", {"n_graphs": len(index), "feasibility_only": True, "held_out_skipped": True})
+        return {"n_rows": 1, "n_graphs": len(index), "feasibility_only": True, "rows_path": str(path)}
+
     candidates = candidate_features_separating(ignored_feats, followed_feats, k=n_features)
     if not candidates:
         # Fall back to any features seen in graphs
@@ -751,7 +958,6 @@ def run_ag_compute(
                 if fid and fid not in feat_meta:
                     feat_meta[fid] = {**feat, "locus": locus}
 
-    # Held-out pairs
     held = list(held_out or [])
     if not held:
         if bool(cfg.get("allow_synthetic_prompts")):
@@ -859,8 +1065,23 @@ def run_ag(
     out = Path(out)
     if resume and c.skip_if_done(out):
         return {"skipped": True, "out": str(out)}
-    n_graphs = int(cfg.get("n_graphs") or N_GRAPH_PROMPTS)
-    n_held_out = int(cfg.get("n_held_out") or HELD_OUT_PAIRS)
+    if bool(cfg.get("feasibility_only")):
+        n_graphs = min(int(cfg.get("n_graphs") or 2), 2)
+        n_held_out = 0
+    else:
+        n_graphs = int(cfg.get("n_graphs") or N_GRAPH_PROMPTS)
+        n_held_out = int(cfg.get("n_held_out") or HELD_OUT_PAIRS)
+    man_path = cfg.get("ag_input_manifest")
+    if man_path and prompts is None:
+        man_file = Path(str(man_path))
+        if not man_file.is_file():
+            raise RuntimeError(f"AG ag_input_manifest missing: {man_file}")
+        prompts, held_from_man = load_ag_input_manifest(man_file)
+        if held_out is None:
+            held_out = held_from_man
+    if bool(cfg.get("feasibility_only")) and prompts is not None:
+        prompts = list(prompts)[:n_graphs]
+        held_out = []
     plan = dry_run(n_graphs=n_graphs, n_held_out=n_held_out)
     if dry_run_only:
         return plan

@@ -340,8 +340,34 @@ def dry_run() -> dict[str, Any]:
         "transitions": [f"{a}→{b}" for a, b in TRANSITIONS],
         "tolerance": DEFAULT_TOLERANCE,
         "token_positions": {"note": "weight-space only"},
+        "execution_order": "L1n3 (or L1) fetch_heads.json → W1 CPU → W1b GPU",
+        "requires_fetch_heads": "behavioural_contrast from completed L1/L1n3",
+        "attn_geometry": olmo_attn_geometry(),
+        "qkvo_reversion_note": "W1b reverts full matrices; head-slice is a follow-up, not head causality",
         "primary_contrast": c.PRIMARY_CONTRASTS["W1"],
         "estimate": {"hours_a30": 0.0, "hours_a100": 0.0, "disk_gb": est.disk_gb, "forwards": 0, "notes": est.notes},
+    }
+
+
+def olmo_attn_geometry(model_name: str = "olmo3-7b-think") -> dict[str, int]:
+    """n_heads / n_kv_heads / hidden_size from the pinned model YAML (not guessed)."""
+    import yaml
+
+    from rc.run.model import ROOT
+
+    path = ROOT / "configs" / "models" / f"{model_name}.yaml"
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    n_heads = int(raw["n_heads"])
+    n_kv = int(raw.get("n_kv_heads") or n_heads)
+    hidden = int(raw["hidden_size"])
+    n_layers = int(raw["n_layers"])
+    return {
+        "n_heads": n_heads,
+        "n_kv_heads": n_kv,
+        "hidden_size": hidden,
+        "n_layers": n_layers,
+        "gqa": int(n_kv != n_heads),
+        "head_dim": hidden // n_heads,
     }
 
 
@@ -416,6 +442,12 @@ def resolve_olmo_fetch_heads(
             method = ""
             if isinstance(raw_payload, Mapping):
                 method = str(raw_payload.get("ranking_method") or "")
+            if method != "behavioural_contrast" and not bool(cfg.get("allow_exploratory_heads")):
+                raise MissingFetchHeadsError(
+                    f"{path} ranking_method={method!r} is not behavioural_contrast; "
+                    "W1 requires verified Olmo behavioural fetch heads from a completed L1/L1n3 run "
+                    "(set allow_exploratory_heads=true only for diagnostics)"
+                )
             src = f"{label}:{path}"
             if method:
                 src = f"{src} (ranking_method={method})"
@@ -496,8 +528,9 @@ def run_w1_compute(
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     tolerance = float(cfg.get("tolerance") or DEFAULT_TOLERANCE)
-    n_heads = int(cfg.get("n_heads") or 32)
-    n_kv_heads = int(cfg["n_kv_heads"]) if cfg.get("n_kv_heads") is not None else None
+    geom = olmo_attn_geometry(str(cfg.get("final_model") or "olmo3-7b-think"))
+    n_heads = int(cfg.get("n_heads") or geom["n_heads"])
+    n_kv_heads = int(cfg["n_kv_heads"]) if cfg.get("n_kv_heads") is not None else int(geom["n_kv_heads"])
     seed = int(cfg.get("seed") or 0)
     if fetch_heads is None:
         raise MissingFetchHeadsError(

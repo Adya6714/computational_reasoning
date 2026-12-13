@@ -100,6 +100,25 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def resolve_f5_trajectories_path(cfg: Mapping[str, Any] | None = None) -> Path | None:
+    """Resolve F5 CSV: cfg key, then ``F5_TRAJECTORIES``, then ``store/f5/...`` (portable)."""
+    import os
+
+    cfg = dict(cfg or {})
+    candidates = [
+        cfg.get("f5_trajectories") or cfg.get("trajectories_csv"),
+        os.environ.get("F5_TRAJECTORIES"),
+        "store/f5/t_f5_item_trajectories.csv",
+    ]
+    for raw in candidates:
+        if not raw:
+            continue
+        path = Path(str(raw))
+        if path.is_file():
+            return path
+    return None
+
+
 def load_f5_trajectories(path: Path | str) -> list[dict[str, Any]]:
     """Load F5 item trajectories CSV; restrict to T0–T3; verify expected transition counts."""
     import pandas as pd

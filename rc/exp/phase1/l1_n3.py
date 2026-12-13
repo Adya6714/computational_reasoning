@@ -67,11 +67,16 @@ def estimate(
     # Historical: no 3-stage labeling forwards. Fresh: +3 sequential gen/prefer passes.
     label_forwards = 0 if label_source == "historical" else n_items * 3
     discovery_forwards = 168
-    patch_forwards = n_items * (1 + 1 + n_layers + 1 + n_layers + 1)
-    forwards = label_forwards + discovery_forwards + patch_forwards
+    # Actual patch_from_cache calls (4 arms): each does clean + sham, then interventions.
+    cache_forwards = n_items * 2  # one multi-layer resid capture + one z capture
+    donor_clean = n_items
+    patch_forwards = n_items * (4 * 2 + n_layers + 1 + n_layers + 1)
+    forwards = label_forwards + discovery_forwards + donor_clean + cache_forwards + patch_forwards
     notes = [
         f"primary contrast: {c.PRIMARY_CONTRASTS['L1n3']}",
-        f"forwards≈{forwards}",
+        f"forwards≈{forwards} (discovery={discovery_forwards} donor_clean={donor_clean} "
+        f"cache={cache_forwards} patch={patch_forwards}; 4×(clean+sham) because patch_from_cache "
+        f"is invoked once per arm)",
         f"label_source={label_source}",
         "D5 discovery on family-disjoint pool (~168 items), not intervention cohort",
         "proposed cohort: 53 rebroken + 53 matched 000 (+ optional sensitivity 000)",
@@ -127,10 +132,7 @@ def _matching_exact_support(label_audit: Mapping[str, Any]) -> Any:
 
 
 def _resolve_trajectories_path(cfg: Mapping[str, Any]) -> Path | None:
-    raw = cfg.get("f5_trajectories") or cfg.get("trajectories_csv")
-    if raw:
-        return Path(str(raw))
-    return None
+    return f5.resolve_f5_trajectories_path(cfg)
 
 
 def run_l1n3_compute(
@@ -292,6 +294,7 @@ def run_l1n3_compute(
             disc_units,
             dpo_follow_by_pair=dpo_follow,
             context="L1n3_discovery",
+            ranking_population="dead",
         )
         masses = l1_mod.d5_item_masses_from_readout_rows(d5_disc_rows)
         try:
@@ -350,6 +353,15 @@ def run_l1n3_compute(
         dpo_clean[u.item_id] = float(
             mech.graded_continuations(dpo, ids, u.v, u.baseline)["log_odds_v_vs_baseline"]
         )
+    from rc.exp.phase1 import tokenizer_align as talign
+
+    recip_tok = None
+    if loaded_by_stage and "olmo3-7b-think" in loaded_by_stage:
+        recip_tok = loaded_by_stage["olmo3-7b-think"].tok
+    else:
+        recip_tok = talign.load_tokenizer_only(
+            "olmo3-7b-think", allow_download=bool(cfg.get("allow_download"))
+        )
     cache = l1_mod.cache_donor_activations(
         dpo,
         units_sel,
@@ -357,7 +369,9 @@ def run_l1n3_compute(
         layers=cache_layers,
         heads=cache_heads,
         stage="olmo3-7b-think-dpo",
+        recip_tok=recip_tok,
     )
+    recip_tok = None
     pipe.log_stage_gpu("dpo_pre_release", gpu_log, event="after_discovery_cache")
     pipe.release_owned_model(holder, "dpo", owned=owned_dpo)
     dpo = None

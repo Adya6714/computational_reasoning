@@ -179,6 +179,46 @@ def test_w1b_refuses_silent_first_n_slice():
         w1b.select_w1b_eval_units({})
 
 
+def test_w1b_primary_not_pooled_with_sensitivity(tmp_path: Path):
+    units = _units(tmp_path, n_pairs=2)
+    tagged = [
+        {
+            "unit": units[0],
+            "item_id": units[0].item_id,
+            "pair_id": units[0].pair_id,
+            "pair_role": units[0].pair_role,
+            "analysis_set": "primary",
+            "cohort_role": "primary_rebroken_dead" if units[0].pair_role == "dead" else "primary_live",
+        },
+        {
+            "unit": units[1],
+            "item_id": units[1].item_id,
+            "pair_id": units[1].pair_id,
+            "pair_role": units[1].pair_role,
+            "analysis_set": "sensitivity",
+            "cohort_role": "sensitivity_dead" if units[1].pair_role == "dead" else "sensitivity_live",
+        },
+    ]
+    final = olmo3_tiny(n_layers=2, d_model=32, n_heads=4, seed=4)
+    name, param = next(iter(final.model.named_parameters()))
+    result = w1b.run_w1b(
+        {"flagged": [name]},
+        tmp_path / "w1b_cohort",
+        device="cpu",
+        loaded_final=final,
+        dpo_state={name: param.detach().clone() * 0.0},
+        units=tagged,
+    )
+    summary = json.loads((tmp_path / "w1b_cohort" / "summary.json").read_text())
+    assert summary["sensitivity_pooled_into_primary"] is False
+    assert summary["teacher_forced_vs_generated"]["prefer_v"] == "teacher_forced"
+    rows = pd.read_parquet(tmp_path / "w1b_cohort" / "rows.parquet")
+    assert set(rows["analysis_set"]) == {"primary", "sensitivity"}
+    plan = w1b.plan_head_slice_reversion([name], [(0, 0)], n_heads=4, n_kv_heads=4)
+    assert plan["mode"] == "head_slice_followup_not_applied"
+    assert result["result"]["intervention_status"] == "ok"
+
+
 def test_w1b_cli_dry_run(tmp_path: Path):
     runner = CliRunner()
     res = runner.invoke(app, ["phase1", "w1b", "--dry-run", "--out", str(tmp_path)])

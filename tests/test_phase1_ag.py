@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -20,10 +21,72 @@ def test_feasibility_and_plan():
     assert feas["min_gpu_gb_practical"] == 80
     assert feas["min_gpu_gb_with_lazy"] == 40
     assert feas["circuit_tracer_pin"] == c.CIRCUIT_TRACER_PIN
+    assert feas["does_not_start_campaign"] is True
+    assert "--feasibility-run" in feas["feasibility_command"]
+    assert "40-graph" in feas["feasibility_command"]
     plan = ag.dry_run(n_graphs=40)
     assert plan["n_cells"] == 7  # 6 buckets + intervene
     assert plan["estimate"]["forwards"] > 0
     assert "primary_contrast" in plan
+
+
+def test_ag_cli_feasibility_prints_only(tmp_path: Path):
+    runner = CliRunner()
+    res = runner.invoke(app, ["phase1", "ag", "--feasibility", "--out", str(tmp_path / "ag")])
+    assert res.exit_code == 0, res.output
+    assert "--feasibility-run" in res.output
+    assert not (tmp_path / "ag" / "rows.parquet").exists()
+
+
+def test_build_ag_input_manifest_family_disjoint():
+    recs = []
+    follow = {}
+    for i in range(80):
+        pid = f"p{i}"
+        fam = f"fam{i}"
+        follow[pid] = 1 if i % 4 else 0
+        for role in ("dead", "live"):
+            recs.append(
+                {
+                    "pair_id": pid,
+                    "pair_role": role,
+                    "v": 7,
+                    "baseline": 1,
+                    "item": {
+                        "item_id": f"{pid}_{role}",
+                        "family_id": fam,
+                        "program": {"text": f"x={i}\nprint(x)\n"},
+                    },
+                }
+            )
+    man = ag.build_ag_input_manifest(recs, dpo_follow=follow, n_graphs=12, n_held_out=20)
+    assert man["n_graphs"] == 12
+    assert man["n_held_out"] == 20
+    assert man["family_overlap"] == []
+    assert man["synthetic"] is False
+    disc = {p["family_id"] for p in man["prompts"]}
+    held = {h["family_id"] for h in man["held_out"]}
+    assert not (disc & held)
+    assert all(h.get("dpo_follow") is not None for h in man["held_out"])
+
+
+def test_ag_feasibility_only_skips_held_out(tmp_path: Path):
+    loaded = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=2)
+    model = TinyAgModel(loaded)
+    prompts = [
+        ag.AgPrompt("p0", "short_dead", "x = 1\nprint(x)\n", "famA", {}),
+        ag.AgPrompt("p1", "short_live", "x = 2\nprint(x)\n", "famB", {}),
+    ]
+    result = ag.run_ag_compute(
+        {"n_graphs": 2, "feasibility_only": True, "device": "cpu"},
+        tmp_path / "ag_feas",
+        model=model,
+        prompts=prompts,
+        held_out=None,
+    )
+    assert result["feasibility_only"] is True
+    assert result["n_graphs"] == 2
+    assert json.loads((tmp_path / "ag_feas" / "feasibility_only.json").read_text())["held_out_skipped"] is True
 
 
 def test_feature_ranking_and_smoke(tmp_path: Path):

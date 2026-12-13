@@ -95,10 +95,13 @@ def plan_cells(*, n_pairs: int = N_PAIRS, n_layers: int = 32, top_k: int = TOP_K
 
 def estimate(*, n_pairs: int = N_PAIRS, n_layers: int = 32, n_patch_layers: int | None = None) -> c.CostEstimate:
     patch_L = int(n_patch_layers if n_patch_layers is not None else len(default_patch_layers(n_layers)))
-    n_readout = len(STAGES) * n_pairs
-    # per directed patch pair: clean+noop + resid patch per layer + head-z patch
-    n_directed = len(PATCH_PAIRS) * 2
-    forwards = n_readout * 2 + n_directed * n_pairs * (2 + patch_L + 1)
+    n_readout = n_pairs  # one D5 forward per DEAD item (LIVE excluded by default)
+    n_pairs_patch = n_pairs
+    n_transitions = len(PATCH_PAIRS)
+    # per transition: donor_clean + cache resid + cache z + 2× patch_from_cache (resid, heads)
+    # each patch_from_cache: clean + sham + interventions
+    per_item_patch = 1 + 2 + (2 + patch_L) + (2 + 1)
+    forwards = n_readout + n_transitions * n_pairs_patch * per_item_patch
     return c.cost_from_forwards(
         forwards,
         model_family_name="olmo",
@@ -254,9 +257,15 @@ def d5_readout(
     layers: Sequence[int] | None = None,
     dpo_follow_by_pair: Mapping[str, int] | None = None,
     context: str = "d5_readout",
+    ranking_population: str = "dead",
 ) -> list[dict[str, Any]]:
     """Attention mass answer→assign literal with explicit DPO-era follow labels.
 
+    ``ranking_population='dead'`` (production default): LIVE units are skipped so they
+    cannot enter the behavioural contrast as followed=True. LIVE remains available for
+    intervention/preservation evaluation on a separate path.
+
+    ``ranking_population='all'`` is the legacy behaviour (LIVE counted as followed).
     DEAD units require historical ``dpo_follow_by_pair`` or observed ``gen_value``.
     Missing labels must not be treated as ignored (fail closed).
     """
@@ -270,8 +279,13 @@ def d5_readout(
     layers = list(layers) if layers is not None else list(range(max(0, loaded.n_layers - 8), loaded.n_layers))
     rows: list[dict[str, Any]] = []
     missing_gen: list[str] = []
+    pop = str(ranking_population or "dead").lower()
+    if pop not in {"dead", "all"}:
+        raise pipe.L1PipelineError(f"unknown d5 ranking_population={ranking_population!r}")
     for unit in units:
         if str(unit.pair_role) == "live":
+            if pop == "dead":
+                continue
             followed = True
         elif dpo_follow_by_pair is not None:
             followed = d5disc.follow_label_for_unit(unit, dpo_follow_by_pair, context=context)
@@ -575,22 +589,67 @@ def run_l1_compute(
             resolve_model_yaml_snapshot(name, allow_download=bool(cfg.get("allow_download")))
     loaded, owned = load_stage(readout_stage)
     holder["readout"] = loaded
-    d5_follow = None
-    if cfg.get("f5_trajectories"):
-        from rc.exp.phase1 import l1_d5_discovery as d5disc
+    from rc.exp.phase1 import l1_d5_discovery as d5disc
+    from rc.exp.phase1 import l1_n3_f5 as f5mod
 
-        d5_follow = d5disc.load_dpo_follow_by_pair_id(str(cfg["f5_trajectories"]))
+    ranking_pop = str(cfg.get("d5_ranking_population") or "dead")
+    disc_mode = str(cfg.get("d5_discovery_mode") or "in_sample")
+    traj = f5mod.resolve_f5_trajectories_path(cfg)
+    d5_follow = d5disc.load_dpo_follow_by_pair_id(traj) if traj is not None else None
+    eval_fams = {str(u.family_id) for u in units}
+    eval_items = {str(u.item_id) for u in units}
+    disc_units = list(units)
+    disc_audit: dict[str, Any] = {
+        "ranking_population": ranking_pop,
+        "d5_discovery_mode": disc_mode,
+        "limitation": (
+            "in_sample ranking uses evaluation DEAD items (not a held-out causal claim for heads). "
+            "family_disjoint requires leftover families; if L1 eval covers all T0–T3 families, "
+            "use L1n3 fetch_heads.json instead."
+        ),
+    }
+    if disc_mode == "family_disjoint":
+        if traj is None:
+            raise pipe.L1PipelineError("d5_discovery_mode=family_disjoint requires f5_trajectories")
+        items_path = Path(str(cfg.get("items") or "store/exec_status_v3"))
+        all_units = repr_mod.units_from_records(mech.load_exec_records(items_path), set_name="v3")
+        disc_units, pool_audit = d5disc.build_discovery_pool(
+            all_units,
+            trajectories_csv=traj,
+            evaluation_family_ids=eval_fams,
+            evaluation_item_ids=eval_items,
+        )
+        disc_audit["pool"] = pool_audit
     d5_rows = d5_readout(
         loaded,
-        units,
+        disc_units,
         dpo_follow_by_pair=d5_follow,
         context=f"L1 D5 readout ({readout_stage})",
+        ranking_population=ranking_pop,
     )
+    disc_ids = {str(r["item_id"]) for r in d5_rows}
+    disc_audit["n_d5_rows"] = len(d5_rows)
+    disc_audit["n_d5_dead_items"] = len({r["item_id"] for r in d5_rows if r.get("pair_role") == "dead"})
+    disc_audit["n_d5_live_items"] = len({r["item_id"] for r in d5_rows if r.get("pair_role") == "live"})
+    disc_audit["evaluation_item_overlap"] = sorted(disc_ids & eval_items)
+    disc_audit["evaluation_item_overlap_count"] = len(disc_ids & eval_items)
+    c.write_json(out / "discovery_audit.json", disc_audit)
     tops = pipe.require_fetch_heads(
         rank_fetch_heads(d5_rows, top_k=int(cfg.get("top_k") or TOP_K_HEADS)),
         context=f"L1 D5 readout ({readout_stage})",
     )
-    c.write_json(out / "fetch_heads.json", {"heads": tops, "stage": readout_stage, "n_d5_rows": len(d5_rows)})
+    ranking_method = "behavioural_contrast"
+    c.write_json(
+        out / "fetch_heads.json",
+        {
+            "heads": tops,
+            "stage": readout_stage,
+            "n_d5_rows": len(d5_rows),
+            "ranking_method": ranking_method,
+            "ranking_population": ranking_pop,
+            "d5_discovery_mode": disc_mode,
+        },
+    )
     heads = [(int(h["layer"]), int(h["head"])) for h in tops]
     n_model_layers = int(loaded.n_layers)
     patch_layers = resolve_patch_layers(cfg, n_model_layers)
@@ -626,9 +685,22 @@ def run_l1_compute(
             ids = list(encode(donor.tok, text))
             g = mech.graded_continuations(donor, ids, u.v, u.baseline)
             donor_clean[u.item_id] = float(g["log_odds_v_vs_baseline"])
+        from rc.exp.phase1 import tokenizer_align as talign
+
+        if loaded_by_stage and dst in loaded_by_stage:
+            recip_tok = loaded_by_stage[dst].tok
+        else:
+            recip_tok = talign.load_tokenizer_only(dst, allow_download=bool(cfg.get("allow_download")))
         cache_dir = cache_donor_activations(
-            donor, donor_units, cache_root / f"{src}_to_{dst}", layers=d_layers, heads=d_heads, stage=src
+            donor,
+            donor_units,
+            cache_root / f"{src}_to_{dst}",
+            layers=d_layers,
+            heads=d_heads,
+            stage=src,
+            recip_tok=recip_tok,
         )
+        recip_tok = None
         if owned_d:
             pipe.release_owned_model(holder, "donor", owned=True)
         else:

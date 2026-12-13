@@ -129,8 +129,52 @@ def ag_cmd(
     dry_run: DryOpt = False,
     resume: ResumeOpt = False,
     device: DeviceOpt = None,
+    feasibility: Annotated[
+        bool,
+        typer.Option("--feasibility", help="Print install/VRAM/1–2 graph probe command; does not run AG."),
+    ] = False,
+    feasibility_run: Annotated[
+        bool,
+        typer.Option(
+            "--feasibility-run",
+            help="Run 1–2 graph GPU probe only. Never the 40-graph / 160-held-out campaign.",
+        ),
+    ] = False,
+    prepare_manifest: Annotated[
+        bool,
+        typer.Option("--prepare-manifest", help="Write family-disjoint 40/160 input manifest from real stores."),
+    ] = False,
 ) -> None:
-    result = ag.run_ag(_cfg(config), out, dry_run_only=dry_run, resume=resume, device=device)
+    cfg = _cfg(config)
+    if prepare_manifest:
+        from rc.exp.e0_competence import load_records
+        from rc.exp.phase1 import l1_d5_discovery as d5disc
+        from rc.exp.phase1 import l1_n3_f5 as f5
+
+        items = cfg.get("items") or cfg.get("exec_items") or "store/exec_status_v3"
+        traj = f5.resolve_f5_trajectories_path(cfg)
+        if traj is None:
+            raise typer.BadParameter("prepare-manifest requires f5_trajectories or F5_TRAJECTORIES")
+        recs = load_records(items)
+        follow = d5disc.load_dpo_follow_by_pair_id(traj)
+        man = ag.build_ag_input_manifest(recs, dpo_follow=follow)
+        out.mkdir(parents=True, exist_ok=True)
+        dest = out / "ag_input_manifest.json"
+        dest.write_text(json.dumps(man, indent=2) + "\n", encoding="utf-8")
+        typer.echo(json.dumps({"wrote": str(dest), "n_graphs": man["n_graphs"], "n_held_out": man["n_held_out"], "family_overlap": man["family_overlap"]}, indent=2))
+        return
+    if feasibility:
+        typer.echo(ag.gpu_feasibility_command())
+        return
+    if feasibility_run:
+        cfg = {
+            **cfg,
+            "feasibility_only": True,
+            "n_graphs": 2,
+            "n_held_out": 0,
+            "allow_synthetic_prompts": False,
+        }
+    result = ag.run_ag(cfg, out, dry_run_only=dry_run, resume=resume, device=device)
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 
 

@@ -31,7 +31,9 @@ def test_plan_proposed_cohort():
     assert plan["proposed_cohort"]["n_primary"] == 106
     assert plan["expected_f5_transition_counts"]["101"] == 53
     assert plan["expected_f5_transition_counts"]["000"] == 70
-    assert plan["estimate"]["forwards"] > 0
+    n = plan["proposed_cohort"]["n_with_sensitivity"]
+    assert n == 123
+    assert plan["estimate"]["forwards"] == 168 + n + n * 2 + n * (4 * 2 + 16 + 1 + 16 + 1)
 
 
 def test_l1n3_tiny_e2e(tmp_path: Path):

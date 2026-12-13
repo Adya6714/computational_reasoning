@@ -109,6 +109,26 @@ def item_alignment_payload(tok, unit) -> dict[str, Any]:
     }
 
 
+def load_tokenizer_only(model_name: str, *, allow_download: bool = False):
+    """Load the pinned tokenizer without model weights (no 7B RAM)."""
+    from transformers import AutoTokenizer
+
+    from rc.run.model import load_cfg
+
+    cfg = load_cfg(model_name)
+    try:
+        return AutoTokenizer.from_pretrained(
+            cfg.hf_id,
+            revision=cfg.tokenizer_revision,
+            local_files_only=not allow_download,
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"tokenizer-only load failed for {model_name} "
+            f"({cfg.hf_id}@{cfg.tokenizer_revision}); refusing to load 7B weights as a substitute. {exc}"
+        ) from exc
+
+
 def assert_tokenizers_content_compatible(donor_tok, recip_tok, *, error_cls: type[Exception]) -> None:
     a = tokenizer_content_fingerprint(donor_tok)
     b = tokenizer_content_fingerprint(recip_tok)

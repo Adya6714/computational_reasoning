@@ -46,6 +46,22 @@ class _VocabTok:
         return {"input_ids": ids or [self.bos_token_id]}
 
 
+def test_load_tokenizer_only_does_not_load_weights(monkeypatch):
+    calls: list[tuple] = []
+
+    class _Tok:
+        name_or_path = "tok-only"
+
+    def fake_from_pretrained(hf_id, revision=None, local_files_only=True, **_kw):
+        calls.append((hf_id, revision, local_files_only))
+        return _Tok()
+
+    monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained", fake_from_pretrained)
+    tok = talign.load_tokenizer_only("olmo3-7b-think", allow_download=False)
+    assert tok is not None
+    assert calls and calls[0][2] is True
+
+
 def test_content_fingerprint_ignores_repository_name():
     a = talign.tokenizer_content_fingerprint(_VocabTok("org/checkpoint-dpo"))
     b = talign.tokenizer_content_fingerprint(_VocabTok("org/checkpoint-final"))

@@ -106,9 +106,10 @@ def test_expected_intervention_row_counts_dry_run():
     plan = l1_n3.dry_run(include_sensitivity=True)
     n = plan["proposed_cohort"]["n_with_sensitivity"]
     assert n == 123
-    assert plan["estimate"]["forwards"] == 168 + n * (1 + 1 + 16 + 1 + 16 + 1)
-    # 123 items × 16 layers × 2 resid arms + 123 × 2 head arms
+    # rows: 123 × 16 × 2 resid + 123 × 2 heads = 4182
     assert 123 * 16 * 2 + 123 * 2 == 4182
+    # forwards: discovery + donor_clean + cache(resid+z) + 4 arms × (clean+sham) + interventions
+    assert plan["estimate"]["forwards"] == 168 + n + n * 2 + n * (4 * 2 + 16 + 1 + 16 + 1)
 
 
 def test_matching_subset_keeps_paired_rebroken_only():
