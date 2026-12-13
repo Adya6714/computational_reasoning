@@ -34,36 +34,50 @@ def plan_cells(*, models: Sequence[str], n_per_cell: int = c.R1_PAIRS_PER_CELL) 
     return cells
 
 
-def estimate(*, n_models: int = 4, n_per_cell: int = c.R1_PAIRS_PER_CELL) -> c.CostEstimate:
+def estimate(
+    *,
+    n_models: int = 4,
+    n_per_cell: int = c.R1_PAIRS_PER_CELL,
+    model_family_name: str = "qwen",
+) -> c.CostEstimate:
     n_pairs = len(c.R1_TIERS) * len(c.R1_ARMS) * len(c.R1_K_VALUES) * n_per_cell
     forwards = n_models * n_pairs * 2
     return c.cost_from_forwards(
         forwards,
-        sec_per_forward_a100=0.25,
+        model_family_name=model_family_name,
         disk_gb=0.5,
         notes=[
             f"primary contrast: {c.PRIMARY_CONTRASTS['R1']}",
+            f"family={model_family_name}",
             f"forwards≈{forwards}",
         ],
     )
 
 
+def estimate_by_family(*, n_per_cell: int = c.R1_PAIRS_PER_CELL) -> dict[str, Any]:
+    """Separate R1 costs for Qwen size sweep vs Olmo stage pair."""
+    qwen = estimate(n_models=len(QWEN_MODELS), n_per_cell=n_per_cell, model_family_name="qwen")
+    olmo = estimate(n_models=len(OLMO_MODELS), n_per_cell=n_per_cell, model_family_name="olmo")
+    return {
+        "qwen_sizes": {**c.estimate_dict(qwen), "models": list(QWEN_MODELS)},
+        "olmo_stages": {**c.estimate_dict(olmo), "models": list(OLMO_MODELS)},
+    }
+
+
 def dry_run(*, models: Sequence[str] = QWEN_MODELS, n_per_cell: int = c.R1_PAIRS_PER_CELL) -> dict[str, Any]:
     cells = plan_cells(models=models, n_per_cell=n_per_cell)
     base = gen.dry_run(n_per_cell=n_per_cell)
-    est = estimate(n_models=len(models), n_per_cell=n_per_cell)
+    family = c.model_family(models[0] if models else "qwen")
+    est = estimate(n_models=len(models), n_per_cell=n_per_cell, model_family_name=family)
+    by_family = estimate_by_family(n_per_cell=n_per_cell)
     return {
         **base,
         "n_cells": len(cells),
         "cells": c.cells_as_dicts(cells),
         "models": list(models),
-        "estimate": {
-            "hours_a30": est.hours_a30,
-            "hours_a100": est.hours_a100,
-            "rupees_a30_gst": est.rupees_a30_gst,
-            "rupees_a100_gst": est.rupees_a100_gst,
-            "forwards": est.forwards,
-        },
+        "model_family": family,
+        "estimate": c.estimate_dict(est),
+        "estimate_by_family": by_family,
     }
 
 
@@ -254,5 +268,14 @@ def run_r1(
         records=records,
         n_per_cell=n_per_cell,
     )
-    c.finish_step(out, manifest, experiment="R1", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    fam = c.model_family(models[0] if models else "qwen")
+    c.finish_step(
+        out,
+        manifest,
+        experiment="R1",
+        gpu_seconds=float(result.get("gpu_seconds") or 0.0),
+        forwards=int(result.get("n_rows") or 0),
+        model=str(models[0]) if models else None,
+        model_family_name=fam,
+    )
     return {"out": str(out), "plan": plan, "result": result}

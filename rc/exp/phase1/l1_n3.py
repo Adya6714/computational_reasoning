@@ -54,10 +54,12 @@ def plan_cells(*, n_items: int = N_ITEMS, n_layers: int = 16) -> list[c.Cell]:
 def estimate(*, n_items: int = N_ITEMS, n_layers: int = 16) -> c.CostEstimate:
     # donor cache + recipient patches for 3 arms
     forwards = n_items * (2 + n_layers + 2 + 2)
-    return c.cost_from_forwards(forwards, disk_gb=30.0, notes=[
-        f"primary contrast: {c.PRIMARY_CONTRASTS['L1n3']}", f"forwards≈{forwards}",
-    ])
-
+    return c.cost_from_forwards(
+        forwards,
+        model_family_name="olmo",
+        disk_gb=30.0,
+        notes=[f"primary contrast: {c.PRIMARY_CONTRASTS['L1n3']}", f"forwards≈{forwards}"],
+    )
 
 def dry_run(**kwargs: Any) -> dict[str, Any]:
     cells = plan_cells()
@@ -111,6 +113,7 @@ def run_l1n3_compute(
     if not tops:
         tops = [{"layer": 0, "head": 0, "delta": 0.0, "label": "L0H0"}]
     heads = [(int(h["layer"]), int(h["head"])) for h in tops]
+    c.write_json(out / "fetch_heads.json", {"heads": tops, "stage": "olmo3-7b-think-dpo", "source": "L1n3"})
     patch_layers = l1_mod.resolve_patch_layers(cfg, dpo.n_layers)
     # DPO clean metrics
     dpo_clean = {}
@@ -220,5 +223,12 @@ def run_l1n3(
         cfg, out, device=device_s, loaded_by_stage=loaded_by_stage, units=units,
         n_items=int(cfg.get("n_items") or N_ITEMS),
     )
-    c.finish_step(out, manifest, experiment="L1n3", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    c.finish_step(
+        out,
+        manifest,
+        experiment="L1n3",
+        gpu_seconds=float(result.get("gpu_seconds") or 0.0),
+        forwards=int(result.get("n_rows") or 0),
+        model_family_name="olmo",
+    )
     return {"out": str(out), "plan": plan, "result": result}

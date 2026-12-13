@@ -16,10 +16,13 @@ from rc.common.manifest import git_commit
 
 SUMS_NAME = "SHA256SUMS"
 SANITY_TOLERANCE = 0.02
+# JarvisLabs on-demand rates already include GST (do not multiply by 1.18 again).
 A30_RUPEES_PER_HOUR = 38.88
 A100_RUPEES_PER_HOUR = 84.24
-GST = 0.18
+GST = 0.18  # documented only; rates above are GST-inclusive
 CIRCUIT_TRACER_PIN = "0.5.5"
+G1B_N_RANDOM_ALLOWED = (10, 20)
+G1B_N_RANDOM_DEFAULT = 20  # PI chooses 10 or 20 via config n_random_sets
 
 G1_FETCH_HEADS: tuple[tuple[int, int], ...] = (
     (23, 5),
@@ -95,46 +98,138 @@ class CostEstimate:
         out = [
             f"forwards={self.forwards} disk≈{self.disk_gb:.1f} GB",
             (
-                f"A30: {self.hours_a30:.2f} h → Rs {self.hours_a30 * A30_RUPEES_PER_HOUR:.0f} "
-                f"+18% GST = Rs {self.rupees_a30_gst:.0f} (Rs {A30_RUPEES_PER_HOUR}/h)"
+                f"A30: {self.hours_a30:.2f} h → Rs {self.rupees_a30_gst:.0f} "
+                f"(Rs {A30_RUPEES_PER_HOUR}/h GST-inclusive)"
             ),
             (
-                f"A100: {self.hours_a100:.2f} h → Rs {self.hours_a100 * A100_RUPEES_PER_HOUR:.0f} "
-                f"+18% GST = Rs {self.rupees_a100_gst:.0f} (Rs {A100_RUPEES_PER_HOUR}/h)"
+                f"A100: {self.hours_a100:.2f} h → Rs {self.rupees_a100_gst:.0f} "
+                f"(Rs {A100_RUPEES_PER_HOUR}/h GST-inclusive)"
             ),
         ]
         out.extend(self.notes)
         return out
 
 
-# Measured on A100 40GB: G1 320 pairs × 5 layers finished in 9 min → 9600 forwards.
+# Measured on A100 40GB: G1 320 pairs × 5 layers finished in 9 min → 9600 forwards (Qwen3-4B).
 MEASURED_G1_FORWARDS = 9600
 MEASURED_G1_MINUTES_A100 = 9.0
-SEC_PER_FORWARD_A100_MEASURED = (MEASURED_G1_MINUTES_A100 * 60.0) / MEASURED_G1_FORWARDS  # 0.05625
+SEC_PER_FORWARD_QWEN3_4B = (MEASURED_G1_MINUTES_A100 * 60.0) / MEASURED_G1_FORWARDS  # 0.05625
+OLMO_VS_QWEN_SEC_FACTOR = 1.8  # until Olmo wall-clock is measured
+SEC_PER_FORWARD_OLMO3_7B = SEC_PER_FORWARD_QWEN3_4B * OLMO_VS_QWEN_SEC_FACTOR
+# Back-compat alias (Qwen3-4B measured).
+SEC_PER_FORWARD_A100_MEASURED = SEC_PER_FORWARD_QWEN3_4B
+
+
+def model_family(model: str | None) -> str:
+    name = str(model or "").lower()
+    if "olmo" in name:
+        return "olmo"
+    return "qwen"
+
+
+def sec_per_forward_for_family(family: str) -> float:
+    key = str(family).lower()
+    if key in ("olmo", "olmo3", "olmo3-7b"):
+        return SEC_PER_FORWARD_OLMO3_7B
+    if key in ("qwen", "qwen3", "qwen3-4b"):
+        return SEC_PER_FORWARD_QWEN3_4B
+    raise ValueError(f"unknown model family {family!r}; expected qwen or olmo")
+
+
+def sec_per_forward_for_model(model: str) -> float:
+    return sec_per_forward_for_family(model_family(model))
+
+
+def estimate_dict(est: CostEstimate) -> dict[str, Any]:
+    return {
+        "hours_a30": est.hours_a30,
+        "hours_a100": est.hours_a100,
+        "rupees_a30_gst": est.rupees_a30_gst,
+        "rupees_a100_gst": est.rupees_a100_gst,
+        "forwards": est.forwards,
+        "disk_gb": est.disk_gb,
+        "notes": list(est.notes),
+    }
 
 
 def cost_from_forwards(
     forwards: int,
     *,
     sec_per_forward_a100: float | None = None,
+    model_family_name: str | None = None,
+    model: str | None = None,
     a30_slowdown: float = 1.8,
     setup_hours: float = 0.25,
     disk_gb: float = 0.0,
     notes: Sequence[str] | None = None,
 ) -> CostEstimate:
     if sec_per_forward_a100 is None:
-        sec_per_forward_a100 = SEC_PER_FORWARD_A100_MEASURED
+        if model_family_name is not None:
+            sec_per_forward_a100 = sec_per_forward_for_family(model_family_name)
+        elif model is not None:
+            sec_per_forward_a100 = sec_per_forward_for_model(model)
+        else:
+            sec_per_forward_a100 = SEC_PER_FORWARD_QWEN3_4B
     hours_a100 = setup_hours + forwards * sec_per_forward_a100 / 3600.0
     hours_a30 = setup_hours + forwards * sec_per_forward_a100 * a30_slowdown / 3600.0
+    note_list = list(notes or ())
+    note_list.append(f"sec/forward_a100={sec_per_forward_a100:.5f} (rates GST-inclusive)")
     return CostEstimate(
         hours_a30=hours_a30,
         hours_a100=hours_a100,
-        rupees_a30_gst=hours_a30 * A30_RUPEES_PER_HOUR * (1.0 + GST),
-        rupees_a100_gst=hours_a100 * A100_RUPEES_PER_HOUR * (1.0 + GST),
+        # Field names keep `_gst` suffix for API stability; values use GST-inclusive rates.
+        rupees_a30_gst=hours_a30 * A30_RUPEES_PER_HOUR,
+        rupees_a100_gst=hours_a100 * A100_RUPEES_PER_HOUR,
         forwards=int(forwards),
         disk_gb=float(disk_gb),
-        notes=list(notes or ()),
+        notes=note_list,
     )
+
+
+def resolve_g1b_n_random_sets(cfg: Mapping[str, Any] | None = None) -> int:
+    raw = G1B_N_RANDOM_DEFAULT if not cfg else cfg.get("n_random_sets", G1B_N_RANDOM_DEFAULT)
+    n = int(raw if raw is not None else G1B_N_RANDOM_DEFAULT)
+    if n not in G1B_N_RANDOM_ALLOWED:
+        raise ValueError(
+            f"G1b n_random_sets must be one of {G1B_N_RANDOM_ALLOWED} (PI chooses); got {n}"
+        )
+    return n
+
+
+def stamp_measured_timing(
+    out: Path,
+    *,
+    gpu_seconds: float,
+    forwards: int | None = None,
+    model: str | None = None,
+    model_family_name: str | None = None,
+) -> dict[str, Any]:
+    """Merge measured sec/forward into summary.json for later cost estimates."""
+    out = Path(out)
+    path = out / "summary.json"
+    summary: dict[str, Any] = {}
+    if path.is_file():
+        summary = json.loads(path.read_text(encoding="utf-8"))
+    timing: dict[str, Any] = {
+        "gpu_seconds": float(gpu_seconds),
+        "forwards": int(forwards) if forwards is not None else summary.get("forwards"),
+    }
+    n_fwd = timing["forwards"]
+    if n_fwd and int(n_fwd) > 0 and float(gpu_seconds) > 0:
+        timing["measured_sec_per_forward"] = float(gpu_seconds) / float(n_fwd)
+    else:
+        timing["measured_sec_per_forward"] = None
+    fam = model_family_name or (model_family(model) if model else summary.get("model_family"))
+    if fam:
+        timing["model_family"] = fam
+        timing["assumed_sec_per_forward"] = sec_per_forward_for_family(str(fam))
+    if model:
+        timing["model"] = model
+    summary["timing"] = timing
+    if timing.get("measured_sec_per_forward") is not None:
+        summary["measured_sec_per_forward"] = timing["measured_sec_per_forward"]
+    write_json(out / "summary.json", summary)
+    return timing
 
 
 def have_sums(out: Path) -> bool:
@@ -320,13 +415,23 @@ def finish_step(
     *,
     experiment: str,
     gpu_seconds: float = 0.0,
+    forwards: int | None = None,
+    model: str | None = None,
+    model_family_name: str | None = None,
     rupees_per_hour: float = A100_RUPEES_PER_HOUR,
     required: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, int]:
-    """Validate result files, stamp the manifest, write SHA256SUMS. Never marks success on empty stubs."""
+    """Validate result files, stamp timing + manifest, write SHA256SUMS. Never marks success on empty stubs."""
     from rc.common.manifest import finish_manifest
 
     counts = assert_results(out, experiment, required)
+    stamp_measured_timing(
+        out,
+        gpu_seconds=gpu_seconds,
+        forwards=forwards,
+        model=model,
+        model_family_name=model_family_name,
+    )
     finish_manifest(manifest_path, gpu_seconds=gpu_seconds, rupees_per_gpu_hour=rupees_per_hour)
     write_sums(out)
     return counts

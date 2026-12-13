@@ -31,7 +31,7 @@ def test_g2n1_tiny_e2e(tmp_path: Path):
         mech.load_exec_records(store), set_name="v3"
     )
     loaded = qwen3_tiny(n_layers=4, d_model=32, n_heads=4, n_kv=2, seed=2)
-    result = g2_n1.run_g2n1(
+    g2_n1.run_g2n1(
         {"n_fit": 4, "max_eval": 2, "seed": 0},
         tmp_path / "g2n1",
         loaded=loaded,

@@ -42,6 +42,7 @@ def test_runner_scripts_exist_and_end_flag_pattern():
     assert 'STEPS="${STEPS:-' in olmo
     assert "g1b" in qwen and "g2n1" in qwen and "r1nl_qwen" in qwen
     assert "l1n3" in olmo and "w1b" in olmo and "r1nl_olmo" in olmo
+    assert "refusing Qwen G1 fallback" in olmo
     assert "df -h /home" in qwen and "df -h /home" in olmo
     assert "nvidia-smi" in qwen and "nvidia-smi" in olmo
     assert "result_ok" in qwen and "result_ok" in olmo
@@ -58,6 +59,10 @@ def test_campaign_configs_exist():
         path = ROOT / "configs" / "campaigns" / name
         assert path.is_file()
         text = path.read_text(encoding="utf-8")
-        assert "gst: 0.18" in text
+        assert "rates_include_gst: true" in text
+        assert "a100_rupees_per_hour: 84.24" in text
     qwen = (ROOT / "configs" / "campaigns" / "phase1_qwen.yaml").read_text(encoding="utf-8")
     assert "n_pairs: 320" in qwen
+    assert "n_random_sets: 20" in qwen
+    olmo = (ROOT / "configs" / "campaigns" / "phase1_olmo.yaml").read_text(encoding="utf-8")
+    assert "l1n3_out:" in olmo

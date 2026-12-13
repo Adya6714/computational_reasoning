@@ -259,6 +259,80 @@ def dry_run() -> dict[str, Any]:
     }
 
 
+class MissingFetchHeadsError(RuntimeError):
+    """W1 requires Olmo-ranked fetch heads from L1 or L1n3 — never Qwen G1 heads."""
+
+
+def parse_fetch_heads_payload(raw: Any) -> list[tuple[int, int]]:
+    heads = raw.get("heads") if isinstance(raw, Mapping) else raw
+    if not heads:
+        return []
+    out: list[tuple[int, int]] = []
+    for h in heads:
+        if isinstance(h, Mapping):
+            out.append((int(h["layer"]), int(h["head"])))
+        elif isinstance(h, (list, tuple)) and len(h) >= 2:
+            out.append((int(h[0]), int(h[1])))
+        else:
+            raise ValueError(f"unrecognised fetch-head entry {h!r}")
+    return out
+
+
+def resolve_olmo_fetch_heads(
+    cfg: Mapping[str, Any] | None = None,
+    *,
+    fetch_heads_path: Path | None = None,
+    fetch_heads: Sequence[tuple[int, int]] | None = None,
+) -> tuple[list[tuple[int, int]], str]:
+    """Resolve Olmo fetch heads: explicit → L1 → L1n3 → fail closed (never G1_FETCH_HEADS)."""
+    if fetch_heads is not None:
+        heads = [(int(L), int(H)) for L, H in fetch_heads]
+        if heads:
+            return heads, "explicit"
+    cfg = dict(cfg or {})
+    candidates: list[tuple[str, Path]] = []
+    if fetch_heads_path is not None:
+        candidates.append(("cli", Path(fetch_heads_path)))
+    for key, label in (
+        ("fetch_heads_path", "cfg.fetch_heads_path"),
+        ("l1_fetch_heads", "cfg.l1_fetch_heads"),
+        ("l1_out", "L1"),
+        ("l1n3_out", "L1n3"),
+    ):
+        raw = cfg.get(key)
+        if not raw:
+            continue
+        path = Path(str(raw))
+        if key in ("l1_out", "l1n3_out"):
+            path = path / "fetch_heads.json"
+        candidates.append((label, path))
+    # Default sibling run dirs only when cfg did not name L1/L1n3 outs (production runner).
+    if not any(cfg.get(k) for k in ("l1_out", "l1n3_out", "fetch_heads_path", "l1_fetch_heads")) and fetch_heads_path is None:
+        for label, rel in (
+            ("L1", "store/runs/phase1_l1/fetch_heads.json"),
+            ("L1n3", "store/runs/phase1_l1n3/fetch_heads.json"),
+        ):
+            candidates.append((label, Path(rel)))
+
+    seen: set[str] = set()
+    tried: list[str] = []
+    for label, path in candidates:
+        key = str(path.resolve()) if path.exists() else str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        tried.append(f"{label}:{path}")
+        if not path.is_file():
+            continue
+        heads = parse_fetch_heads_payload(json_load(path))
+        if heads:
+            return heads, f"{label}:{path}"
+    raise MissingFetchHeadsError(
+        "W1 needs Olmo fetch heads from L1 fetch_heads.json or L1n3 ranked heads; "
+        "refusing Qwen G1_FETCH_HEADS fallback. Tried: " + "; ".join(tried)
+    )
+
+
 def run_cpu_smoke(out: Path, *, fetch_heads: Sequence[tuple[int, int]] | None = None) -> dict[str, Any]:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -285,7 +359,8 @@ def run_cpu_smoke(out: Path, *, fetch_heads: Sequence[tuple[int, int]] | None = 
     delta_dpo = {k: dpo[k] - sft[k] for k in sft}
     delta_rlvr = {k: final[k] - dpo[k] for k in sft}
     cosines = {k: cosine_delta(delta_dpo[k], delta_rlvr[k]) for k in sft}
-    fetch = list(fetch_heads or c.G1_FETCH_HEADS[:3])
+    # Smoke only: synthetic Olmo-shaped heads (not production G1 Qwen heads).
+    fetch = list(fetch_heads or [(18, 0), (20, 1), (22, 2)])
     head_deltas = {(20, h): float(h + 1) for h in range(8)}
     head_deltas[fetch[0]] = 100.0
     overlap = fetch_head_overlap(head_deltas, fetch, top_frac=0.25)
@@ -350,7 +425,13 @@ def run_w1_compute(
     dpo_delta = deltas_by_transition.get("sft→dpo") or {}
     rlvr_delta = deltas_by_transition.get("dpo→rlvr_0825") or {}
     final_delta = deltas_by_transition.get("rlvr_0825→final") or {}
-    fetch = list(fetch_heads or c.G1_FETCH_HEADS)
+    if fetch_heads is None:
+        raise MissingFetchHeadsError(
+            "run_w1_compute requires fetch_heads from L1/L1n3; refusing G1_FETCH_HEADS fallback"
+        )
+    fetch = [(int(L), int(H)) for L, H in fetch_heads]
+    if not fetch:
+        raise MissingFetchHeadsError("fetch_heads list is empty")
     cosines = {}
     sparse_rows: list[dict[str, Any]] = []
     flagged_matrices: list[str] = []
@@ -424,6 +505,7 @@ def run_w1(
     dry_run_only: bool = False,
     resume: bool = False,
     fetch_heads_path: Path | None = None,
+    fetch_heads: Sequence[tuple[int, int]] | None = None,
     weight_roots: Mapping[str, Path] | None = None,
     state_dicts: Mapping[str, Mapping[str, np.ndarray]] | None = None,
 ) -> dict[str, Any]:
@@ -447,14 +529,15 @@ def run_w1(
     except DirtyTreeError:
         raise
     c.write_json(out / "plan.json", plan)
-    fetch_heads = list(c.G1_FETCH_HEADS)
-    if fetch_heads_path and Path(fetch_heads_path).is_file():
-        raw = json_load(Path(fetch_heads_path))
-        heads = raw.get("heads") or raw
-        fetch_heads = [(int(h["layer"]), int(h["head"])) for h in heads]
-    result = run_w1_compute(cfg, out, weight_roots=weight_roots, fetch_heads=fetch_heads, state_dicts=state_dicts)
-    c.finish_step(out, manifest, experiment="W1", gpu_seconds=0.0)
-    return {"out": str(out), "plan": plan, "result": result}
+    heads, source = resolve_olmo_fetch_heads(cfg, fetch_heads_path=fetch_heads_path, fetch_heads=fetch_heads)
+    result = run_w1_compute(cfg, out, weight_roots=weight_roots, fetch_heads=heads, state_dicts=state_dicts)
+    summary_path = out / "summary.json"
+    if summary_path.is_file():
+        summary = json_load(summary_path)
+        summary["fetch_heads_source"] = source
+        c.write_json(summary_path, summary)
+    c.finish_step(out, manifest, experiment="W1", gpu_seconds=0.0, forwards=0, model_family_name="olmo")
+    return {"out": str(out), "plan": plan, "result": result, "fetch_heads_source": source}
 
 
 def json_load(path: Path) -> Any:

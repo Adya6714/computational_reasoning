@@ -106,9 +106,11 @@ def plan_cells(*, n_eval: int = 40) -> list[c.Cell]:
 
 def estimate(*, n_eval: int = 40) -> c.CostEstimate:
     forwards = N_FIT * 4 + n_eval * len(STEER_LAYERS) * (1 + len(ALPHAS) * 3)
-    return c.cost_from_forwards(forwards, notes=[
-        f"primary contrast: {c.PRIMARY_CONTRASTS['G2n1']}", f"forwards≈{forwards}",
-    ])
+    return c.cost_from_forwards(
+        forwards,
+        model_family_name="qwen",
+        notes=[f"primary contrast: {c.PRIMARY_CONTRASTS['G2n1']}", f"forwards≈{forwards}"],
+    )
 
 
 def dry_run(**kwargs: Any) -> dict[str, Any]:
@@ -159,7 +161,8 @@ def run_g2n1_compute(
     cosines: dict[str, Any] = {}
 
     for layer in layers:
-        live_acts, dead_acts = [], []
+        live_acts: list[np.ndarray] = []
+        dead_acts: list[np.ndarray] = []
         for u in fit_units:
             if u.pair_role not in ("live", "dead"):
                 continue
@@ -243,5 +246,5 @@ def run_g2n1(
 
         loaded = e2.load_model({**dict(cfg), "model": cfg.get("model") or "qwen3-4b", "device": device_s})
     result = run_g2n1_compute(cfg, out, loaded=loaded, status_units=units)
-    c.finish_step(out, manifest, experiment="G2n1", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    c.finish_step(out, manifest, experiment="G2n1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
     return {"out": str(out), "plan": plan, "result": result}

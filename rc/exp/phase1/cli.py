@@ -77,8 +77,16 @@ def plan_cmd(
         if est:
             typer.echo(
                 f"  estimate A30={est.get('hours_a30', 0):.2f}h "
-                f"Rs{est.get('rupees_a30_gst', 0):.0f}gst | "
-                f"A100={est.get('hours_a100', 0):.2f}h Rs{est.get('rupees_a100_gst', 0):.0f}gst"
+                f"Rs{est.get('rupees_a30_gst', 0):.0f} | "
+                f"A100={est.get('hours_a100', 0):.2f}h Rs{est.get('rupees_a100_gst', 0):.0f} "
+                f"(GST-inclusive rates)"
+            )
+        by_fam = plan.get("estimate_by_family") or {}
+        for fam_name, fam_est in by_fam.items():
+            typer.echo(
+                f"  {fam_name}: A100={fam_est.get('hours_a100', 0):.2f}h "
+                f"Rs{fam_est.get('rupees_a100_gst', 0):.0f} fwd={fam_est.get('forwards', 0)} "
+                f"models={fam_est.get('models')}"
             )
         if key == "AG":
             feas = plan.get("feasibility") or ag.feasibility_report()

@@ -36,7 +36,7 @@ def test_g1b_tiny_e2e(tmp_path: Path):
     pairs = mech.group_pairs(mech.load_exec_records(store))
     loaded = qwen3_tiny(n_layers=4, d_model=32, n_heads=4, n_kv=2, seed=3)
     result = g1b.run_g1b(
-        {"n_pairs": 1, "n_random_sets": 2, "seed": 0},
+        {"n_pairs": 1, "n_random_sets": 10, "seed": 0},
         tmp_path / "g1b",
         loaded=loaded,
         pairs=pairs[:1],

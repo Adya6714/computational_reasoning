@@ -29,37 +29,49 @@ def plan_cells(*, models: Sequence[str], n_per_cell: int = c.R1_PAIRS_PER_CELL) 
     return cells
 
 
-def estimate(*, n_models: int = 4, n_per_cell: int = c.R1_PAIRS_PER_CELL) -> c.CostEstimate:
+def estimate(
+    *,
+    n_models: int = 4,
+    n_per_cell: int = c.R1_PAIRS_PER_CELL,
+    model_family_name: str = "qwen",
+) -> c.CostEstimate:
     n_pairs = len(c.R1_TIERS) * len(gen.NL_ARMS) * len(c.R1_K_VALUES) * n_per_cell
     forwards = n_models * n_pairs * 2
     return c.cost_from_forwards(
         forwards,
-        sec_per_forward_a100=0.25,
+        model_family_name=model_family_name,
         disk_gb=0.5,
         notes=[
             f"primary contrast: {c.PRIMARY_CONTRASTS['R1nl']}",
+            f"family={model_family_name}",
             f"forwards≈{forwards}",
             f"calibrated from G1 {c.MEASURED_G1_MINUTES_A100:.0f} min / {c.MEASURED_G1_FORWARDS} fwd",
         ],
     )
 
 
+def estimate_by_family(*, n_per_cell: int = c.R1_PAIRS_PER_CELL) -> dict[str, Any]:
+    qwen = estimate(n_models=len(QWEN_MODELS), n_per_cell=n_per_cell, model_family_name="qwen")
+    olmo = estimate(n_models=len(OLMO_MODELS), n_per_cell=n_per_cell, model_family_name="olmo")
+    return {
+        "qwen_sizes": {**c.estimate_dict(qwen), "models": list(QWEN_MODELS)},
+        "olmo_stages": {**c.estimate_dict(olmo), "models": list(OLMO_MODELS)},
+    }
+
+
 def dry_run(*, models: Sequence[str] = QWEN_MODELS, n_per_cell: int = c.R1_PAIRS_PER_CELL) -> dict[str, Any]:
     cells = plan_cells(models=models, n_per_cell=n_per_cell)
     base = gen.dry_run(n_per_cell=n_per_cell)
-    est = estimate(n_models=len(models), n_per_cell=n_per_cell)
+    family = c.model_family(models[0] if models else "qwen")
+    est = estimate(n_models=len(models), n_per_cell=n_per_cell, model_family_name=family)
     return {
         **base,
         "n_cells": len(cells),
         "cells": c.cells_as_dicts(cells),
         "models": list(models),
-        "estimate": {
-            "hours_a30": est.hours_a30,
-            "hours_a100": est.hours_a100,
-            "rupees_a30_gst": est.rupees_a30_gst,
-            "rupees_a100_gst": est.rupees_a100_gst,
-            "forwards": est.forwards,
-        },
+        "model_family": family,
+        "estimate": c.estimate_dict(est),
+        "estimate_by_family": estimate_by_family(n_per_cell=n_per_cell),
     }
 
 
@@ -80,7 +92,10 @@ def run_cpu_smoke(out: Path, *, n_per_cell: int = 1) -> dict[str, Any]:
         {"arm": "proactive_interference", "k": k, "pair_role": "dead", "dead_follow": 0.05 * k}
         for k in (0, 1, 2, 4)
     ]
-    slope = c.slope_in_k([r["k"] for r in rows], [r["dead_follow"] for r in rows])
+    slope = c.slope_in_k(
+        [int(r["k"]) for r in rows],
+        [float(r["dead_follow"]) for r in rows],
+    )
     payload = {"n_records": len(result.records), "slope": slope, "report": result.report}
     c.write_json(out / "smoke.json", payload)
     c.write_rows_parquet(out, [{"model": "smoke", "k": 0, "arm": "proactive_interference", "followed": 0.0}])
@@ -140,5 +155,14 @@ def run_r1nl(
         summary["primary_contrast"] = c.PRIMARY_CONTRASTS["R1nl"]
         summary["nl_arms"] = list(gen.NL_ARMS)
         c.write_json(summary_path, summary)
-    c.finish_step(out, manifest, experiment="R1nl", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    fam = c.model_family(model_list[0] if model_list else "qwen")
+    c.finish_step(
+        out,
+        manifest,
+        experiment="R1nl",
+        gpu_seconds=float(result.get("gpu_seconds") or 0.0),
+        forwards=int(result.get("n_rows") or 0),
+        model=str(model_list[0]) if model_list else None,
+        model_family_name=fam,
+    )
     return {"out": str(out), "plan": plan, "result": result}

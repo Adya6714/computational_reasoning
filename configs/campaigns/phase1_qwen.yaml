@@ -1,4 +1,4 @@
-# Phase 1 Qwen batch: AG, G1, G2, R1 (Qwen sizes). Does not freeze anything.
+# Phase 1 Qwen batch: AG, G1, G1b, G2, G2n1, R1, R1nl. Does not freeze anything.
 experiment: phase1_qwen
 name: phase1_qwen
 model: qwen3-4b
@@ -9,12 +9,15 @@ n_pairs: 320
 n_per_bucket: 10
 n_held_out: 160
 n_per_cell: 60
+# PI chooses 10 or 20 for G1b random-head control sets.
+n_random_sets: 20
 items: store/exec_status_v3
 short_items: store/exec_status_short
 exec_items: store/exec_status_v3
 include_extra_head: true
 models: [qwen3-0.6b, qwen3-1.7b, qwen3-4b, qwen3-8b]
 budget:
+  # GST-inclusive JarvisLabs rates (do not add another 18%).
   a30_rupees_per_hour: 38.88
   a100_rupees_per_hour: 84.24
-  gst: 0.18
+  rates_include_gst: true

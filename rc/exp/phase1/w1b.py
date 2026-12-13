@@ -10,6 +10,7 @@ from typing import Any
 
 from rc.common.manifest import DirtyTreeError, write_manifest
 from rc.exp.phase1 import common as c
+
 N_ITEMS = 40
 
 
@@ -24,11 +25,16 @@ def plan_cells(*, n_items: int = N_ITEMS) -> list[c.Cell]:
 
 def estimate(*, n_items: int = N_ITEMS) -> c.CostEstimate:
     forwards = n_items * 4  # clean final + reverted × (dead+live) roughly
-    return c.cost_from_forwards(forwards, disk_gb=20.0, notes=[
-        f"primary contrast: {c.PRIMARY_CONTRASTS['W1b']}",
-        "GPU-small: load final, swap flagged tensors to DPO values",
-        f"calibrated from G1 {c.MEASURED_G1_MINUTES_A100:.0f} min / {c.MEASURED_G1_FORWARDS} fwd",
-    ])
+    return c.cost_from_forwards(
+        forwards,
+        model_family_name="olmo",
+        disk_gb=20.0,
+        notes=[
+            f"primary contrast: {c.PRIMARY_CONTRASTS['W1b']}",
+            "GPU-small: load final, swap flagged tensors to DPO values",
+            f"calibrated from G1 {c.MEASURED_G1_MINUTES_A100:.0f} min / {c.MEASURED_G1_FORWARDS} fwd",
+        ],
+    )
 
 
 def dry_run(**kwargs: Any) -> dict[str, Any]:
@@ -217,5 +223,5 @@ def run_w1b(
         cfg, out, device=device_s, flagged_matrices=flagged,
         loaded_final=loaded_final, dpo_state=dpo_state, units=units,
     )
-    c.finish_step(out, manifest, experiment="W1b", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    c.finish_step(out, manifest, experiment="W1b", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="olmo")
     return {"out": str(out), "plan": plan, "result": result}

@@ -70,10 +70,31 @@ def test_w1_state_dict_e2e_nonstub(tmp_path: Path):
         {"tolerance": 1e-4, "n_heads": 4},
         tmp_path / "w1_e2e",
         state_dicts=state_dicts,
+        fetch_heads=[(18, 0), (20, 1)],
     )
     assert "result" in result
+    assert result["fetch_heads_source"] == "explicit"
     rows = pd.read_parquet(tmp_path / "w1_e2e" / "rows.parquet")
     assert len(rows) > 0
     assert "matrix" in rows.columns
     assert "delta_norm" in rows.columns
     assert (tmp_path / "w1_e2e" / "SHA256SUMS").is_file()
+
+
+def test_w1_refuses_qwen_g1_fetch_heads_fallback(tmp_path: Path):
+    with pytest.raises(w1.MissingFetchHeadsError, match="refusing Qwen|L1n3|fetch_heads"):
+        w1.resolve_olmo_fetch_heads({"l1_out": str(tmp_path / "missing_l1"), "l1n3_out": str(tmp_path / "missing_l1n3")})
+
+
+def test_w1_uses_l1n3_ranked_heads_when_l1_absent(tmp_path: Path):
+    l1n3 = tmp_path / "l1n3"
+    l1n3.mkdir()
+    (l1n3 / "fetch_heads.json").write_text(
+        '{"heads": [{"layer": 17, "head": 3, "delta": 1.0}, {"layer": 19, "head": 5, "delta": 0.5}]}\n',
+        encoding="utf-8",
+    )
+    heads, source = w1.resolve_olmo_fetch_heads(
+        {"l1_out": str(tmp_path / "no_l1"), "l1n3_out": str(l1n3)},
+    )
+    assert heads == [(17, 3), (19, 5)]
+    assert "L1n3" in source

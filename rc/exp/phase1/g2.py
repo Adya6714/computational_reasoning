@@ -87,7 +87,9 @@ def estimate(
 ) -> c.CostEstimate:
     forwards = n_dead + n_notes * n_layers * n_alphas + n_dead * n_layers * n_alphas + n_random * n_notes * n_layers
     return c.cost_from_forwards(
-        forwards, notes=[f"primary contrast: {c.PRIMARY_CONTRASTS['G2']}", f"forwards≈{forwards}"]
+        forwards,
+        model_family_name="qwen",
+        notes=[f"primary contrast: {c.PRIMARY_CONTRASTS['G2']}", f"forwards≈{forwards}"],
     )
 
 
@@ -401,5 +403,5 @@ def run_g2(
 
         loaded = e2.load_model({**dict(cfg), "model": cfg.get("model") or "qwen3-4b", "device": device_s})
     result = run_g2_compute(cfg, out, loaded=loaded, units=units)
-    c.finish_step(out, manifest, experiment="G2", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    c.finish_step(out, manifest, experiment="G2", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
     return {"out": str(out), "plan": plan, "result": result}

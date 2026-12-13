@@ -57,7 +57,7 @@ def test_w1_flags_in_compute(tmp_path: Path):
         {"tolerance": 1e-4, "n_heads": 4, "sparse_n": 10},
         tmp_path / "w1",
         state_dicts=state_dicts,
-        fetch_heads_path=None,
+        fetch_heads=[(23, 5)],
     )
     flagged = result["result"]["flagged_matrices"]
     assert any("gate_proj" in m for m in flagged)

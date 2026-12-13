@@ -14,7 +14,7 @@ from rc.exp.phase1 import common as c
 from rc.exp.phase1 import g1 as g1_mod
 
 FREEZE_SCOPES = ("answer_only", "read_line_only", "all_after_assign")
-N_RANDOM_SETS = 20
+N_RANDOM_SETS = c.G1B_N_RANDOM_DEFAULT  # PI chooses 10 or 20 via config n_random_sets
 EXPECTED_COLS = (
     "pair_id", "arm", "scope", "layer", "clean", "effect_full", "effect_frozen",
     "frozen_share", "attn_literal_live", "attn_literal_dead", "attn_literal_patched",
@@ -49,28 +49,33 @@ def estimate(*, n_pairs: int = c.G1_DEFAULT_N_PAIRS, n_layers: int = 5, n_random
         + 3
         + 2 * 2 * (1 + n_random)
     )
-    return c.cost_from_forwards(forwards, notes=[
-        f"primary contrast: {c.PRIMARY_CONTRASTS['G1b']}",
-        f"forwards≈{forwards}",
-        f"calibrated from G1 {c.MEASURED_G1_MINUTES_A100:.0f} min / {c.MEASURED_G1_FORWARDS} fwd on A100",
-    ])
+    return c.cost_from_forwards(
+        forwards,
+        model_family_name="qwen",
+        notes=[
+            f"primary contrast: {c.PRIMARY_CONTRASTS['G1b']}",
+            f"forwards≈{forwards}",
+            f"n_random_sets={n_random} (allowed {c.G1B_N_RANDOM_ALLOWED})",
+            f"calibrated from G1 {c.MEASURED_G1_MINUTES_A100:.0f} min / {c.MEASURED_G1_FORWARDS} fwd on A100",
+        ],
+    )
 
 
 def dry_run(**kwargs: Any) -> dict[str, Any]:
     n_pairs = int(kwargs.get("n_pairs") or c.G1_DEFAULT_N_PAIRS)
-    cells = plan_cells(n_pairs=n_pairs)
-    est = estimate(n_pairs=n_pairs)
+    n_random = c.resolve_g1b_n_random_sets(
+        {"n_random_sets": kwargs["n_random_sets"]} if "n_random_sets" in kwargs else None
+    )
+    cells = plan_cells(n_pairs=n_pairs, n_random=n_random)
+    est = estimate(n_pairs=n_pairs, n_random=n_random)
     return {
         "n_cells": len(cells),
         "cells": c.cells_as_dicts(cells),
         "freeze_scopes": list(FREEZE_SCOPES),
-        "n_random_sets": N_RANDOM_SETS,
+        "n_random_sets": n_random,
+        "n_random_sets_allowed": list(c.G1B_N_RANDOM_ALLOWED),
         "primary_contrast": c.PRIMARY_CONTRASTS["G1b"],
-        "estimate": {
-            "hours_a30": est.hours_a30, "hours_a100": est.hours_a100,
-            "rupees_a30_gst": est.rupees_a30_gst, "rupees_a100_gst": est.rupees_a100_gst,
-            "forwards": est.forwards,
-        },
+        "estimate": c.estimate_dict(est),
     }
 
 
@@ -253,14 +258,15 @@ def run_g1b(
     if resume and c.skip_if_done(out):
         return {"skipped": True, "out": str(out)}
     n_pairs = int(cfg.get("n_pairs") or c.G1_DEFAULT_N_PAIRS)
-    plan = dry_run(n_pairs=n_pairs)
+    n_random = c.resolve_g1b_n_random_sets(cfg)
+    plan = dry_run(n_pairs=n_pairs, n_random_sets=n_random)
     if dry_run_only:
         return plan
     out.mkdir(parents=True, exist_ok=True)
     device_s = device or str(cfg.get("device") or "cpu")
     run_cfg = {
         **dict(cfg), "stage": "G1b", "device": device_s, "n_pairs": n_pairs,
-        "scopes": list(FREEZE_SCOPES), "n_random_sets": N_RANDOM_SETS,
+        "scopes": list(FREEZE_SCOPES), "n_random_sets": n_random,
         **c.primary_contrast_block("G1b"),
     }
     try:
@@ -272,6 +278,15 @@ def run_g1b(
         from rc.exp import e2_interchange as e2
 
         loaded = e2.load_model({**dict(cfg), "model": cfg.get("model") or "qwen3-4b", "device": device_s})
-    result = run_g1b_compute(cfg, out, loaded=loaded, n_pairs=n_pairs, pairs=pairs)
-    c.finish_step(out, manifest, experiment="G1b", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    cfg_run = {**dict(cfg), "n_random_sets": n_random}
+    result = run_g1b_compute(cfg_run, out, loaded=loaded, n_pairs=n_pairs, pairs=pairs)
+    c.finish_step(
+        out,
+        manifest,
+        experiment="G1b",
+        gpu_seconds=float(result.get("gpu_seconds") or 0.0),
+        forwards=int(result.get("n_rows") or 0),
+        model=str(cfg.get("model") or "qwen3-4b"),
+        model_family_name="qwen",
+    )
     return {"out": str(out), "plan": plan, "result": result}

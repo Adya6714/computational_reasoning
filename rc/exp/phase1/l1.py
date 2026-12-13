@@ -99,7 +99,7 @@ def estimate(*, n_pairs: int = N_PAIRS, n_layers: int = 32, n_patch_layers: int 
     forwards = n_readout * 2 + n_directed * n_pairs * (2 + patch_L + 1)
     return c.cost_from_forwards(
         forwards,
-        sec_per_forward_a100=0.45,
+        model_family_name="olmo",
         disk_gb=4 * 15.0,
         notes=[
             f"primary contrast: {c.PRIMARY_CONTRASTS['L1']}",
@@ -528,5 +528,5 @@ def run_l1(
         units=units,
         n_pairs=n_pairs,
     )
-    c.finish_step(out, manifest, experiment="L1", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    c.finish_step(out, manifest, experiment="L1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="olmo")
     return {"out": str(out), "plan": plan, "result": result}

@@ -168,16 +168,23 @@ run_step l1 "$L1_OUT" \
 run_step l1n3 "$L1N3_OUT" \
   uv run rc phase1 l1n3 --config "$CFG" --device "$DEVICE" --resume --out "$L1N3_OUT"
 
-# W1 is CPU-only; uses L1 fetch heads when present.
+# W1 is CPU-only; Olmo fetch heads from L1, else L1n3 — never Qwen G1 heads.
 FETCH_ARG=()
 if [[ -f "$L1_OUT/fetch_heads.json" ]]; then
   FETCH_ARG=(--fetch-heads "$L1_OUT/fetch_heads.json")
+elif [[ -f "$L1N3_OUT/fetch_heads.json" ]]; then
+  FETCH_ARG=(--fetch-heads "$L1N3_OUT/fetch_heads.json")
 elif [[ -f "$L1_OUT/cpu_smoke/fetch_heads.json" ]]; then
   FETCH_ARG=(--fetch-heads "$L1_OUT/cpu_smoke/fetch_heads.json")
+else
+  echo "FAIL w1: missing L1/L1n3 fetch_heads.json (refusing Qwen G1 fallback)" | tee -a "$P1O_LOG"
+  note_fail "w1"
 fi
 
-run_step w1 "$W1_OUT" \
-  uv run rc phase1 w1 --config "$CFG" --resume --out "$W1_OUT" "${FETCH_ARG[@]+"${FETCH_ARG[@]}"}"
+if [[ "${#FETCH_ARG[@]}" -gt 0 ]]; then
+  run_step w1 "$W1_OUT" \
+    uv run rc phase1 w1 --config "$CFG" --resume --out "$W1_OUT" "${FETCH_ARG[@]}"
+fi
 
 FLAG_ARG=()
 if [[ -f "$W1_OUT/flagged.json" ]]; then

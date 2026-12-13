@@ -198,7 +198,7 @@ def estimate(
     forwards = n_graphs * 3 + n_held_out * (2 + 2 * n_features)
     return c.cost_from_forwards(
         forwards,
-        sec_per_forward_a100=0.8,
+        model_family_name="qwen",
         disk_gb=TRANSCODER_DOWNLOAD_GB + 2.0,
         notes=[
             feasibility_report()["recommendation"],
@@ -890,5 +890,5 @@ def run_ag(
         held_out=held_out,
         n_features=int(cfg.get("n_features") or 8),
     )
-    c.finish_step(out, manifest, experiment="AG", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    c.finish_step(out, manifest, experiment="AG", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
     return {"out": str(out), "plan": plan, "result": result}

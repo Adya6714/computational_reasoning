@@ -91,6 +91,7 @@ def estimate(*, n_pairs: int = c.G1_DEFAULT_N_PAIRS, n_layers: int = 5, n_random
     forwards = n_pairs * (3 + n_layers * 3 + 2 * (1 + n_random_sets))
     return c.cost_from_forwards(
         forwards,
+        model_family_name="qwen",
         notes=[
             f"primary contrast: {c.PRIMARY_CONTRASTS['G1']}",
             f"n_pairs={n_pairs} (all T0–T3)",
@@ -460,5 +461,5 @@ def run_g1(
         loaded = e2.load_model({**dict(cfg), "model": cfg.get("model") or "qwen3-4b", "device": device_s})
     heads = default_heads(include_extra=bool(cfg.get("include_extra_head", True)))
     result = run_g1_compute(cfg, out, loaded=loaded, n_pairs=n_pairs, heads=heads, pairs=pairs)
-    c.finish_step(out, manifest, experiment="G1", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    c.finish_step(out, manifest, experiment="G1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
     return {"out": str(out), "plan": plan, "result": result}

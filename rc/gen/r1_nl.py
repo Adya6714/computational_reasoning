@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from rc.exp.phase1 import common as c
-from rc.gen.exec_status import ExecStatusError, _join, _program, build_source, execute, label_execution
+from rc.gen.exec_status import ExecStatusError, _join, _program, build_source, execute
 from rc.gen.exec_status import _finish as _exec_finish
 from rc.gen.names import group, n_slots
 from rc.gen.r1_competition import TIERS, _make_cell, _r1_item_id, verify_pair

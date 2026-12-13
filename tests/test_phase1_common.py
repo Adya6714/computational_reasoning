@@ -49,9 +49,32 @@ def test_primary_contrasts_cover_all():
 def test_measured_g1_cost_calibration():
     assert c.MEASURED_G1_FORWARDS == 9600
     assert c.MEASURED_G1_MINUTES_A100 == 9.0
-    assert c.SEC_PER_FORWARD_A100_MEASURED == pytest.approx(0.05625)
-    est = c.cost_from_forwards(9600, setup_hours=0.0)
+    assert c.SEC_PER_FORWARD_QWEN3_4B == pytest.approx(0.05625)
+    assert c.SEC_PER_FORWARD_OLMO3_7B == pytest.approx(0.05625 * 1.8)
+    est = c.cost_from_forwards(9600, setup_hours=0.0, model_family_name="qwen")
     assert est.hours_a100 == pytest.approx(0.15)  # 9 min
+    # Rates already include GST — no ×1.18
+    assert est.rupees_a100_gst == pytest.approx(0.15 * c.A100_RUPEES_PER_HOUR)
+    olmo = c.cost_from_forwards(9600, setup_hours=0.0, model_family_name="olmo")
+    assert olmo.hours_a100 == pytest.approx(0.15 * 1.8)
+
+
+def test_g1b_n_random_sets_allowed():
+    assert c.resolve_g1b_n_random_sets(None) == 20
+    assert c.resolve_g1b_n_random_sets({"n_random_sets": 10}) == 10
+    with pytest.raises(ValueError, match="n_random_sets"):
+        c.resolve_g1b_n_random_sets({"n_random_sets": 15})
+
+
+def test_stamp_measured_timing(tmp_path):
+    out = tmp_path / "step"
+    out.mkdir()
+    c.write_json(out / "summary.json", {"n_rows": 100})
+    timing = c.stamp_measured_timing(out, gpu_seconds=56.25, forwards=1000, model_family_name="qwen")
+    assert timing["measured_sec_per_forward"] == pytest.approx(0.05625)
+    summary = __import__("json").loads((out / "summary.json").read_text())
+    assert summary["measured_sec_per_forward"] == pytest.approx(0.05625)
+    assert summary["timing"]["assumed_sec_per_forward"] == pytest.approx(0.05625)
 
 
 def test_write_sums(tmp_path):

@@ -1,4 +1,4 @@
-# Phase 1 Olmo batch: L1, W1, R1 (Olmo DPO/RLVR). Does not freeze anything.
+# Phase 1 Olmo batch: L1, L1n3, W1, W1b, R1, R1nl. Does not freeze anything.
 experiment: phase1_olmo
 name: phase1_olmo
 prompt_id: P1b
@@ -9,6 +9,8 @@ items: store/exec_status_v3
 tolerance: 1.0e-4
 # Explicit L1 residual patch layers: every 2nd across depth (0,2,...,30 on 32L).
 patch_layers: every_2
+l1_out: store/runs/phase1_l1
+l1n3_out: store/runs/phase1_l1n3
 stages:
   - olmo3-7b-think-sft
   - olmo3-7b-think-dpo
@@ -16,6 +18,7 @@ stages:
   - olmo3-7b-think
 models: [olmo3-7b-think-dpo, olmo3-7b-think]
 budget:
+  # GST-inclusive JarvisLabs rates (do not add another 18%).
   a30_rupees_per_hour: 38.88
   a100_rupees_per_hour: 84.24
-  gst: 0.18
+  rates_include_gst: true
