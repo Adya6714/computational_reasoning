@@ -13,9 +13,21 @@ from rc.common.manifest import DirtyTreeError, write_manifest
 from rc.exp.phase1 import common as c
 from rc.exp.phase1 import w1 as w1_mod
 
-N_ITEMS = 40
+N_ITEMS = 40  # smoke / first_n only — not a scientific default
 FINAL_MODEL = "olmo3-7b-think"
 DPO_MODEL = "olmo3-7b-think-dpo"
+PROPOSED_F5_EVAL = {
+    "design": "f5_matched_proposed",
+    "status": "requires_pi_approval",
+    "n_rebroken_dead": 53,
+    "n_matched_stable_dead": 53,
+    "n_sensitivity_dead": 17,
+    "paired_live": True,
+    "note": (
+        "Full 53-rebroken DEAD + matched 000 DEAD + paired LIVE + optional note controls. "
+        "Not a frozen default until PI approval."
+    ),
+}
 
 
 class W1bInterventionError(RuntimeError):
@@ -54,12 +66,60 @@ def dry_run(**kwargs: Any) -> dict[str, Any]:
         "primary_contrast": c.PRIMARY_CONTRASTS["W1b"],
         "final_model": FINAL_MODEL,
         "dpo_model": DPO_MODEL,
+        "eval_cohort_required": True,
+        "eval_cohort_options": ["first_n", "f5_matched_proposed"],
+        "proposed_f5_eval": dict(PROPOSED_F5_EVAL),
+        "teacher_forced_vs_generated": {
+            "prefer_v": "teacher-forced continuation preference",
+            "exact_v": "generated accuracy when available (often None on exec_status_v3 DEAD)",
+        },
+        "qkvo_reversion": (
+            "Current design copies entire flagged q/k/v/o matrices, not head slices. "
+            "Head-specific slices require PI decision."
+        ),
         "estimate": c.estimate_dict(est),
     }
 
 
+def select_w1b_eval_units(cfg: Mapping[str, Any]) -> list[Any]:
+    """Production eval set. Refuses the silent first-40-records slice."""
+    from rc.exp import exec_status as mech
+    from rc.exp import exec_status_repr as repr_mod
+    from rc.exp.phase1 import l1_n3_f5 as f5
+
+    mode = str(cfg.get("eval_cohort") or "").strip()
+    if mode not in {"first_n", "f5_matched_proposed"}:
+        raise W1bInterventionError(
+            "W1b refuses silent first-N record slicing. Set eval_cohort=first_n "
+            "(smoke only) or eval_cohort=f5_matched_proposed (requires PI approval + "
+            "f5_trajectories). Proposed cohort: 53 rebroken DEAD + 53 matched 000 DEAD "
+            "+ paired LIVE."
+        )
+    items = Path(str(cfg.get("items") or "store/exec_status_v3"))
+    units = repr_mod.units_from_records(mech.load_exec_records(items), set_name="v3")
+    if mode == "first_n":
+        n = int(cfg.get("n_items") or N_ITEMS)
+        return list(units)[:n]
+    traj = cfg.get("f5_trajectories")
+    if not traj:
+        raise W1bInterventionError("eval_cohort=f5_matched_proposed requires f5_trajectories")
+    labelled, audit = f5.build_historical_cohort(traj, units, seed=int(cfg.get("seed") or 0))
+    dead_ids = {str(s["item_id"]) for s in labelled}
+    pair_ids = {str(s.get("pair_id") or getattr(s.get("unit"), "pair_id", "")) for s in labelled}
+    selected = []
+    for u in units:
+        if str(u.item_id) in dead_ids:
+            selected.append(u)
+        elif str(getattr(u, "pair_id", "")) in pair_ids and str(u.pair_role) == "live":
+            selected.append(u)
+    if not selected:
+        raise W1bInterventionError("f5_matched_proposed produced no eval units")
+    del audit
+    return selected
+
+
 def load_named_tensors_from_checkpoint(root: Path, names: Sequence[str]) -> dict[str, Any]:
-    """Selective safetensors load: only the requested matrix names (numpy arrays)."""
+    """Selective safetensors load via PyTorch (BF16-safe)."""
     from safetensors import safe_open
 
     root = Path(root)
@@ -72,7 +132,7 @@ def load_named_tensors_from_checkpoint(root: Path, names: Sequence[str]) -> dict
     found: dict[str, Any] = {}
     remaining = set(wanted)
     for f in files:
-        with safe_open(str(f), framework="numpy") as st:
+        with safe_open(str(f), framework="pt") as st:
             keys = set(st.keys())
             for key in list(remaining):
                 if key in keys:
@@ -104,6 +164,10 @@ def require_valid_w1_outputs(w1_out: Path) -> dict[str, Any]:
             f"W1b requires a successful W1 run at {w1_out}; missing {missing}. "
             "Refusing stale or incomplete W1 outputs."
         )
+    try:
+        c.verify_sha256sums(w1_out)
+    except RuntimeError as exc:
+        raise W1bInterventionError(f"W1 SHA256SUMS failed at {w1_out}: {exc}") from exc
     raw = json.loads(flagged_path.read_text(encoding="utf-8"))
     flagged = list(raw.get("flagged_matrices") or raw.get("flagged") or [])
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
@@ -149,7 +213,12 @@ def apply_reverts_to_model(model, dpo_tensors: Mapping[str, Any], flagged: Seque
             raise W1bInterventionError(
                 f"shape mismatch for {name}: DPO {tuple(tensor.shape)} vs final {tuple(dest.shape)}"
             )
-        dest.data.copy_(tensor.to(device=dest.device, dtype=dest.dtype))
+        converted = tensor.to(device=dest.device, dtype=dest.dtype)
+        if not converted.isfinite().all():
+            raise W1bInterventionError(f"non-finite DPO values for {name!r}")
+        dest.data.copy_(converted)
+        if not torch.equal(dest.data, converted):
+            raise W1bInterventionError(f"post-copy mismatch for {name!r}")
         applied.append(name)
     if list(flagged) != applied:
         raise W1bInterventionError(f"partial revert: requested={list(flagged)} applied={applied}")
@@ -224,8 +293,6 @@ def run_w1b_compute(
     import time
 
     from rc.exp import e2_interchange as e2
-    from rc.exp import exec_status as mech
-    from rc.exp import exec_status_repr as repr_mod
 
     t0 = time.time()
     out = Path(out)
@@ -234,11 +301,11 @@ def run_w1b_compute(
     requested = list(flagged)
 
     if units is None:
-        items = Path(str(cfg.get("items") or "store/exec_status_v3"))
-        units = repr_mod.units_from_records(mech.load_exec_records(items), set_name="v3")[
-            : int(cfg.get("n_items") or N_ITEMS)
-        ]
-    units = list(units)[: int(cfg.get("n_items") or N_ITEMS)]
+        units = select_w1b_eval_units(cfg)
+    else:
+        units = list(units)
+        if cfg.get("n_items") is not None and str(cfg.get("eval_cohort") or "") == "first_n":
+            units = units[: int(cfg["n_items"])]
     if not units:
         raise W1bInterventionError("W1b requires at least one eval unit")
 

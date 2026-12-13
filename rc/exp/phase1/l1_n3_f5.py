@@ -297,12 +297,15 @@ def match_stable_controls(
 
     matched_controls = [c for c in pool if str(c["item_id"]) in used]
     sensitivity = [c for c in pool if str(c["item_id"]) not in used]
-    # Common support: fraction of rebroken with exact full-covariate match available in pool
+    # Common support: rebroken items that *could* match exactly (pool availability).
     exact_support = 0
     for rb in rebroken:
         key = _cov_key(rb, covariates)
         if any(_cov_key(c, covariates) == key for c in stable_000):
             exact_support += 1
+    n_exact_matches = sum(
+        1 for m in matches if m.get("status") == "matched" and m.get("match_level") == list(covariates)
+    )
     return {
         "n_rebroken": len(rebroken),
         "n_stable_pool": len(stable_000),
@@ -312,6 +315,7 @@ def match_stable_controls(
         "unmatched_rebroken_item_ids": unmatched_rebroken,
         "common_support_exact_frac": exact_support / max(len(rebroken), 1),
         "common_support_exact_n": exact_support,
+        "n_exact_matches": n_exact_matches,
         "matches": matches,
         "matched_control_item_ids": [str(c["item_id"]) for c in matched_controls],
         "sensitivity_control_item_ids": [str(c["item_id"]) for c in sensitivity],
@@ -338,13 +342,22 @@ def select_proposed_cohort(
     matched_ids = set(match_audit["matched_control_item_ids"])
     sens_ids = set(match_audit["sensitivity_control_item_ids"])
 
+    rb_to_ctrl = {
+        str(row["rebroken_item_id"]): row.get("control_item_id")
+        for row in match_audit["matches"]
+        if row.get("status") == "matched"
+    }
+    ctrl_to_rb = {str(v): k for k, v in rb_to_ctrl.items() if v}
+
     selected: list[dict[str, Any]] = []
     for m in rebroken:
+        iid = str(m["item_id"])
         selected.append(
             {
                 **dict(m),
                 "tag": "rebroken",
                 "cohort_role": "primary_rebroken",
+                "matched_control_item_id": rb_to_ctrl.get(iid),
                 "checkpoint_follow": {
                     "sft": m["follow_sft"],
                     "dpo": m["follow_dpo"],
@@ -364,6 +377,7 @@ def select_proposed_cohort(
                     "tag": "stable_control",
                     "cohort_role": "matched_control",
                     "match_level": (match_row or {}).get("match_level"),
+                    "matched_rebroken_item_id": ctrl_to_rb.get(iid),
                     "checkpoint_follow": {
                         "sft": m["follow_sft"],
                         "dpo": m["follow_dpo"],
@@ -465,23 +479,35 @@ def item_ids_for_matching_subset(
     labelled: Sequence[Mapping[str, Any]],
     subset: str,
 ) -> set[str]:
-    """Item IDs for intervention restore subsets (rebroken always included where noted)."""
-    rebroken = {str(x["item_id"]) for x in labelled if x.get("tag") == "rebroken"}
+    """Item IDs for a matching subset.
+
+    Restricted matched-pair analyses keep only the rebroken items whose matched
+    control is in the subset (not all 53 rebroken plus a filtered control list).
+    """
+    rebroken = [x for x in labelled if x.get("tag") == "rebroken"]
     controls = [x for x in labelled if x.get("tag") == "stable_control"]
     sens = {str(x["item_id"]) for x in labelled if x.get("tag") == "stable_control_sensitivity"}
 
-    def _level_ok(level: object, predicate) -> bool:
-        return predicate(level)
+    def _pairs(good_controls: Sequence[Mapping[str, Any]]) -> set[str]:
+        good_ids = {str(c["item_id"]) for c in good_controls}
+        paired_rb = {
+            str(r["item_id"])
+            for r in rebroken
+            if r.get("matched_control_item_id") is not None and str(r["matched_control_item_id"]) in good_ids
+        }
+        if not any(r.get("matched_control_item_id") for r in rebroken):
+            return {str(r["item_id"]) for r in rebroken} | good_ids
+        return paired_rb | good_ids
 
     if subset == "all_matched_pairs":
-        return rebroken | {str(c["item_id"]) for c in controls}
+        return _pairs(controls)
     if subset == "excluding_unrestricted":
         good = [
             c
             for c in controls
             if c.get("match_level") != ["unrestricted"] and c.get("match_level") is not None
         ]
-        return rebroken | {str(c["item_id"]) for c in good}
+        return _pairs(good)
     if subset == "tier_template_or_stricter":
         full = list(F5_MATCH_COVARIATES)
         good = []
@@ -491,13 +517,13 @@ def item_ids_for_matching_subset(
                 continue
             if lv == full or (len(lv) >= 2 and lv[0] == "tier" and lv[1] == "template"):
                 good.append(c)
-        return rebroken | {str(c["item_id"]) for c in good}
+        return _pairs(good)
     if subset == "exact_covariates":
         full = list(F5_MATCH_COVARIATES)
         good = [c for c in controls if c.get("match_level") == full]
-        return rebroken | {str(c["item_id"]) for c in good}
+        return _pairs(good)
     if subset == "sensitivity_controls":
-        return rebroken | sens
+        return {str(r["item_id"]) for r in rebroken} | sens
     raise L1PipelineError(f"unknown matching subset {subset!r}")
 
 

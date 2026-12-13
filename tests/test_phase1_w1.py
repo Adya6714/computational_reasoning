@@ -126,6 +126,43 @@ def test_w1_baseline_seeds_stable_across_pythonhashseed(tmp_path: Path):
     assert int(out1.strip()) == int(out2.strip()) == a
 
 
+def test_w1_bf16_safetensors_and_incomplete_coverage(tmp_path: Path):
+    import torch
+    from safetensors.torch import save_file
+
+    def dump(root: Path, scale: float, *, drop: bool = False) -> Path:
+        root.mkdir(parents=True, exist_ok=True)
+        t = (torch.randn(8, 8) * scale).to(torch.bfloat16)
+        payload = {"model.layers.0.self_attn.o_proj.weight": t}
+        if not drop:
+            payload["model.layers.0.mlp.gate_proj.weight"] = (torch.randn(8, 8) * scale).to(torch.bfloat16)
+        save_file(payload, str(root / "model.safetensors"))
+        return root
+
+    roots = {
+        "sft": dump(tmp_path / "sft", 1.0),
+        "dpo": dump(tmp_path / "dpo", 1.01),
+        "rlvr_0825": dump(tmp_path / "rlvr", 1.02),
+        "final": dump(tmp_path / "final", 1.03),
+    }
+    result = w1.run_w1(
+        {"tolerance": 1e-4, "n_heads": 4, "sparse_n": 5, "seed": 0},
+        tmp_path / "w1_bf16",
+        weight_roots=roots,
+        fetch_heads=[(0, 0)],
+    )
+    assert result["result"]["cosine_n"] >= 1
+    incomplete = dict(roots)
+    incomplete["final"] = dump(tmp_path / "final_bad", 1.03, drop=True)
+    with pytest.raises(w1.W1CoverageError, match="incomplete"):
+        w1.run_w1(
+            {"tolerance": 1e-4, "n_heads": 4},
+            tmp_path / "w1_bad",
+            weight_roots=incomplete,
+            fetch_heads=[(0, 0)],
+        )
+
+
 def test_w1_records_baseline_seeds_in_outputs(tmp_path: Path):
     rng = np.random.default_rng(0)
     base = {"model.layers.0.self_attn.o_proj.weight": rng.normal(size=(16, 16))}

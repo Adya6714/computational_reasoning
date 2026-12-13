@@ -324,6 +324,7 @@ def cache_donor_activations(
     layers: Sequence[int],
     heads: Sequence[tuple[int, int]],
     stage: str = "",
+    recip_tok=None,
 ) -> Path:
     """Write per-item assign resid + head-z to disk. Returns cache_dir."""
     import numpy as np
@@ -334,21 +335,36 @@ def cache_donor_activations(
 
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
+    if recip_tok is not None:
+        from rc.exp.phase1 import tokenizer_align as talign
+
+        talign.assert_tokenizers_content_compatible(loaded.tok, recip_tok, error_cls=pipe.L1PipelineError)
+        for unit in units:
+            if talign.item_alignment_fingerprint(loaded.tok, unit) != talign.item_alignment_fingerprint(
+                recip_tok, unit
+            ):
+                raise pipe.L1PipelineError(
+                    f"donor/recipient alignment mismatch before cache write for {unit.item_id}"
+                )
     head_layers = sorted({L for L, _ in heads if L < loaded.n_layers})
+    resid_layers = [int(L) for L in layers if int(L) < loaded.n_layers]
     for unit in units:
         text = render(loaded.tok, unit.program.text, prompt_id=unit.prompt_id)
         ids = list(encode(loaded.tok, text))
-        assign = repr_mod.span_positions(loaded.tok, unit, "assign") or [max(0, len(ids) - 2)]
+        assign = list(repr_mod.span_positions(loaded.tok, unit, "assign"))
+        if not assign:
+            raise pipe.L1PipelineError(
+                f"empty assign span for donor cache item={unit.item_id}; refusing position fallback"
+            )
         answer = [len(ids) - 1]
         resid = {}
-        for layer in layers:
-            if layer >= loaded.n_layers:
-                continue
-            captured = mech.capture_sites(loaded, ids, [layer], sites=("resid",))
-            vals = captured[("resid", layer)]
-            if hasattr(vals, "dim") and vals.dim() == 3:
-                vals = vals[0]
-            resid[str(layer)] = vals[assign].float().cpu().numpy()
+        if resid_layers:
+            captured = mech.capture_sites(loaded, ids, resid_layers, sites=("resid",))
+            for layer in resid_layers:
+                vals = captured[("resid", layer)]
+                if hasattr(vals, "dim") and vals.dim() == 3:
+                    vals = vals[0]
+                resid[str(layer)] = vals[assign].float().cpu().numpy()
         z = {}
         if head_layers:
             z_raw = c.capture_attn_z(loaded, ids, head_layers)
@@ -359,6 +375,7 @@ def cache_donor_activations(
             cache_dir / f"{unit.item_id}.npz",
             assign=np.asarray(assign),
             answer=np.asarray(answer),
+            z_layout=np.asarray(["compact_answer"]),
             **{f"resid_{k}": v for k, v in resid.items()},
             **{f"z_{k}": v for k, v in z.items()},
         )
@@ -411,7 +428,16 @@ def patch_from_cache(
         blob = np.load(path)
         text = render(loaded.tok, unit.program.text, prompt_id=unit.prompt_id)
         ids = list(encode(loaded.tok, text))
-        assign = repr_mod.span_positions(loaded.tok, unit, "assign") or [max(0, len(ids) - 2)]
+        assign = list(repr_mod.span_positions(loaded.tok, unit, "assign"))
+        if not assign:
+            raise pipe.L1PipelineError(
+                f"empty assign span for recipient item={unit.item_id}; refusing position fallback"
+            )
+        np_assign = [int(x) for x in blob["assign"]]
+        if np_assign != assign:
+            raise pipe.L1PipelineError(
+                f"assign positions donor≠recipient for {unit.item_id}: {np_assign} vs {assign}"
+            )
         clean = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
         clean_m = float(clean["log_odds_v_vs_baseline"])
         if not math.isfinite(clean_m):
@@ -427,10 +453,12 @@ def patch_from_cache(
             for layer in resid_layers:
                 key = f"resid_{layer}"
                 values = torch.as_tensor(blob[key])
-                n = min(len(assign), int(values.shape[0]))
-                if n == 0:
-                    raise pipe.L1PipelineError(f"empty assign span for {unit.item_id} layer={layer}")
-                with hooks.patch_resid(loaded, layer, assign[:n], values[:n]):
+                if int(values.shape[0]) != len(assign):
+                    raise pipe.L1PipelineError(
+                        f"resid cache rows {int(values.shape[0])} != assign positions {len(assign)} "
+                        f"for {unit.item_id} layer={layer} (refusing silent truncation)"
+                    )
+                with hooks.patch_resid(loaded, layer, assign, values):
                     got = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
                 patched_m = float(got["log_odds_v_vs_baseline"])
                 rows.append(
@@ -447,14 +475,33 @@ def patch_from_cache(
                 )
         elif arm in ("fetch_heads_z", "random_heads_z"):
             answer = [len(ids) - 1]
+            np_answer = [int(x) for x in blob["answer"]]
+            if np_answer != answer:
+                raise pipe.L1PipelineError(
+                    f"answer positions donor≠recipient for {unit.item_id}: {np_answer} vs {answer}"
+                )
             dead_z: dict[int, Any] = {}
             for L, _H in heads:
                 key = f"z_{L}"
-                dead_z[L] = torch.as_tensor(blob[key]).unsqueeze(0)
+                if key not in blob.files:
+                    raise pipe.L1PipelineError(f"missing z activations {key} for item={unit.item_id}")
+                dead_z[L] = torch.as_tensor(blob[key])
             if not dead_z:
                 raise pipe.L1PipelineError(f"missing z activations for heads patch item={unit.item_id}")
-            with c.freeze_heads_z(loaded, heads, dead_z, answer):
+            applied: list[dict[str, Any]] = []
+            with c.freeze_heads_z(
+                loaded,
+                heads,
+                dead_z,
+                answer,
+                source_rows=list(range(len(answer))),
+                applied=applied,
+            ):
                 got_h = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
+            if not applied:
+                raise pipe.L1PipelineError(
+                    f"head patch applied zero sites for {unit.item_id} (compact-z mapping failed)"
+                )
             patched_m = float(got_h["log_odds_v_vs_baseline"])
             rows.append(
                 {
@@ -517,6 +564,15 @@ def run_l1_compute(
 
     # --- D5 readout on first available stage (prefer DPO); sequential — one model at a time ---
     readout_stage = "olmo3-7b-think-dpo" if "olmo3-7b-think-dpo" in stages else stages[0]
+    if loaded_by_stage is None:
+        from rc.exp.phase1.snapshot_resolve import resolve_model_yaml_snapshot
+
+        needed = {readout_stage}
+        for src, dst in patch_pairs:
+            needed.add(src)
+            needed.add(dst)
+        for name in sorted(needed):
+            resolve_model_yaml_snapshot(name, allow_download=bool(cfg.get("allow_download")))
     loaded, owned = load_stage(readout_stage)
     holder["readout"] = loaded
     d5_follow = None

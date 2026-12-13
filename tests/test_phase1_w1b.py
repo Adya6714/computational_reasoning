@@ -174,6 +174,11 @@ def test_w1b_uses_w1_out_flags(tmp_path: Path):
     assert result["result"]["applied"] == [name]
 
 
+def test_w1b_refuses_silent_first_n_slice():
+    with pytest.raises(w1b.W1bInterventionError, match="eval_cohort"):
+        w1b.select_w1b_eval_units({})
+
+
 def test_w1b_cli_dry_run(tmp_path: Path):
     runner = CliRunner()
     res = runner.invoke(app, ["phase1", "w1b", "--dry-run", "--out", str(tmp_path)])

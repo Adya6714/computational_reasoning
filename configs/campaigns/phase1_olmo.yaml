@@ -6,6 +6,13 @@ device: cuda
 n_pairs: 320
 n_per_cell: 60
 items: store/exec_status_v3
+# Historical F5 generation-follow labels (DEAD gen_value is None on exec_status_v3).
+# Required for L1 D5 ranking and L1n3 cohort. Do not substitute prefer_v.
+f5_trajectories: /Users/adya/Projects/rc_notes/results/analysis_phase0_2026-12-13/t_f5_item_trajectories.csv
+label_source: historical
+# W1b eval_cohort is NOT defaulted. Set explicitly after PI approval:
+#   eval_cohort: first_n          # smoke only
+#   eval_cohort: f5_matched_proposed  # 53 rebroken DEAD + matched 000 + paired LIVE
 # R1nl: dedicated NL items only (never campaign items/exec_status_v3).
 # r1nl_items: store/r1_nl
 tolerance: 1.0e-4

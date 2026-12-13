@@ -89,7 +89,9 @@ def item_alignment_payload(tok, unit) -> dict[str, Any]:
     prompt_id = str(unit.prompt_id)
     text = render(tok, unit.program.text, prompt_id=prompt_id)
     ids = list(encode(tok, text))
-    assign = span_positions(tok, unit, "assign") or [max(0, len(ids) - 2)]
+    assign = list(span_positions(tok, unit, "assign"))
+    if not assign:
+        raise ValueError(f"empty assign span for item={getattr(unit, 'item_id', '?')}")
     answer = [len(ids) - 1]
     cont = rival_ids(tok, {"assigned": int(unit.v), "baseline": int(unit.baseline)})
     return {
@@ -105,6 +107,16 @@ def item_alignment_payload(tok, unit) -> dict[str, Any]:
         "v": int(unit.v),
         "baseline": int(unit.baseline),
     }
+
+
+def assert_tokenizers_content_compatible(donor_tok, recip_tok, *, error_cls: type[Exception]) -> None:
+    a = tokenizer_content_fingerprint(donor_tok)
+    b = tokenizer_content_fingerprint(recip_tok)
+    if a["content_fingerprint"] != b["content_fingerprint"]:
+        raise error_cls(
+            "donor/recipient tokenizer content fingerprints differ "
+            f"(donor provenance={a['provenance']}, recipient provenance={b['provenance']})"
+        )
 
 
 def item_alignment_fingerprint(tok, unit) -> str:

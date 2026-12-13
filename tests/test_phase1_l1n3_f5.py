@@ -79,7 +79,9 @@ def test_f5_cohort_mapping_and_matching():
     assert audit["selected_by_tag"]["stable_control"] == 53
     assert audit["selected_by_tag"]["stable_control_sensitivity"] == 17
     assert audit["matching"]["n_unmatched_rebroken"] == 0
-    assert len(audit["cohort_fingerprint"]) == 64
+    assert audit["cohort_fingerprint"] == "554e9f4e433d2753132d9900e9f18bff71a0465ef4ca49905718f74724bc6b6f"
+    assert "n_exact_matches" in audit["matching"]
+    assert "common_support_exact_n" in audit["matching"]
     _, audit2 = f5.build_historical_cohort(_f5_path(), units, seed=0, include_sensitivity=True)
     assert audit["cohort_fingerprint"] == audit2["cohort_fingerprint"]
     ids = [s["item_id"] for s in selected]
@@ -105,3 +107,21 @@ def test_expected_intervention_row_counts_dry_run():
     n = plan["proposed_cohort"]["n_with_sensitivity"]
     assert n == 123
     assert plan["estimate"]["forwards"] == 168 + n * (1 + 1 + 16 + 1 + 16 + 1)
+    # 123 items × 16 layers × 2 resid arms + 123 × 2 head arms
+    assert 123 * 16 * 2 + 123 * 2 == 4182
+
+
+def test_matching_subset_keeps_paired_rebroken_only():
+    full = list(f5.F5_MATCH_COVARIATES)
+    labelled = [
+        {"item_id": "r1", "tag": "rebroken", "matched_control_item_id": "c1"},
+        {"item_id": "r2", "tag": "rebroken", "matched_control_item_id": "c2"},
+        {"item_id": "c1", "tag": "stable_control", "match_level": full},
+        {"item_id": "c2", "tag": "stable_control", "match_level": ["unrestricted"]},
+        {"item_id": "s1", "tag": "stable_control_sensitivity"},
+    ]
+    exact = f5.item_ids_for_matching_subset(labelled, "exact_covariates")
+    assert exact == {"r1", "c1"}
+    excl = f5.item_ids_for_matching_subset(labelled, "excluding_unrestricted")
+    assert "r2" not in excl and "c2" not in excl
+    assert "r1" in excl

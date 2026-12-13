@@ -8,8 +8,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from rc.exp import exec_status as mech
-from rc.exp import exec_status_repr as repr_mod
 from rc.exp.phase1 import l1
 from rc.exp.phase1 import l1_pipeline as pipe
 from rc.exp.phase1 import tokenizer_align as talign
@@ -17,6 +15,9 @@ from rc.exp.phase1.tiny import olmo3_tiny, write_pair_store
 
 
 def _units(tmp_path: Path, n_pairs: int = 1):
+    from rc.exp import exec_status as mech
+    from rc.exp import exec_status_repr as repr_mod
+
     store = tmp_path / "pairs"
     write_pair_store(store, n_pairs=n_pairs, tiers=("T2",))
     return repr_mod.units_from_records(mech.load_exec_records(store), set_name="v3")

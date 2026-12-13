@@ -48,17 +48,51 @@ def cosine_delta(delta_a: np.ndarray, delta_b: np.ndarray) -> float:
     return float(np.dot(a, b) / denom)
 
 
-def per_head_delta_norms(delta: np.ndarray, *, n_heads: int) -> list[float]:
+def attn_proj_kind(name: str) -> str | None:
+    low = str(name).lower()
+    if "q_proj" in low:
+        return "q"
+    if "k_proj" in low:
+        return "k"
+    if "v_proj" in low:
+        return "v"
+    if "o_proj" in low or "out_proj" in low:
+        return "o"
+    return None
+
+
+def per_head_delta_norms(
+    delta: np.ndarray,
+    *,
+    n_heads: int,
+    n_kv_heads: int | None = None,
+    matrix_name: str = "",
+) -> list[float]:
+    """Split a q/k/v/o (or unknown 2d) weight along the head axis.
+
+    Olmo/Qwen: q and o use ``n_heads``; k and v use ``n_kv_heads`` (GQA).
+    """
     w = np.asarray(delta, dtype=np.float64)
     if w.ndim != 2:
         raise ValueError("expected a 2d weight matrix")
-    if w.shape[0] % n_heads == 0:
-        head_dim = w.shape[0] // n_heads
-        return [float(np.linalg.norm(w[h * head_dim : (h + 1) * head_dim])) for h in range(n_heads)]
-    if w.shape[1] % n_heads == 0:
-        head_dim = w.shape[1] // n_heads
-        return [float(np.linalg.norm(w[:, h * head_dim : (h + 1) * head_dim])) for h in range(n_heads)]
-    return [float(np.linalg.norm(w))]
+    kind = attn_proj_kind(matrix_name)
+    n_kv = int(n_kv_heads or n_heads)
+    n_split = n_kv if kind in {"k", "v"} else int(n_heads)
+    if n_split <= 0:
+        raise ValueError("n_heads must be positive")
+    # q/k/v: (n_split * head_dim, hidden); o: (hidden, n_heads * head_dim)
+    if kind == "o" and w.shape[1] % n_split == 0:
+        head_dim = w.shape[1] // n_split
+        return [float(np.linalg.norm(w[:, h * head_dim : (h + 1) * head_dim])) for h in range(n_split)]
+    if w.shape[0] % n_split == 0:
+        head_dim = w.shape[0] // n_split
+        return [float(np.linalg.norm(w[h * head_dim : (h + 1) * head_dim])) for h in range(n_split)]
+    if w.shape[1] % n_split == 0:
+        head_dim = w.shape[1] // n_split
+        return [float(np.linalg.norm(w[:, h * head_dim : (h + 1) * head_dim])) for h in range(n_split)]
+    raise ValueError(
+        f"cannot split {matrix_name or 'matrix'} shape {tuple(w.shape)} into {n_split} heads"
+    )
 
 
 def random_matrix_baseline(shape: tuple[int, ...], *, seed: int, n: int = 20) -> list[float]:
@@ -163,18 +197,59 @@ def fetch_head_overlap(
     }
 
 
-def iter_safetensors(path: Path) -> Iterator[tuple[str, np.ndarray]]:
-    """Yield (name, numpy array) one tensor at a time from a .safetensors file or directory."""
-    from safetensors import safe_open
+class W1CoverageError(RuntimeError):
+    """Incomplete or mismatched checkpoint tensor coverage."""
 
+
+def _safetensor_files(path: Path) -> list[Path]:
     path = Path(path)
     files = sorted(path.glob("*.safetensors")) if path.is_dir() else [path]
     if not files:
         raise FileNotFoundError(f"no safetensors under {path}")
-    for f in files:
-        with safe_open(str(f), framework="numpy") as st:
+    return files
+
+
+def index_safetensors(path: Path) -> dict[str, Path]:
+    """Map tensor name → shard file without loading values (PyTorch dtype, including BF16)."""
+    from safetensors import safe_open
+
+    mapping: dict[str, Path] = {}
+    for f in _safetensor_files(path):
+        with safe_open(str(f), framework="pt") as st:
             for key in st.keys():
-                yield key, np.asarray(st.get_tensor(key))
+                if key in mapping:
+                    raise W1CoverageError(f"duplicate tensor key {key!r} in {mapping[key]} and {f}")
+                mapping[key] = f
+    return mapping
+
+
+def load_safetensor_pt(shard: Path, name: str):
+    from safetensors import safe_open
+
+    with safe_open(str(shard), framework="pt") as st:
+        if name not in st.keys():
+            raise W1CoverageError(f"tensor {name!r} missing from {shard}")
+        return st.get_tensor(name)
+
+
+def tensor_to_float64(t: Any) -> np.ndarray:
+    """Convert a torch/numpy tensor (including bfloat16) to float64 numpy."""
+    import torch
+
+    if isinstance(t, np.ndarray):
+        if t.dtype == np.dtype("O"):
+            raise TypeError("object dtype cannot be converted")
+        return np.asarray(t, dtype=np.float64)
+    if not hasattr(t, "detach"):
+        return np.asarray(t, dtype=np.float64)
+    return t.detach().to(dtype=torch.float32).contiguous().cpu().numpy().astype(np.float64, copy=False)
+
+
+def iter_safetensors(path: Path) -> Iterator[tuple[str, np.ndarray]]:
+    """Yield (name, float64 array) one tensor at a time (PyTorch safetensors; BF16-safe)."""
+    index = index_safetensors(path)
+    for key in sorted(index):
+        yield key, tensor_to_float64(load_safetensor_pt(index[key], key))
 
 
 def resolve_weight_root(model_name: str, *, allow_download: bool = False) -> Path:
@@ -190,20 +265,31 @@ def analyse_transition_streaming(
     *,
     tolerance: float = DEFAULT_TOLERANCE,
     n_heads: int = 32,
+    n_kv_heads: int | None = None,
     seed: int = 0,
-) -> tuple[list[dict[str, Any]], dict[str, np.ndarray]]:
-    """Stream matching tensors from two checkpoints; return rows and deltas for cosine later."""
-    map_b = dict(iter_safetensors(path_b))
+) -> tuple[list[dict[str, Any]], None]:
+    """Stream matching tensors without retaining either checkpoint in RAM.
+
+    Does **not** return a delta map (that is what blew host RAM). Cosine across
+    transitions is computed tensor-wise in ``run_w1_compute``.
+    """
+    idx_a = index_safetensors(path_a)
+    idx_b = index_safetensors(path_b)
+    missing = sorted(set(idx_a) - set(idx_b))
+    extra = sorted(set(idx_b) - set(idx_a))
+    if missing or extra:
+        raise W1CoverageError(
+            f"incomplete tensor coverage a={path_a} b={path_b}: "
+            f"missing_in_b={len(missing)} extra_in_b={len(extra)} "
+            f"e.g. missing={missing[:3]} extra={extra[:3]}"
+        )
     rows = []
-    deltas: dict[str, np.ndarray] = {}
-    for name, a in iter_safetensors(path_a):
-        if name not in map_b:
-            continue
-        b = map_b[name]
+    for name in sorted(idx_a):
+        a = tensor_to_float64(load_safetensor_pt(idx_a[name], name))
+        b = tensor_to_float64(load_safetensor_pt(idx_b[name], name))
         if a.shape != b.shape:
-            continue
-        delta = b.astype(np.float64) - a.astype(np.float64)
-        deltas[name] = delta
+            raise W1CoverageError(f"shape mismatch {name}: {a.shape} vs {b.shape}")
+        delta = b - a
         row: dict[str, Any] = {
             "matrix": name,
             "delta_norm": float(np.linalg.norm(delta)),
@@ -211,18 +297,17 @@ def analyse_transition_streaming(
             "shape": list(a.shape),
         }
         if "self_attn" in name or ".attn." in name:
-            try:
-                row["per_head_norms"] = per_head_delta_norms(delta, n_heads=n_heads)
-            except ValueError:
-                pass
+            row["per_head_norms"] = per_head_delta_norms(
+                delta, n_heads=n_heads, n_kv_heads=n_kv_heads, matrix_name=name
+            )
         bseed = matrix_baseline_seed(seed, name, kind="w1-random-baseline")
         row["random_baseline_seed"] = bseed
         row["random_baseline_mean"] = float(
             np.mean(random_matrix_baseline(tuple(a.shape), seed=bseed, n=5))
         )
         rows.append(row)
-        del map_b[name]
-    return rows, deltas
+        del a, b, delta
+    return rows, None
 
 
 def plan_cells() -> list[c.Cell]:
@@ -378,6 +463,27 @@ def run_cpu_smoke(out: Path, *, fetch_heads: Sequence[tuple[int, int]] | None = 
     return {"n_rows": len(rows), "overlap": overlap}
 
 
+def _stage_tensors(
+    *,
+    state_dicts: Mapping[str, Mapping[str, Any]] | None,
+    indexes: Mapping[str, dict[str, Path]] | None,
+    name: str,
+) -> dict[str, np.ndarray]:
+    out: dict[str, np.ndarray] = {}
+    if state_dicts is not None:
+        for stage, sd in state_dicts.items():
+            if name not in sd:
+                raise W1CoverageError(f"stage {stage} missing tensor {name!r}")
+            out[stage] = tensor_to_float64(sd[name])
+        return out
+    assert indexes is not None
+    for stage, idx in indexes.items():
+        if name not in idx:
+            raise W1CoverageError(f"stage {stage} missing tensor {name!r}")
+        out[stage] = tensor_to_float64(load_safetensor_pt(idx[name], name))
+    return out
+
+
 def run_w1_compute(
     cfg: Mapping[str, Any],
     out: Path,
@@ -386,53 +492,13 @@ def run_w1_compute(
     fetch_heads: Sequence[tuple[int, int]] | None = None,
     state_dicts: Mapping[str, Mapping[str, np.ndarray]] | None = None,
 ) -> dict[str, Any]:
-    """Real W1. Prefer streaming safetensors; tests may pass in-memory state_dicts."""
+    """Real W1. Tensor-wise across 4 checkpoints; never retains all deltas."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     tolerance = float(cfg.get("tolerance") or DEFAULT_TOLERANCE)
     n_heads = int(cfg.get("n_heads") or 32)
-    rows: list[dict[str, Any]] = []
-    deltas_by_transition: dict[str, dict[str, np.ndarray]] = {}
-
-    if state_dicts is not None:
-        for a, b in TRANSITIONS:
-            sa, sb = state_dicts[a], state_dicts[b]
-            dmap = {}
-            for name in set(sa) & set(sb):
-                if sa[name].shape != sb[name].shape:
-                    continue
-                delta = sb[name].astype(np.float64) - sa[name].astype(np.float64)
-                dmap[name] = delta
-                row: dict[str, Any] = {
-                    "transition": f"{a}→{b}",
-                    "matrix": name,
-                    "delta_norm": float(np.linalg.norm(delta)),
-                    "changed_fraction": changed_fraction(delta, tolerance=tolerance),
-                    "shape": list(sa[name].shape),
-                }
-                if "attn" in name or "self_attn" in name:
-                    try:
-                        row["per_head_norms"] = per_head_delta_norms(delta, n_heads=min(n_heads, sa[name].shape[0]))
-                    except ValueError:
-                        pass
-                rows.append(row)
-            deltas_by_transition[f"{a}→{b}"] = dmap
-    else:
-        roots = dict(weight_roots or {})
-        for key, model_name in STAGE_MODELS.items():
-            if key not in roots:
-                roots[key] = resolve_weight_root(model_name)
-        for a, b in TRANSITIONS:
-            part, dmap = analyse_transition_streaming(roots[a], roots[b], tolerance=tolerance, n_heads=n_heads)
-            for row in part:
-                row["transition"] = f"{a}→{b}"
-            rows.extend(part)
-            deltas_by_transition[f"{a}→{b}"] = dmap
-
-    # cos(delta_RLVR_final−DPO, delta_DPO−SFT) per matrix + sparse-aware null
-    dpo_delta = deltas_by_transition.get("sft→dpo") or {}
-    rlvr_delta = deltas_by_transition.get("dpo→rlvr_0825") or {}
-    final_delta = deltas_by_transition.get("rlvr_0825→final") or {}
+    n_kv_heads = int(cfg["n_kv_heads"]) if cfg.get("n_kv_heads") is not None else None
+    seed = int(cfg.get("seed") or 0)
     if fetch_heads is None:
         raise MissingFetchHeadsError(
             "run_w1_compute requires fetch_heads from L1/L1n3; refusing G1_FETCH_HEADS fallback"
@@ -440,49 +506,102 @@ def run_w1_compute(
     fetch = [(int(L), int(H)) for L, H in fetch_heads]
     if not fetch:
         raise MissingFetchHeadsError("fetch_heads list is empty")
-    cosines = {}
-    sparse_rows: list[dict[str, Any]] = []
+
+    indexes: dict[str, dict[str, Path]] | None = None
+    names: list[str]
+    if state_dicts is not None:
+        missing_stages = [k for k in STAGE_MODELS if k not in state_dicts]
+        if missing_stages:
+            raise W1CoverageError(f"state_dicts missing stages {missing_stages}")
+        name_sets = [set(state_dicts[k]) for k in STAGE_MODELS]
+        common = set.intersection(*name_sets)
+        union = set.union(*name_sets)
+        if common != union:
+            raise W1CoverageError(
+                f"incomplete in-memory tensor coverage: missing={sorted(union - common)[:8]}"
+            )
+        names = sorted(common)
+    else:
+        roots = dict(weight_roots or {})
+        for key, model_name in STAGE_MODELS.items():
+            if key not in roots:
+                roots[key] = resolve_weight_root(model_name)
+        indexes = {k: index_safetensors(roots[k]) for k in STAGE_MODELS}
+        name_sets = [set(indexes[k]) for k in STAGE_MODELS]
+        common = set.intersection(*name_sets)
+        union = set.union(*name_sets)
+        if common != union:
+            raise W1CoverageError(
+                f"incomplete checkpoint tensor coverage: missing={sorted(union - common)[:8]} "
+                f"(n_missing={len(union - common)})"
+            )
+        names = sorted(common)
+
+    rows: list[dict[str, Any]] = []
+    cosines: dict[str, float] = {}
     flagged_matrices: list[str] = []
-    seed = int(cfg.get("seed") or 0)
-    for name in set(dpo_delta) & set(rlvr_delta):
-        right = rlvr_delta[name]
-        if name in final_delta and final_delta[name].shape == right.shape:
-            right = right + final_delta[name]
-        cos = cosine_delta(dpo_delta[name], right)
+    head_deltas: dict[tuple[int, int], float] = {}
+
+    for name in names:
+        tensors = _stage_tensors(state_dicts=state_dicts, indexes=indexes, name=name)
+        shapes = {st: tensors[st].shape for st in STAGE_MODELS}
+        if len(set(shapes.values())) != 1:
+            raise W1CoverageError(f"shape mismatch for {name}: {shapes}")
+        deltas = {
+            f"{a}→{b}": tensors[b] - tensors[a]
+            for a, b in TRANSITIONS
+        }
+        for trans, delta in deltas.items():
+            row: dict[str, Any] = {
+                "transition": trans,
+                "matrix": name,
+                "delta_norm": float(np.linalg.norm(delta)),
+                "changed_fraction": changed_fraction(delta, tolerance=tolerance),
+                "shape": list(delta.shape),
+            }
+            if "attn" in name or "self_attn" in name:
+                row["per_head_norms"] = per_head_delta_norms(
+                    delta, n_heads=n_heads, n_kv_heads=n_kv_heads, matrix_name=name
+                )
+                layer = parse_layer_from_matrix(name) or 0
+                for h, nrm in enumerate(row["per_head_norms"]):
+                    head_deltas[(layer, h)] = head_deltas.get((layer, h), 0.0) + float(nrm)
+            bseed = matrix_baseline_seed(seed, name, kind="w1-random-baseline")
+            row["random_baseline_seed"] = bseed
+            row["random_baseline_mean"] = float(
+                np.mean(random_matrix_baseline(tuple(delta.shape), seed=bseed, n=5))
+            )
+            rows.append(row)
+        dpo_delta = deltas["sft→dpo"]
+        rlvr_plus = deltas["dpo→rlvr_0825"] + deltas["rlvr_0825→final"]
+        cos = cosine_delta(dpo_delta, rlvr_plus)
         cosines[name] = cos
         sseed = matrix_baseline_seed(seed, name, kind="w1-sparse-null")
         sparse = sparse_aware_random_baseline(
-            dpo_delta[name], right, seed=sseed, n=int(cfg.get("sparse_n") or 20), tolerance=tolerance,
+            dpo_delta, rlvr_plus, seed=sseed, n=int(cfg.get("sparse_n") or 20), tolerance=tolerance
         )
         flag = flag_matrix(name, fetch_heads=fetch)
         if flag["flagged"]:
             flagged_matrices.append(name)
-        row = {
-            "transition": "cosine_dpo_vs_rlvr",
-            "matrix": name,
-            "delta_norm": float("nan"),
-            "changed_fraction": float("nan"),
-            "cosine": cos,
-            "sparse_null_seed": sseed,
-            "sparse_null_mean": sparse["null_mean"],
-            "sparse_null_p95": sparse["null_p95"],
-            "sparse_mask_frac": sparse["mask_frac"],
-            "exceeds_sparse_null": sparse.get("exceeds_null_p95"),
-            "flagged": flag["flagged"],
-            "flag_reasons": ",".join(flag["reasons"]),
-            "layer": flag["layer"],
-        }
-        rows.append(row)
-        sparse_rows.append(row)
+        rows.append(
+            {
+                "transition": "cosine_dpo_vs_rlvr",
+                "matrix": name,
+                "delta_norm": float("nan"),
+                "changed_fraction": float("nan"),
+                "cosine": cos,
+                "sparse_null_seed": sseed,
+                "sparse_null_mean": sparse["null_mean"],
+                "sparse_null_p95": sparse["null_p95"],
+                "sparse_mask_frac": sparse["mask_frac"],
+                "exceeds_sparse_null": sparse.get("exceeds_null_p95"),
+                "flagged": flag["flagged"],
+                "flag_reasons": ",".join(flag["reasons"]),
+                "layer": flag["layer"],
+            }
+        )
+        del tensors, deltas, dpo_delta, rlvr_plus
 
-    head_deltas: dict[tuple[int, int], float] = {}
-    for row in rows:
-        norms = row.get("per_head_norms")
-        if not norms:
-            continue
-        layer = parse_layer_from_matrix(str(row.get("matrix") or "")) or 0
-        for h, nrm in enumerate(norms):
-            head_deltas[(layer, h)] = head_deltas.get((layer, h), 0.0) + float(nrm)
     overlap = fetch_head_overlap(head_deltas, fetch, top_frac=0.05)
     path = c.write_rows_parquet(out, rows)
     baseline_seeds = [
@@ -499,6 +618,7 @@ def run_w1_compute(
         {
             "n_rows": len(rows),
             "cosine_n": len(cosines),
+            "n_tensors": len(names),
             "overlap": overlap,
             "n_flagged": len(flagged_matrices),
             "flagged_matrices": flagged_matrices,
@@ -507,6 +627,7 @@ def run_w1_compute(
             "seed": seed,
             "baseline_seed_kind": "stable_int_seed(run_seed, matrix, kind)",
             "baseline_seeds": baseline_seeds,
+            "memory": "tensor-wise four-checkpoint; deltas not retained",
         },
     )
     c.write_json(out / "baseline_seeds.json", {"seed": seed, "baselines": baseline_seeds})

@@ -295,8 +295,17 @@ def select_prompts(
                 ign_recs.append(rec)
             else:
                 other_dead.append(rec)
-        _take(fol_recs or other_dead[:per], "embedded_dead_followed", per)
-        _take(ign_recs or other_dead[per : 2 * per], "embedded_dead_ignored", per)
+        if followed_ids is not None and not fol_recs:
+            raise RuntimeError("AG: followed_ids provided but no matching DEAD records")
+        if ignored_ids is not None and not ign_recs:
+            raise RuntimeError("AG: ignored_ids provided but no matching DEAD records")
+        if not fol_recs or not ign_recs:
+            raise RuntimeError(
+                "AG: embedded DEAD followed/ignored buckets require genuine behavioural labels; "
+                "refusing other_dead fallback"
+            )
+        _take(fol_recs, "embedded_dead_followed", per)
+        _take(ign_recs, "embedded_dead_ignored", per)
     if e0_persist:
         for i, row in enumerate(list(e0_persist)[:per]):
             text = str(row.get("text") or row.get("prompt") or "")
@@ -334,7 +343,10 @@ def top_features_at_loci(
         for node in nodes:
             if str(node.get("locus") or "") != locus and str(node.get("token_role") or "") != locus:
                 continue
-            act = float(node.get("activation") or node.get("score") or 0.0)
+            raw_act = node.get("activation", node.get("score"))
+            if raw_act is None:
+                continue
+            act = float(raw_act)
             scored.append(
                 {
                     "feature_id": str(node.get("feature_id") or node.get("id") or ""),
@@ -356,8 +368,16 @@ def candidate_features_separating(
     k: int = 8,
 ) -> list[str]:
     """Features more active on DEAD-ignored than DEAD-followed (gate / not-authoritative candidates)."""
-    ign = {str(r["feature_id"]): float(r.get("activation") or 0.0) for r in ignored_feats if r.get("feature_id")}
-    fol = {str(r["feature_id"]): float(r.get("activation") or 0.0) for r in followed_feats if r.get("feature_id")}
+    ign = {
+        str(r["feature_id"]): float(r["activation"])
+        for r in ignored_feats
+        if r.get("feature_id") and r.get("activation") is not None
+    }
+    fol = {
+        str(r["feature_id"]): float(r["activation"])
+        for r in followed_feats
+        if r.get("feature_id") and r.get("activation") is not None
+    }
     keys = set(ign) | set(fol)
     ranked = sorted(keys, key=lambda fid: -(ign.get(fid, 0.0) - fol.get(fid, 0.0)))
     return ranked[:k]
@@ -392,23 +412,15 @@ def summarise_graph_object(graph: Any, *, prompt_id: str, bucket: str, loci: Seq
                             "position": pos,
                             "feature_idx": feat,
                             "activation": float(row[3]) if len(row) > 3 else 1.0,
-                            "locus": _guess_locus(pos, getattr(graph, "input_tokens", None)),
+                            "locus": None,
                         }
                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError(f"AG graph node extraction failed for {prompt_id}: {exc}") from exc
     if not nodes:
-        # Fallback: record graph type and size hints so we still write a non-empty summary.
-        nodes = [
-            {
-                "feature_id": f"{bucket}_placeholder",
-                "locus": "assign",
-                "layer": 0,
-                "activation": 0.0,
-                "feature_idx": 0,
-                "position": 0,
-            }
-        ]
+        raise RuntimeError(
+            f"AG graph for {prompt_id} ({bucket}) has no parsed nodes; refusing placeholder features"
+        )
     summary = {
         "prompt_id": prompt_id,
         "bucket": bucket,
@@ -421,15 +433,8 @@ def summarise_graph_object(graph: Any, *, prompt_id: str, bucket: str, loci: Seq
 
 
 def _guess_locus(pos: int, tokens: Any) -> str:
-    del tokens
-    # Heuristic slots; real loci resolved from program line spans when available.
-    if pos <= 2:
-        return "guard"
-    if pos <= 6:
-        return "assign"
-    if pos <= 10:
-        return "note"
-    return "read"
+    del pos, tokens
+    raise RuntimeError("AG heuristic position-to-locus mapping is disabled; require parsed loci")
 
 
 def parse_feature_id(fid: str) -> tuple[int, int]:
@@ -749,22 +754,23 @@ def run_ag_compute(
     # Held-out pairs
     held = list(held_out or [])
     if not held:
-        held = [
-            {
-                "pair_id": f"h{i}",
-                "text": f"x = 1\nif False:\n    x = {5 + (i % 4)}\nprint(x)\n",
-                "v": 5 + (i % 4),
-                "baseline": 1,
-            }
-            for i in range(int(cfg.get("n_held_out") or HELD_OUT_PAIRS))
-        ]
+        if bool(cfg.get("allow_synthetic_prompts")):
+            raise RuntimeError("AG: synthetic held-out pairs are not allowed; supply real held_out")
+        raise RuntimeError("AG: held_out evaluation pairs are required (no synthetic fallback)")
     held = held[: int(cfg.get("n_held_out") or HELD_OUT_PAIRS)]
+    disc_fams = {p.family_id for p in prompts}
+    for item in held:
+        fam = str(item.get("family_id") or "")
+        if fam and fam in disc_fams:
+            raise RuntimeError(f"AG held-out family {fam} overlaps discovery prompts")
 
     rows: list[dict[str, Any]] = []
     for item in held:
         prompt = str(item.get("text") or item.get("prompt") or "")
-        v = int(item.get("v") or 7)
-        baseline = int(item.get("baseline") or 1)
+        if item.get("v") is None or item.get("baseline") is None:
+            raise RuntimeError(f"AG held-out pair {item.get('pair_id')} missing v/baseline")
+        v = int(item["v"])
+        baseline = int(item["baseline"])
         pair_id = str(item.get("pair_id") or item.get("item_id") or "pair")
         clean = score_prompt_logodds(model, prompt, v, baseline)
         clean_m = float(clean["log_odds_v_vs_baseline"])
@@ -785,11 +791,13 @@ def run_ag_compute(
         for fid in candidates:
             try:
                 layer, feat_idx = parse_feature_id(fid)
-            except ValueError:
-                continue
+            except ValueError as exc:
+                raise RuntimeError(f"AG invalid feature id {fid!r}") from exc
             meta = feat_meta.get(fid) or {}
-            pos = int(meta.get("position") or max(0, len(prompt) // 4))
-            act = float(meta.get("activation") or 1.0)
+            if meta.get("position") is None:
+                raise RuntimeError(f"AG feature {fid} missing token position (refusing guessed locus/pos)")
+            pos = int(meta["position"])
+            act = float(meta["activation"]) if meta.get("activation") is not None else 1.0
             # ablate → 0; clamp → 2× activation
             for arm, value in (("ablate", 0.0), ("clamp", 2.0 * act)):
                 intervened = intervene_and_score(

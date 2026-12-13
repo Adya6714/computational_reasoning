@@ -254,6 +254,33 @@ def have_sums(out: Path) -> bool:
     return (Path(out) / SUMS_NAME).is_file()
 
 
+def verify_sha256sums(out: Path) -> dict[str, Any]:
+    """Check every SHA256SUMS line against file contents. Fail closed on mismatch or missing files."""
+    root = Path(out)
+    sums = root / SUMS_NAME
+    if not sums.is_file():
+        raise RuntimeError(f"missing {SUMS_NAME} under {root}")
+    checked = 0
+    for raw in sums.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            raise RuntimeError(f"malformed {SUMS_NAME} line: {line!r}")
+        digest, rel = parts[0], parts[1]
+        path = root / rel
+        if not path.is_file():
+            raise RuntimeError(f"{SUMS_NAME} lists missing file {rel}")
+        got = sha256_file(path)
+        if got != digest:
+            raise RuntimeError(f"{SUMS_NAME} mismatch for {rel}: listed={digest} actual={got}")
+        checked += 1
+    if checked == 0:
+        raise RuntimeError(f"{SUMS_NAME} is empty under {root}")
+    return {"n_checked": checked, "path": str(sums)}
+
+
 def write_sums(out: Path) -> Path:
     root = Path(out)
     lines = []
@@ -528,50 +555,138 @@ def capture_attn_z(loaded, ids: Sequence[int], layers: Sequence[int]) -> dict[in
     return store
 
 
-def freeze_heads_z(loaded, layer_heads: Sequence[tuple[int, int]], dead_z: Mapping[int, Any], positions: Sequence[int]):
-    """Context manager: at ``positions``, replace listed heads' pre-o_proj slices with DEAD values."""
+class HeadPatchError(RuntimeError):
+    """Fail-closed attention-head z patch: missing donor, bad positions, or skipped heads."""
+
+
+def _as_seq_z(dead: Any):
+    """Normalize donor z to [T_src, d]. Accepts [T, d] or [B, T, d] with B==1."""
+    if hasattr(dead, "dim") and dead.dim() == 3:
+        if int(dead.shape[0]) != 1:
+            raise HeadPatchError(f"donor z batch size {int(dead.shape[0])} is not 1")
+        return dead[0]
+    return dead
+
+
+def freeze_heads_z(
+    loaded,
+    layer_heads: Sequence[tuple[int, int]],
+    dead_z: Mapping[int, Any],
+    positions: Sequence[int],
+    *,
+    source_rows: Sequence[int] | None = None,
+    applied: list[dict[str, Any]] | None = None,
+):
+    """Replace listed heads' pre-o_proj slices at ``positions``.
+
+    ``source_rows`` maps each target position to a row of the donor tensor.
+    Full-sequence caches (G1/G1b): omit ``source_rows`` so row *p* patches token *p*.
+    Compact donor caches (L1/L1n3): pass ``source_rows = range(len(positions))`` so
+    compact row *i* patches ``positions[i]``. Never index a compact cache with the
+    absolute token index.
+
+    Fail closed on missing layers, out-of-range positions/heads, or dtype/shape errors.
+    """
     from contextlib import ExitStack, contextmanager
 
     head_dim = _head_dim(loaded)
+    pos = [int(p) for p in positions]
+    if not pos:
+        raise HeadPatchError("freeze_heads_z requires non-empty positions")
+    if not layer_heads:
+        raise HeadPatchError("freeze_heads_z requires at least one (layer, head)")
+    if source_rows is None:
+        src_rows = list(pos)
+    else:
+        src_rows = [int(i) for i in source_rows]
+        if len(src_rows) != len(pos):
+            raise HeadPatchError(
+                f"source_rows length {len(src_rows)} != positions length {len(pos)}"
+            )
+
+    by_layer: dict[int, list[int]] = {}
+    for layer, head in layer_heads:
+        by_layer.setdefault(int(layer), []).append(int(head))
+    missing = [L for L in by_layer if L not in dead_z]
+    if missing:
+        raise HeadPatchError(f"donor z missing layers {missing}")
+
+    n_heads_model = int(loaded.n_heads)
+    for L, heads in by_layer.items():
+        bad = [h for h in heads if h < 0 or h >= n_heads_model]
+        if bad:
+            raise HeadPatchError(f"layer {L}: heads {bad} outside n_heads={n_heads_model}")
 
     @contextmanager
     def _cm():
         with ExitStack() as stack:
-            by_layer: dict[int, list[int]] = {}
-            for layer, head in layer_heads:
-                by_layer.setdefault(int(layer), []).append(int(head))
+            n_requested = 0
+            n_applied_box = {"n": 0}
 
             for layer, heads in by_layer.items():
-                if layer not in dead_z:
-                    continue
-                dead = dead_z[layer]
-                if hasattr(dead, "dim") and dead.dim() == 3:
-                    dead = dead[0]
+                dead = _as_seq_z(dead_z[layer])
                 attn = loaded.attn(layer)
-                o_proj = attn.o_proj
+                o_proj = getattr(attn, "o_proj", None)
+                if o_proj is None:
+                    raise HeadPatchError(f"layer {layer} attention has no o_proj")
                 heads_local = list(heads)
-                pos = [int(p) for p in positions]
+                n_requested += len(pos) * len(heads_local)
 
-                def make_hook(dead_t, head_list, pos_list):
+                def make_hook(dead_t, head_list, pos_list, src_list, layer_i):
                     def hook(mod, args):  # noqa: ANN001
                         h = args[0]
                         new = h.clone()
                         src = dead_t.to(device=h.device, dtype=h.dtype)
-                        for p in pos_list:
-                            if p < 0 or p >= h.shape[1] or p >= src.shape[0]:
-                                continue
+                        if src.dim() != 2:
+                            raise HeadPatchError(
+                                f"layer {layer_i}: donor z must be [T,d] after squeeze, got {tuple(src.shape)}"
+                            )
+                        for p, sr in zip(pos_list, src_list):
+                            if p < 0 or p >= int(h.shape[1]):
+                                raise HeadPatchError(
+                                    f"layer {layer_i}: target position {p} does not fit sequence length {int(h.shape[1])}"
+                                )
+                            if sr < 0 or sr >= int(src.shape[0]):
+                                raise HeadPatchError(
+                                    f"layer {layer_i}: source row {sr} does not fit compact/full donor z "
+                                    f"length {int(src.shape[0])} (absolute token index used on a compact cache?)"
+                                )
                             for head in head_list:
                                 lo, hi = head * head_dim, (head + 1) * head_dim
-                                if hi > h.shape[-1] or hi > src.shape[-1]:
-                                    continue
-                                new[:, p, lo:hi] = src[p, lo:hi]
+                                if hi > int(h.shape[-1]) or hi > int(src.shape[-1]):
+                                    raise HeadPatchError(
+                                        f"layer {layer_i} head {head}: slice [{lo}:{hi}] exceeds "
+                                        f"hidden {int(h.shape[-1])} or donor {int(src.shape[-1])}"
+                                    )
+                                new[:, p, lo:hi] = src[sr, lo:hi]
+                                n_applied_box["n"] += int(h.shape[0])
+                                if applied is not None:
+                                    applied.append(
+                                        {
+                                            "layer": layer_i,
+                                            "head": int(head),
+                                            "target_pos": int(p),
+                                            "source_row": int(sr),
+                                            "lo": int(lo),
+                                            "hi": int(hi),
+                                        }
+                                    )
                         return (new,) + tuple(args[1:])
 
                     return hook
 
-                handle = o_proj.register_forward_pre_hook(make_hook(dead, heads_local, pos))
+                handle = o_proj.register_forward_pre_hook(
+                    make_hook(dead, heads_local, pos, src_rows, layer)
+                )
                 stack.callback(handle.remove)
-            yield
+            yield {
+                "n_requested_sites": n_requested,
+                "n_applied": n_applied_box,
+            }
+            if n_applied_box["n"] <= 0:
+                raise HeadPatchError(
+                    "freeze_heads_z attached but applied zero head slices (hook did not run)"
+                )
 
     return _cm()
 

@@ -111,6 +111,20 @@ def test_ag_tiny_qwen3_e2e_nonstub(tmp_path: Path):
     assert set(rows["arm"]) & {"ablate", "clamp", "noop"}
 
 
+def test_ag_refuses_missing_held_out(tmp_path: Path):
+    loaded = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=1)
+    model = TinyAgModel(loaded)
+    prompts = [ag.AgPrompt("p0", "short_dead", "x = 1\nprint(x)\n", "famA", {})]
+    with pytest.raises(RuntimeError, match="held_out"):
+        ag.run_ag_compute(
+            {"n_graphs": 1, "n_held_out": 1, "n_features": 1, "device": "cpu"},
+            tmp_path / "ag_no_held",
+            model=model,
+            prompts=prompts,
+            held_out=None,
+        )
+
+
 def test_require_circuit_tracer_loud():
     # When not installed, require_circuit_tracer raises with pin + transcoder hint.
     try:
