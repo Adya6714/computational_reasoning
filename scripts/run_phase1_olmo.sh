@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Phase 1 Olmo batch (repo at /home/cr_a; Olmo checkpoints likely in HF cache).
 #
-# Steps: L1 → L1n3 → W1 → W1b → R1 → R1nl (Olmo DPO/RLVR). Single end flag: never mid-run.
-# STEPS env selects a subset, e.g. STEPS="l1 w1" to skip R1.
+# Default: l1 → l1n3 → w1 → w1b → r1_olmo → r1nl_olmo
+# STEPS order is respected. W1 requires real L1 or L1n3 fetch_heads (never cpu_smoke).
+# W1b requires a finished W1 (SHA256SUMS + flagged.json); never consumes stale flags.
 #
 #   bash scripts/run_phase1_olmo.sh
-#   STEPS="l1 l1n3 w1 w1b r1_olmo r1nl_olmo" bash scripts/run_phase1_olmo.sh
+#   STEPS="l1 l1n3 w1 w1b" bash scripts/run_phase1_olmo.sh
 #
 # Log /home/p1o.log, per-step status in /home/P1O_STATUS, tar /home/p1o.tar.gz,
 # then write END to /home/P1O_END.
@@ -72,15 +73,56 @@ result_ok() {
     echo "FAIL $step: missing $rows" | tee -a "$P1O_LOG"
     return 1
   fi
+  if [[ ! -f "$out/SHA256SUMS" ]]; then
+    echo "FAIL $step: missing SHA256SUMS (incomplete finish)" | tee -a "$P1O_LOG"
+    return 1
+  fi
   local n
   n="$(uv run python -c "import pandas as pd; print(len(pd.read_parquet('$rows')))" 2>/dev/null || echo 0)"
   if [[ "${n:-0}" -lt 1 ]]; then
     echo "FAIL $step: empty $rows (n=$n)" | tee -a "$P1O_LOG"
     return 1
   fi
-  if [[ "$step" == "l1" && ! -f "$out/fetch_heads.json" ]]; then
-    echo "FAIL l1: missing fetch_heads.json" | tee -a "$P1O_LOG"
-    return 1
+  if [[ "$step" == "l1" || "$step" == "l1n3" ]]; then
+    if [[ ! -f "$out/fetch_heads.json" ]]; then
+      echo "FAIL $step: missing fetch_heads.json" | tee -a "$P1O_LOG"
+      return 1
+    fi
+    local nh
+    nh="$(uv run python -c "import json; d=json.load(open('$out/fetch_heads.json')); print(len(d.get('heads') or []))" 2>/dev/null || echo 0)"
+    if [[ "${nh:-0}" -lt 1 ]]; then
+      echo "FAIL $step: empty fetch_heads.json" | tee -a "$P1O_LOG"
+      return 1
+    fi
+  fi
+  if [[ "$step" == "w1" ]]; then
+    if [[ ! -f "$out/flagged.json" ]]; then
+      echo "FAIL w1: missing flagged.json" | tee -a "$P1O_LOG"
+      return 1
+    fi
+  fi
+  if [[ "$step" == "w1b" ]]; then
+    if [[ ! -f "$out/revert_plan.json" ]]; then
+      echo "FAIL w1b: missing revert_plan.json" | tee -a "$P1O_LOG"
+      return 1
+    fi
+    if ! uv run python -c "
+import json, pandas as pd, sys
+plan=json.load(open('$out/revert_plan.json'))
+st=plan.get('intervention_status')
+if st not in ('ok','no_flags'):
+    raise SystemExit(f'bad status {st}')
+df=pd.read_parquet('$out/rows.parquet')
+if st=='ok':
+    rev=df[df.arm=='reverted_to_dpo']
+    if rev.empty or rev['log_odds'].isna().any():
+        raise SystemExit('invalid reverted measurements')
+    if list(plan.get('requested') or []) != list(plan.get('applied') or []):
+        raise SystemExit('requested!=applied')
+" >>"$P1O_LOG" 2>&1; then
+      echo "FAIL w1b: intervention validation failed" | tee -a "$P1O_LOG"
+      return 1
+    fi
   fi
   echo "result_ok $step rows=$n" | tee -a "$P1O_LOG"
   return 0
@@ -150,10 +192,9 @@ fi
 
 uv run rc phase1 plan all >>"$P1O_LOG" 2>&1 || true
 
-# Preflight: download/verify Olmo SFT, DPO, RLVR step_0825, final before any GPU step.
-echo "== preflight olmo snapshots ==" | tee -a "$P1O_LOG"
-if ! uv run rc phase1 preflight olmo --out store/runs/phase1_preflight_olmo.json >>"$P1O_LOG" 2>&1; then
-  echo "FAIL preflight: incomplete or missing Olmo snapshots" | tee -a "$P1O_LOG"
+echo "== preflight olmo snapshots (steps=$STEPS) ==" | tee -a "$P1O_LOG"
+if ! uv run rc phase1 preflight olmo --steps "$STEPS" --out store/runs/phase1_preflight_olmo.json >>"$P1O_LOG" 2>&1; then
+  echo "FAIL preflight: incomplete or missing Olmo snapshots for STEPS" | tee -a "$P1O_LOG"
   note_fail "preflight"
   printf 'FAIL %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$END_FLAG"
   printf '%s\n' "${FAILED[@]}" >>"$END_FLAG"
@@ -162,43 +203,68 @@ if ! uv run rc phase1 preflight olmo --out store/runs/phase1_preflight_olmo.json
   exit 0
 fi
 
-run_step l1 "$L1_OUT" \
-  uv run rc phase1 l1 --config "$CFG" --device "$DEVICE" --resume --out "$L1_OUT"
-
-run_step l1n3 "$L1N3_OUT" \
-  uv run rc phase1 l1n3 --config "$CFG" --device "$DEVICE" --resume --out "$L1N3_OUT"
-
-# W1 is CPU-only; Olmo fetch heads from L1, else L1n3 — never Qwen G1 heads.
-FETCH_ARG=()
-if [[ -f "$L1_OUT/fetch_heads.json" ]]; then
-  FETCH_ARG=(--fetch-heads "$L1_OUT/fetch_heads.json")
-elif [[ -f "$L1N3_OUT/fetch_heads.json" ]]; then
-  FETCH_ARG=(--fetch-heads "$L1N3_OUT/fetch_heads.json")
-elif [[ -f "$L1_OUT/cpu_smoke/fetch_heads.json" ]]; then
-  FETCH_ARG=(--fetch-heads "$L1_OUT/cpu_smoke/fetch_heads.json")
-else
-  echo "FAIL w1: missing L1/L1n3 fetch_heads.json (refusing Qwen G1 fallback)" | tee -a "$P1O_LOG"
-  note_fail "w1"
-fi
-
-if [[ "${#FETCH_ARG[@]}" -gt 0 ]]; then
-  run_step w1 "$W1_OUT" \
-    uv run rc phase1 w1 --config "$CFG" --resume --out "$W1_OUT" "${FETCH_ARG[@]}"
-fi
-
-FLAG_ARG=()
-if [[ -f "$W1_OUT/flagged.json" ]]; then
-  FLAG_ARG=(--flagged "$W1_OUT/flagged.json")
-fi
-
-run_step w1b "$W1B_OUT" \
-  uv run rc phase1 w1b --config "$CFG" --device "$DEVICE" --resume --out "$W1B_OUT" "${FLAG_ARG[@]+"${FLAG_ARG[@]}"}"
-
-run_step r1_olmo "$R1_OUT" \
-  uv run rc phase1 r1 --config "$CFG" --models olmo --device "$DEVICE" --resume --out "$R1_OUT"
-
-run_step r1nl_olmo "$R1NL_OUT" \
-  uv run rc phase1 r1nl --config "$CFG" --models olmo --device "$DEVICE" --resume --out "$R1NL_OUT"
+for step in $STEPS; do
+  case "$step" in
+    l1)
+      run_step l1 "$L1_OUT" \
+        uv run rc phase1 l1 --config "$CFG" --device "$DEVICE" --resume --out "$L1_OUT"
+      ;;
+    l1n3)
+      run_step l1n3 "$L1N3_OUT" \
+        uv run rc phase1 l1n3 --config "$CFG" --device "$DEVICE" --resume --out "$L1N3_OUT"
+      ;;
+    w1)
+      if ! want_step w1; then
+        continue
+      fi
+      # Real L1 or L1n3 heads only — never cpu_smoke / Qwen G1 fallback.
+      FETCH_ARG=()
+      if have_sums "$L1_OUT" && [[ -f "$L1_OUT/fetch_heads.json" ]]; then
+        FETCH_ARG=(--fetch-heads "$L1_OUT/fetch_heads.json")
+      elif have_sums "$L1N3_OUT" && [[ -f "$L1N3_OUT/fetch_heads.json" ]]; then
+        FETCH_ARG=(--fetch-heads "$L1N3_OUT/fetch_heads.json")
+      else
+        echo "FAIL w1: need finished L1 or L1n3 with fetch_heads.json" | tee -a "$P1O_LOG"
+        note_fail "w1"
+        continue
+      fi
+      run_step w1 "$W1_OUT" \
+        uv run rc phase1 w1 --config "$CFG" --resume --out "$W1_OUT" "${FETCH_ARG[@]}"
+      ;;
+    w1b)
+      if ! want_step w1b; then
+        continue
+      fi
+      if ! have_sums "$W1_OUT" || [[ ! -f "$W1_OUT/flagged.json" ]]; then
+        echo "FAIL w1b: requires successful W1 at $W1_OUT (SHA256SUMS+flagged.json)" | tee -a "$P1O_LOG"
+        note_fail "w1b"
+        continue
+      fi
+      # Refuse if W1 is in FAILED list this run.
+      for f in "${FAILED[@]+"${FAILED[@]}"}"; do
+        if [[ "$f" == "w1" ]]; then
+          echo "FAIL w1b: W1 failed earlier this run; refusing stale flagged.json" | tee -a "$P1O_LOG"
+          note_fail "w1b"
+          continue 2
+        fi
+      done
+      run_step w1b "$W1B_OUT" \
+        uv run rc phase1 w1b --config "$CFG" --device "$DEVICE" --resume --out "$W1B_OUT" --w1-out "$W1_OUT"
+      ;;
+    r1_olmo)
+      run_step r1_olmo "$R1_OUT" \
+        uv run rc phase1 r1 --config "$CFG" --models olmo --device "$DEVICE" --resume --out "$R1_OUT"
+      ;;
+    r1nl_olmo)
+      run_step r1nl_olmo "$R1NL_OUT" \
+        uv run rc phase1 r1nl --config "$CFG" --models olmo --device "$DEVICE" --resume --out "$R1NL_OUT"
+      ;;
+    *)
+      echo "FAIL unknown STEPS entry: $step" | tee -a "$P1O_LOG"
+      note_fail "$step"
+      ;;
+  esac
+done
 
 TAR_LIST=()
 for d in "${PRODUCED[@]+"${PRODUCED[@]}"}"; do

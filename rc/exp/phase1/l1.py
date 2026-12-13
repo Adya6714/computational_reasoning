@@ -528,5 +528,5 @@ def run_l1(
         units=units,
         n_pairs=n_pairs,
     )
-    c.finish_step(out, manifest, experiment="L1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="olmo")
+    c.finish_step(out, manifest, experiment="L1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=None, forwards_basis="n_rows_not_equivalent", model_family_name="olmo")
     return {"out": str(out), "plan": plan, "result": result}

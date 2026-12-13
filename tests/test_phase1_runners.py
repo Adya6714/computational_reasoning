@@ -42,7 +42,12 @@ def test_runner_scripts_exist_and_end_flag_pattern():
     assert 'STEPS="${STEPS:-' in olmo
     assert "g1b" in qwen and "g2n1" in qwen and "r1nl_qwen" in qwen
     assert "l1n3" in olmo and "w1b" in olmo and "r1nl_olmo" in olmo
-    assert "refusing Qwen G1 fallback" in olmo
+    assert "cpu_smoke/fetch_heads" not in olmo
+    assert "--w1-out" in olmo
+    assert "preflight qwen --steps" in qwen or '--steps "$STEPS"' in qwen
+    assert "preflight olmo --steps" in olmo or '--steps "$STEPS"' in olmo
+    # Default order: G2/R1 before AG/G1b
+    assert 'STEPS="${STEPS:-g2 g2n1 r1_qwen r1nl_qwen g1 g1b ag}"' in qwen
     assert "df -h /home" in qwen and "df -h /home" in olmo
     assert "nvidia-smi" in qwen and "nvidia-smi" in olmo
     assert "result_ok" in qwen and "result_ok" in olmo
@@ -52,6 +57,7 @@ def test_runner_scripts_exist_and_end_flag_pattern():
     assert "phase1 preflight qwen" in qwen
     assert "phase1 preflight olmo" in olmo
     assert "preflight" in qwen and "preflight" in olmo
+    assert "intervention_status" in olmo
 
 
 def test_campaign_configs_exist():

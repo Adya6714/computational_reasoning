@@ -275,6 +275,7 @@ def run_r1(
         experiment="R1",
         gpu_seconds=float(result.get("gpu_seconds") or 0.0),
         forwards=int(result.get("n_rows") or 0),
+        forwards_basis="n_rows_eq_graded_continuations",
         model=str(models[0]) if models else None,
         model_family_name=fam,
     )

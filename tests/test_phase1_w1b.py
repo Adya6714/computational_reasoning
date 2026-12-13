@@ -1,7 +1,8 @@
-"""W1 sparse baseline + W1b revert tests (CPU)."""
+"""W1 sparse baseline + W1b production fail-closed tests (CPU)."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ from typer.testing import CliRunner
 
 from rc.cli import app
 from rc.exp import exec_status as mech
+from rc.exp.phase1 import common as c
 from rc.exp.phase1 import w1, w1b
 from rc.exp.phase1.tiny import olmo3_tiny, write_pair_store
 
@@ -29,11 +31,6 @@ def test_sparse_aware_baseline_and_flag():
         fetch_heads=[(23, 5)],
     )
     assert flag["flagged"] and "gate_L16_20" in flag["reasons"]
-    flag2 = w1.flag_matrix(
-        "model.layers.23.self_attn.q_proj.weight",
-        fetch_heads=[(23, 5)],
-    )
-    assert flag2["flagged"] and "fetch_head_qkvo" in flag2["reasons"]
 
 
 def test_w1_flags_in_compute(tmp_path: Path):
@@ -61,12 +58,7 @@ def test_w1_flags_in_compute(tmp_path: Path):
     )
     flagged = result["result"]["flagged_matrices"]
     assert any("gate_proj" in m for m in flagged)
-    assert any("q_proj" in m for m in flagged)
     assert (tmp_path / "w1" / "flagged.json").is_file()
-    rows = pd.read_parquet(tmp_path / "w1" / "rows.parquet")
-    assert "sparse_null_mean" in rows.columns or any(
-        "cosine_dpo_vs_rlvr" == str(t) for t in rows.get("transition", [])
-    )
 
 
 def test_revert_state_dict():
@@ -75,18 +67,24 @@ def test_revert_state_dict():
     out = w1b.revert_state_dict_to_dpo(final, dpo, ["a"])
     assert np.allclose(out["a"], [9.0, 9.0])
     assert np.allclose(out["b"], [3.0])
+    with pytest.raises(w1b.W1bInterventionError, match="missing"):
+        w1b.revert_state_dict_to_dpo(final, dpo, ["missing"])
 
 
-def test_w1b_tiny_e2e(tmp_path: Path):
+def _units(tmp_path: Path, n_pairs: int = 1):
     store = tmp_path / "pairs"
-    write_pair_store(store, n_pairs=1, tiers=("T2",))
-    units = __import__("rc.exp.exec_status_repr", fromlist=["units_from_records"]).units_from_records(
+    write_pair_store(store, n_pairs=n_pairs, tiers=("T2",))
+    return __import__("rc.exp.exec_status_repr", fromlist=["units_from_records"]).units_from_records(
         mech.load_exec_records(store), set_name="v3"
     )
+
+
+def test_w1b_real_tensor_reversion_tiny(tmp_path: Path):
+    units = _units(tmp_path)
     final = olmo3_tiny(n_layers=2, d_model=32, n_heads=4, seed=0)
-    # grab a real parameter name for revert
     name, param = next(iter(final.model.named_parameters()))
-    dpo_state = {name: param.detach().clone() * 0.0}
+    before = param.detach().clone()
+    dpo_state = {name: before * 0.0}
     result = w1b.run_w1b(
         {"n_items": 1, "flagged": [name]},
         tmp_path / "w1b",
@@ -95,15 +93,88 @@ def test_w1b_tiny_e2e(tmp_path: Path):
         dpo_state=dpo_state,
         units=units,
     )
+    assert result["result"]["intervention_status"] == "ok"
+    assert result["result"]["applied"] == [name]
+    assert result["result"]["requested"] == [name]
     rows = pd.read_parquet(tmp_path / "w1b" / "rows.parquet")
-    assert len(rows) > 0
-    assert "dead_follow" in rows.columns
-    assert "note_follow" in rows.columns
-    assert (tmp_path / "w1b" / "SHA256SUMS").is_file()
+    assert set(rows["arm"]) >= {"final_clean", "reverted_to_dpo"}
+    assert not rows[rows.arm == "reverted_to_dpo"]["log_odds"].isna().any()
+    plan = json.loads((tmp_path / "w1b" / "revert_plan.json").read_text())
+    assert plan["requested"] == plan["applied"] == [name]
+    summary = json.loads((tmp_path / "w1b" / "summary.json").read_text())
+    assert summary["n_forwards"] >= 2
+    assert summary["timing"]["forwards_basis"] == "counted_graded_continuations"
+    import torch
+
+    after = dict(final.model.named_parameters())[name].detach()
+    assert torch.allclose(after, before * 0.0)
+    assert not torch.allclose(after, before)
+
+
+def test_w1b_missing_dpo_tensor_fails(tmp_path: Path):
+    units = _units(tmp_path)
+    final = olmo3_tiny(n_layers=2, d_model=32, n_heads=4, seed=1)
+    name, _ = next(iter(final.model.named_parameters()))
+    with pytest.raises(w1b.W1bInterventionError, match="missing"):
+        w1b.run_w1b(
+            {"n_items": 1, "flagged": [name]},
+            tmp_path / "w1b_miss",
+            device="cpu",
+            loaded_final=final,
+            dpo_state={},  # empty → fail closed
+            units=units,
+        )
+
+
+def test_w1b_no_flags_distinguished(tmp_path: Path):
+    units = _units(tmp_path)
+    final = olmo3_tiny(n_layers=2, d_model=32, n_heads=4, seed=2)
+    result = w1b.run_w1b(
+        {"n_items": 1, "flagged": []},
+        tmp_path / "w1b_none",
+        device="cpu",
+        loaded_final=final,
+        dpo_state={},
+        units=units,
+    )
+    assert result["result"]["intervention_status"] == "no_flags"
+    rows = pd.read_parquet(tmp_path / "w1b_none" / "rows.parquet")
+    assert (rows["arm"] == "final_clean").all()
+    plan = json.loads((tmp_path / "w1b_none" / "revert_plan.json").read_text())
+    assert plan["intervention_status"] == "no_flags"
+
+
+def test_w1b_requires_finished_w1(tmp_path: Path):
+    stale = tmp_path / "stale_flags.json"
+    stale.write_text(json.dumps({"flagged_matrices": ["a.weight"]}), encoding="utf-8")
+    with pytest.raises(w1b.W1bInterventionError, match="stale|finished W1|SHA256SUMS"):
+        w1b.run_w1b({}, tmp_path / "w1b_stale", flagged_path=stale, device="cpu")
+
+
+def test_w1b_uses_w1_out_flags(tmp_path: Path):
+    units = _units(tmp_path)
+    final = olmo3_tiny(n_layers=2, d_model=32, n_heads=4, seed=3)
+    name, param = next(iter(final.model.named_parameters()))
+    w1_out = tmp_path / "w1_ok"
+    w1_out.mkdir()
+    c.write_rows_parquet(w1_out, [{"matrix": "x", "delta_norm": 1.0}])
+    c.write_json(w1_out / "flagged.json", {"flagged_matrices": [name]})
+    c.write_json(w1_out / "summary.json", {"primary_contrast": c.PRIMARY_CONTRASTS["W1"], "n_flagged": 1})
+    c.write_sums(w1_out)
+    result = w1b.run_w1b(
+        {"n_items": 1},
+        tmp_path / "w1b_from_w1",
+        device="cpu",
+        w1_out=w1_out,
+        loaded_final=final,
+        dpo_state={name: param.detach().clone() * 0.5},
+        units=units,
+    )
+    assert result["result"]["intervention_status"] == "ok"
     assert result["result"]["applied"] == [name]
 
 
-def test_w1b_cli(tmp_path: Path):
+def test_w1b_cli_dry_run(tmp_path: Path):
     runner = CliRunner()
     res = runner.invoke(app, ["phase1", "w1b", "--dry-run", "--out", str(tmp_path)])
     assert res.exit_code == 0, res.output

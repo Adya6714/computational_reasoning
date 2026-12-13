@@ -285,7 +285,8 @@ def run_g1b(
         manifest,
         experiment="G1b",
         gpu_seconds=float(result.get("gpu_seconds") or 0.0),
-        forwards=int(result.get("n_rows") or 0),
+        forwards=None,
+        forwards_basis="n_rows_not_equivalent",
         model=str(cfg.get("model") or "qwen3-4b"),
         model_family_name="qwen",
     )

@@ -461,5 +461,5 @@ def run_g1(
         loaded = e2.load_model({**dict(cfg), "model": cfg.get("model") or "qwen3-4b", "device": device_s})
     heads = default_heads(include_extra=bool(cfg.get("include_extra_head", True)))
     result = run_g1_compute(cfg, out, loaded=loaded, n_pairs=n_pairs, heads=heads, pairs=pairs)
-    c.finish_step(out, manifest, experiment="G1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
+    c.finish_step(out, manifest, experiment="G1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=None, forwards_basis="n_rows_not_equivalent", model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
     return {"out": str(out), "plan": plan, "result": result}

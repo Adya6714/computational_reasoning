@@ -162,6 +162,7 @@ def run_r1nl(
         experiment="R1nl",
         gpu_seconds=float(result.get("gpu_seconds") or 0.0),
         forwards=int(result.get("n_rows") or 0),
+        forwards_basis="n_rows_eq_graded_continuations",
         model=str(model_list[0]) if model_list else None,
         model_family_name=fam,
     )

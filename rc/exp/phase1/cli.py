@@ -32,9 +32,15 @@ def preflight_cmd(
     batch: Annotated[str, typer.Argument(help="qwen|olmo|all")],
     out: Annotated[Optional[Path], typer.Option("--out")] = None,
     no_download: Annotated[bool, typer.Option("--no-download", help="Verify cache only.")] = False,
+    steps: Annotated[
+        Optional[str],
+        typer.Option("--steps", help="Space/comma STEPS subset (dependency-aware)."),
+    ] = None,
 ) -> None:
-    """Download/verify every HF snapshot the batch needs; fail before GPU work."""
-    result = preflight.run_preflight(batch, allow_download=not no_download, out=out)
+    """Download/verify HF snapshots required by batch∩STEPS; fail before GPU work."""
+    result = preflight.run_preflight(
+        batch, allow_download=not no_download, out=out, steps=steps,
+    )
     typer.echo(json.dumps(result, indent=2, default=str))
 
 
@@ -312,10 +318,17 @@ def w1b_cmd(
     dry_run: DryOpt = False,
     resume: ResumeOpt = False,
     device: DeviceOpt = None,
-    flagged: Annotated[Optional[Path], typer.Option("--flagged", help="W1 flagged.json")] = None,
+    flagged: Annotated[Optional[Path], typer.Option("--flagged", help="W1 flagged.json inside finished W1 out")] = None,
+    w1_out: Annotated[Optional[Path], typer.Option("--w1-out", help="Finished W1 run dir (preferred)")] = None,
 ) -> None:
     result = w1b.run_w1b(
-        _cfg(config), out, dry_run_only=dry_run, resume=resume, device=device, flagged_path=flagged,
+        _cfg(config),
+        out,
+        dry_run_only=dry_run,
+        resume=resume,
+        device=device,
+        flagged_path=flagged,
+        w1_out=w1_out,
     )
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 

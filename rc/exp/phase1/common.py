@@ -64,9 +64,9 @@ RESULT_SPECS: dict[str, dict[str, Any]] = {
     "R1": {"rows.parquet": {"min_rows": 1}},
     "R1nl": {"rows.parquet": {"min_rows": 1}},
     "L1": {"rows.parquet": {"min_rows": 1}, "fetch_heads.json": {}},
-    "L1n3": {"rows.parquet": {"min_rows": 1}},
-    "W1": {"rows.parquet": {"min_rows": 1}},
-    "W1b": {"rows.parquet": {"min_rows": 1}},
+    "L1n3": {"rows.parquet": {"min_rows": 1}, "fetch_heads.json": {}},
+    "W1": {"rows.parquet": {"min_rows": 1}, "flagged.json": {}},
+    "W1b": {"rows.parquet": {"min_rows": 1}, "revert_plan.json": {}},
 }
 
 
@@ -201,24 +201,42 @@ def stamp_measured_timing(
     *,
     gpu_seconds: float,
     forwards: int | None = None,
+    forwards_basis: str | None = None,
     model: str | None = None,
     model_family_name: str | None = None,
 ) -> dict[str, Any]:
-    """Merge measured sec/forward into summary.json for later cost estimates."""
+    """Merge measured sec/forward into summary.json for later cost estimates.
+
+    ``forwards`` must be an actual forward count. Do not pass parquet row counts unless
+    demonstrably 1:1 with forwards (document via ``forwards_basis``).
+    """
     out = Path(out)
     path = out / "summary.json"
     summary: dict[str, Any] = {}
     if path.is_file():
         summary = json.loads(path.read_text(encoding="utf-8"))
+    basis = forwards_basis or summary.get("forwards_basis") or (
+        "counted" if forwards is not None else "unavailable"
+    )
     timing: dict[str, Any] = {
         "gpu_seconds": float(gpu_seconds),
-        "forwards": int(forwards) if forwards is not None else summary.get("forwards"),
+        "forwards": int(forwards) if forwards is not None else summary.get("n_forwards"),
+        "forwards_basis": basis,
     }
     n_fwd = timing["forwards"]
-    if n_fwd and int(n_fwd) > 0 and float(gpu_seconds) > 0:
+    if (
+        n_fwd is not None
+        and int(n_fwd) > 0
+        and float(gpu_seconds) > 0
+        and basis not in ("unavailable", "n_rows_not_equivalent")
+    ):
         timing["measured_sec_per_forward"] = float(gpu_seconds) / float(n_fwd)
     else:
         timing["measured_sec_per_forward"] = None
+        if basis == "n_rows_not_equivalent":
+            timing["note"] = (
+                "row count ≠ forward count for this step; measured_sec_per_forward left unset"
+            )
     fam = model_family_name or (model_family(model) if model else summary.get("model_family"))
     if fam:
         timing["model_family"] = fam
@@ -416,6 +434,7 @@ def finish_step(
     experiment: str,
     gpu_seconds: float = 0.0,
     forwards: int | None = None,
+    forwards_basis: str | None = None,
     model: str | None = None,
     model_family_name: str | None = None,
     rupees_per_hour: float = A100_RUPEES_PER_HOUR,
@@ -429,6 +448,7 @@ def finish_step(
         out,
         gpu_seconds=gpu_seconds,
         forwards=forwards,
+        forwards_basis=forwards_basis,
         model=model,
         model_family_name=model_family_name,
     )

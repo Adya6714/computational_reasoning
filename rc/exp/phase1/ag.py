@@ -890,5 +890,5 @@ def run_ag(
         held_out=held_out,
         n_features=int(cfg.get("n_features") or 8),
     )
-    c.finish_step(out, manifest, experiment="AG", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
+    c.finish_step(out, manifest, experiment="AG", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=None, forwards_basis="n_rows_not_equivalent", model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
     return {"out": str(out), "plan": plan, "result": result}

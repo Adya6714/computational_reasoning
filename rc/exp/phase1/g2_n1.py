@@ -246,5 +246,5 @@ def run_g2n1(
 
         loaded = e2.load_model({**dict(cfg), "model": cfg.get("model") or "qwen3-4b", "device": device_s})
     result = run_g2n1_compute(cfg, out, loaded=loaded, status_units=units)
-    c.finish_step(out, manifest, experiment="G2n1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=int(result.get("n_rows") or 0), model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
+    c.finish_step(out, manifest, experiment="G2n1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=None, forwards_basis="n_rows_not_equivalent", model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
     return {"out": str(out), "plan": plan, "result": result}
