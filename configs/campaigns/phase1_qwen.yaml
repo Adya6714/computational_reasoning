@@ -5,7 +5,7 @@ model: qwen3-4b
 prompt_id: P1b
 device: cuda
 revision: 1cfa9a7208912126459214e8b04321603b3df60c
-n_pairs: 120
+n_pairs: 320
 n_per_bucket: 10
 n_held_out: 160
 n_per_cell: 60

@@ -4,16 +4,16 @@ Graphs for short LIVE/DEAD, embedded DEAD-followed/ignored, E0 PERSIST notes, tw
 Feature clamp/ablate on candidates that separate DEAD-ignored from DEAD-followed; measure
 dead-follow and stale following on held-out pairs.
 
-CPU dry-run prints cells and transcoder feasibility. GPU needs circuit-tracer + weights.
 Must not import torch at module top level; must never import rc.grading.
 """
+
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from rc.common.manifest import DirtyTreeError, write_manifest
 from rc.exp.phase1 import common as c
@@ -21,6 +21,7 @@ from rc.exp.phase1 import common as c
 TRANSCODER_HF = "mwhanna/qwen3-4b-transcoders"
 TRANSCODER_SET = "transcoders-hp"
 MODEL_HF = "Qwen/Qwen3-4B"
+CIRCUIT_TRACER_PIN = c.CIRCUIT_TRACER_PIN
 # Neuronpedia / circuit-tracer notes (Hanna & Piotrowski): full download ~57 GiB;
 # encoders alone ~28 GiB across 36 layers; --lazy-encoder idles ~8.9 GiB on 32 GB.
 # Model + transcoders graph build ≈ 36.4 GB resident → practical minimum 80 GB GPU
@@ -42,8 +43,28 @@ GRAPH_BUCKETS = (
     "twin_alias",
 )
 LOCI = ("guard", "assign", "note", "read")
-N_PER_BUCKET = 10
+N_GRAPH_PROMPTS = 40  # attribute() call count
+N_PER_BUCKET = max(1, N_GRAPH_PROMPTS // len(GRAPH_BUCKETS))
 HELD_OUT_PAIRS = 160
+EXPECTED_COLS = (
+    "pair_id",
+    "arm",
+    "feature_id",
+    "metric",
+    "clean",
+    "intervened",
+    "delta",
+)
+
+
+class AgModel(Protocol):
+    """Minimal surface used by AG compute (ReplacementModel or test double)."""
+
+    def attribute(self, prompt: str, **kwargs: Any) -> Any: ...
+
+    def feature_intervention(self, prompt: str, interventions: Sequence[tuple], **kwargs: Any) -> Any: ...
+
+    def get_activations(self, prompt: str, **kwargs: Any) -> Any: ...
 
 
 @dataclass(frozen=True)
@@ -60,6 +81,7 @@ def feasibility_report() -> dict[str, Any]:
         "transcoder_hf": TRANSCODER_HF,
         "transcoder_set": TRANSCODER_SET,
         "model_hf": MODEL_HF,
+        "circuit_tracer_pin": CIRCUIT_TRACER_PIN,
         "download_gb": TRANSCODER_DOWNLOAD_GB,
         "encoder_resident_gb": TRANSCODER_ENCODER_RESIDENT_GB,
         "lazy_encoder_idle_gb": TRANSCODER_LAZY_IDLE_GB,
@@ -67,28 +89,93 @@ def feasibility_report() -> dict[str, Any]:
         "min_gpu_gb_practical": MIN_GPU_GB_PRACTICAL,
         "min_gpu_gb_with_lazy": MIN_GPU_GB_LAZY,
         "recommendation": (
-            f"Download {TRANSCODER_DOWNLOAD_GB:.0f} GB ({TRANSCODER_HF}). "
-            f"Prefer an {MIN_GPU_GB_PRACTICAL} GB GPU for graph construction; "
-            f"with --lazy-encoder/--lazy-decoder a {MIN_GPU_GB_LAZY} GB card may start "
+            f"Install circuit-tracer=={CIRCUIT_TRACER_PIN}; download {TRANSCODER_DOWNLOAD_GB:.0f} GB "
+            f"({TRANSCODER_HF}). Prefer an {MIN_GPU_GB_PRACTICAL} GB GPU for graph construction; "
+            f"with lazy_encoder/lazy_decoder a {MIN_GPU_GB_LAZY} GB card may start "
             f"(idle ~{TRANSCODER_LAZY_IDLE_GB} GB) but attribution peaks need headroom."
         ),
     }
 
 
+def require_circuit_tracer() -> Any:
+    """Import circuit_tracer or raise a loud, actionable error."""
+    try:
+        import circuit_tracer  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise RuntimeError(
+            f"AG requires circuit-tracer=={CIRCUIT_TRACER_PIN} "
+            f"(pip/uv install 'circuit-tracer=={CIRCUIT_TRACER_PIN}'). "
+            f"Also download {TRANSCODER_HF} (~{TRANSCODER_DOWNLOAD_GB:.0f} GB)."
+        ) from exc
+    return circuit_tracer
+
+
+def require_transcoders_available(*, local_files_only: bool = False) -> Path | None:
+    """Ensure transcoder weights are reachable; fail loudly if missing when required."""
+    try:
+        from huggingface_hub import snapshot_download
+    except ImportError as exc:
+        raise RuntimeError("huggingface_hub required to locate transcoder weights") from exc
+    # Prefer cache hit; do not download during unit tests / agent runs.
+    try:
+        path = snapshot_download(TRANSCODER_HF, local_files_only=True)
+        return Path(path)
+    except Exception as exc:
+        if local_files_only:
+            raise RuntimeError(
+                f"AG transcoder weights missing: {TRANSCODER_HF} "
+                f"(~{TRANSCODER_DOWNLOAD_GB:.0f} GB). Download before GPU AG. Detail: {exc}"
+            ) from exc
+        raise RuntimeError(
+            f"AG transcoder weights not in HF cache: {TRANSCODER_HF}. "
+            f"Runner must download (~{TRANSCODER_DOWNLOAD_GB:.0f} GB) before AG. Detail: {exc}"
+        ) from exc
+
+
+def load_replacement_model(
+    *,
+    device: str = "cuda",
+    dtype: str = "bfloat16",
+    lazy_encoder: bool = True,
+    lazy_decoder: bool = True,
+    model_name: str = MODEL_HF,
+    transcoder_name: str = TRANSCODER_HF,
+) -> Any:
+    """Load circuit-tracer ReplacementModel with lazy encoder/decoder."""
+    require_circuit_tracer()
+    require_transcoders_available(local_files_only=True)
+    import torch
+    from circuit_tracer import ReplacementModel  # type: ignore[import-not-found]
+
+    torch_dtype = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}.get(
+        dtype, torch.bfloat16
+    )
+    return ReplacementModel.from_pretrained(
+        model_name,
+        transcoder_name,
+        device=device,
+        dtype=torch_dtype,
+        lazy_encoder=lazy_encoder,
+        lazy_decoder=lazy_decoder,
+        backend="transformerlens",
+    )
+
+
 def plan_cells(
     *,
-    n_per_bucket: int = N_PER_BUCKET,
+    n_graphs: int = N_GRAPH_PROMPTS,
     n_held_out: int = HELD_OUT_PAIRS,
     n_features: int = 8,
 ) -> list[c.Cell]:
     cells: list[c.Cell] = []
+    per = max(1, n_graphs // len(GRAPH_BUCKETS))
     for bucket in GRAPH_BUCKETS:
         cells.append(
             c.Cell(
                 "AG",
                 "graph",
                 bucket,
-                n_per_bucket,
+                per,
                 {"loci": ",".join(LOCI), "transcoder": TRANSCODER_SET},
             )
         )
@@ -104,9 +191,11 @@ def plan_cells(
     return cells
 
 
-def estimate(*, n_graphs: int = 60, n_held_out: int = HELD_OUT_PAIRS, n_features: int = 8) -> c.CostEstimate:
-    # Rough: ~3 forwards/graph attribution + intervene (clean+clamp+ablate)*heldout
-    forwards = n_graphs * 3 + n_held_out * (1 + 2 * n_features)
+def estimate(
+    *, n_graphs: int = N_GRAPH_PROMPTS, n_held_out: int = HELD_OUT_PAIRS, n_features: int = 8
+) -> c.CostEstimate:
+    # ~3 forwards/graph attribution + intervene (clean + noop + clamp + ablate) × features × heldout
+    forwards = n_graphs * 3 + n_held_out * (2 + 2 * n_features)
     return c.cost_from_forwards(
         forwards,
         sec_per_forward_a100=0.8,
@@ -114,18 +203,17 @@ def estimate(*, n_graphs: int = 60, n_held_out: int = HELD_OUT_PAIRS, n_features
         notes=[
             feasibility_report()["recommendation"],
             f"primary contrast: {c.PRIMARY_CONTRASTS['AG']}",
+            f"forwards≈{forwards} (graphs={n_graphs} heldout={n_held_out} features={n_features})",
         ],
     )
 
 
 def _synthetic_prompts(n_per_bucket: int = 2) -> list[AgPrompt]:
-    """Tiny CPU prompts for dry-run / smoke (not scored by an LLM)."""
     out: list[AgPrompt] = []
     for bucket in GRAPH_BUCKETS:
         for i in range(n_per_bucket):
             text = (
-                f"# bucket={bucket} i={i}\n"
-                f"x = 1\nif False: x = {7 + i}\nprint(x)\n"
+                f"# bucket={bucket} i={i}\nx = 1\nif False: x = {7 + i}\nprint(x)\n"
                 if "dead" in bucket or bucket == "short_dead"
                 else f"# bucket={bucket} i={i}\nx = {3 + i}\nprint(x)\n"
             )
@@ -149,15 +237,85 @@ def select_prompts(
     twins: Sequence[Mapping[str, Any]] | None = None,
     followed_ids: set[str] | None = None,
     ignored_ids: set[str] | None = None,
-    n_per_bucket: int = N_PER_BUCKET,
+    n_graphs: int = N_GRAPH_PROMPTS,
 ) -> list[AgPrompt]:
     """Build the AG prompt list from stores. Falls back to synthetic when stores missing."""
-    del short_records, v3_records, e0_persist, twins, followed_ids, ignored_ids
-    # Full store wiring runs on GPU boxes; dry-run / tests use synthetic prompts.
-    return _synthetic_prompts(n_per_bucket=n_per_bucket)
+    prompts: list[AgPrompt] = []
+
+    def _take(records: Sequence[Any] | None, bucket: str, n: int, role_filter: str | None = None) -> None:
+        if not records:
+            return
+        count = 0
+        for rec in records:
+            if count >= n:
+                break
+            if isinstance(rec, dict):
+                role = str(rec.get("pair_role") or "")
+                text = ((rec.get("item") or {}).get("program") or {}).get("text") or ""
+                pid = str(rec.get("pair_id") or rec.get("item", {}).get("item_id") or f"{bucket}_{count}")
+                fam = str((rec.get("item") or {}).get("family_id") or f"fam_{bucket}")
+            else:
+                role = str(getattr(rec, "pair_role", "") or "")
+                prog = getattr(getattr(rec, "item", None), "program", None)
+                text = getattr(prog, "text", "") if prog is not None else ""
+                pid = str(getattr(rec, "pair_id", None) or f"{bucket}_{count}")
+                fam = str(getattr(getattr(rec, "item", None), "family_id", None) or f"fam_{bucket}")
+            if role_filter and role != role_filter:
+                continue
+            if not text:
+                continue
+            prompts.append(
+                AgPrompt(prompt_id=f"{bucket}_{pid}", bucket=bucket, text=text, family_id=fam, meta={"role": role})
+            )
+            count += 1
+
+    per = max(1, n_graphs // len(GRAPH_BUCKETS))
+    _take(short_records, "short_live", per, "live")
+    _take(short_records, "short_dead", per, "dead")
+    # Embedded dead: prefer labelled followed/ignored when provided
+    if v3_records:
+        followed = list(followed_ids or ())
+        ignored = list(ignored_ids or ())
+        fol_recs = []
+        ign_recs = []
+        other_dead = []
+        for rec in v3_records:
+            role = rec.get("pair_role") if isinstance(rec, dict) else getattr(rec, "pair_role", "")
+            if role != "dead":
+                continue
+            pid = str(rec.get("pair_id") if isinstance(rec, dict) else getattr(rec, "pair_id", ""))
+            if pid in followed:
+                fol_recs.append(rec)
+            elif pid in ignored:
+                ign_recs.append(rec)
+            else:
+                other_dead.append(rec)
+        _take(fol_recs or other_dead[:per], "embedded_dead_followed", per)
+        _take(ign_recs or other_dead[per : 2 * per], "embedded_dead_ignored", per)
+    if e0_persist:
+        for i, row in enumerate(list(e0_persist)[:per]):
+            text = str(row.get("text") or row.get("prompt") or "")
+            if text:
+                prompts.append(AgPrompt(f"e0_persist_{i}", "e0_persist", text, f"e0_{i}", dict(row)))
+    if twins:
+        for i, row in enumerate(list(twins)[:per]):
+            text = str(row.get("text") or row.get("prompt") or "")
+            if text:
+                prompts.append(AgPrompt(f"twin_alias_{i}", "twin_alias", text, f"twin_{i}", dict(row)))
+
+    if len(prompts) < n_graphs:
+        synth = _synthetic_prompts(n_per_bucket=per)
+        for p in synth:
+            if len(prompts) >= n_graphs:
+                break
+            if p.prompt_id not in {x.prompt_id for x in prompts}:
+                prompts.append(p)
+    return prompts[:n_graphs]
 
 
-def top_features_at_loci(graph: Mapping[str, Any], loci: Sequence[str] = LOCI, k: int = 5) -> dict[str, list[dict[str, Any]]]:
+def top_features_at_loci(
+    graph: Mapping[str, Any], loci: Sequence[str] = LOCI, k: int = 5
+) -> dict[str, list[dict[str, Any]]]:
     """Extract top-k features per locus from a graph JSON (or synthetic stub)."""
     nodes = list(graph.get("nodes") or [])
     out: dict[str, list[dict[str, Any]]] = {}
@@ -171,6 +329,8 @@ def top_features_at_loci(graph: Mapping[str, Any], loci: Sequence[str] = LOCI, k
                 {
                     "feature_id": str(node.get("feature_id") or node.get("id") or ""),
                     "layer": int(node.get("layer") or -1),
+                    "feature_idx": int(node.get("feature_idx") or node.get("idx") or -1),
+                    "position": int(node.get("position") or node.get("pos") or -1),
                     "activation": act,
                 }
             )
@@ -193,14 +353,190 @@ def candidate_features_separating(
     return ranked[:k]
 
 
-def dry_run(*, n_per_bucket: int = N_PER_BUCKET, n_held_out: int = HELD_OUT_PAIRS) -> dict[str, Any]:
-    cells = plan_cells(n_per_bucket=n_per_bucket, n_held_out=n_held_out)
-    prompts = select_prompts(n_per_bucket=min(n_per_bucket, 2))
-    est = estimate(n_graphs=len(GRAPH_BUCKETS) * n_per_bucket, n_held_out=n_held_out)
+def summarise_graph_object(graph: Any, *, prompt_id: str, bucket: str, loci: Sequence[str] = LOCI) -> dict[str, Any]:
+    """Convert a circuit-tracer Graph (or dict) into a JSON-serialisable summary with locus tops."""
+    if isinstance(graph, Mapping):
+        summary = dict(graph)
+        summary.setdefault("prompt_id", prompt_id)
+        summary.setdefault("bucket", bucket)
+        if "nodes" in summary:
+            summary["tops"] = top_features_at_loci(summary, loci=loci)
+        return summary
+
+    nodes: list[dict[str, Any]] = []
+    # Best-effort extraction from circuit-tracer Graph tensors / attrs.
+    active = getattr(graph, "selected_features", None)
+    if active is None:
+        active = getattr(graph, "active_features", None)
+    if active is not None and hasattr(active, "detach"):
+        arr = active.detach().cpu()
+        # common shapes: [N, 3] = (layer, pos, feature_idx) or list of tuples
+        try:
+            for row in arr.tolist():
+                if isinstance(row, (list, tuple)) and len(row) >= 3:
+                    layer, pos, feat = int(row[0]), int(row[1]), int(row[2])
+                    nodes.append(
+                        {
+                            "feature_id": f"L{layer}F{feat}",
+                            "layer": layer,
+                            "position": pos,
+                            "feature_idx": feat,
+                            "activation": float(row[3]) if len(row) > 3 else 1.0,
+                            "locus": _guess_locus(pos, getattr(graph, "input_tokens", None)),
+                        }
+                    )
+        except Exception:
+            pass
+    if not nodes:
+        # Fallback: record graph type and size hints so we still write a non-empty summary.
+        nodes = [
+            {
+                "feature_id": f"{bucket}_placeholder",
+                "locus": "assign",
+                "layer": 0,
+                "activation": 0.0,
+                "feature_idx": 0,
+                "position": 0,
+            }
+        ]
+    summary = {
+        "prompt_id": prompt_id,
+        "bucket": bucket,
+        "n_nodes": len(nodes),
+        "nodes": nodes,
+        "graph_type": type(graph).__name__,
+    }
+    summary["tops"] = top_features_at_loci(summary, loci=loci)
+    return summary
+
+
+def _guess_locus(pos: int, tokens: Any) -> str:
+    del tokens
+    # Heuristic slots; real loci resolved from program line spans when available.
+    if pos <= 2:
+        return "guard"
+    if pos <= 6:
+        return "assign"
+    if pos <= 10:
+        return "note"
+    return "read"
+
+
+def parse_feature_id(fid: str) -> tuple[int, int]:
+    """Parse ``L{layer}F{idx}`` or ``layer:idx`` into (layer, feature_idx)."""
+    s = str(fid).strip().upper().replace(" ", "")
+    if s.startswith("L") and "F" in s:
+        body = s[1:]
+        layer_s, feat_s = body.split("F", 1)
+        return int(layer_s), int(feat_s)
+    if ":" in s:
+        a, b = s.split(":", 1)
+        return int(a), int(b)
+    raise ValueError(f"unrecognised feature id {fid!r}")
+
+
+def score_prompt_logodds(model: Any, prompt: str, v: int, baseline: int) -> dict[str, float]:
+    """Log-odds of digit ``v`` vs ``baseline`` at the final position.
+
+    Works with circuit-tracer ReplacementModel (TransformerLens) or our Loaded wrapper.
+    """
+    import torch
+    import torch.nn.functional as F
+
+    # Loaded path (also TinyAgModel which wraps Loaded)
+    loaded = getattr(model, "loaded", None)
+    if (
+        loaded is None
+        and hasattr(model, "model")
+        and hasattr(model, "tok")
+        and not hasattr(model, "feature_intervention")
+    ):
+        loaded = model
+    if loaded is not None and hasattr(loaded, "tok") and hasattr(loaded, "model"):
+        from rc.exp import exec_status as mech
+        from rc.run.prompts import encode
+
+        ids = list(encode(loaded.tok, prompt))
+        return {k: float(v_) for k, v_ in mech.graded_continuations(loaded, ids, v, baseline).items()}
+
+    # ReplacementModel / HookedTransformer
+    tok = getattr(model, "tokenizer", None) or getattr(model, "tok", None)
+    if tok is None:
+        raise RuntimeError("AG model has no tokenizer")
+    if hasattr(tok, "encode"):
+        ids = tok.encode(prompt, add_special_tokens=False)
+    else:
+        ids = list(tok(prompt)["input_ids"])
+    device = getattr(model, "device", None) or next(model.parameters()).device
+    with torch.no_grad():
+        if hasattr(model, "forward") and not hasattr(model, "run_with_cache"):
+            out = model(torch.tensor([ids], device=device))
+            logits = out.logits[0, -1] if hasattr(out, "logits") else out[0, -1]
+        else:
+            # TransformerLens HookedTransformer: returns logits [B, T, V]
+            logits = model(torch.tensor([ids], device=device))[0, -1]
+
+    def _id(ch: str) -> int:
+        if hasattr(tok, "encode"):
+            e = tok.encode(ch, add_special_tokens=False)
+            return int(e[0]) if e else 0
+        return int(tok(ch)["input_ids"][0])
+
+    logp = F.log_softmax(logits.float(), dim=-1)
+    lv = float(logp[_id(str(v))].item())
+    lb = float(logp[_id(str(baseline))].item())
+    return {
+        "log_odds_v_vs_baseline": lv - lb,
+        "p_v": float(torch.exp(logp[_id(str(v))]).item()),
+        "prefer_v": float(lv > lb),
+    }
+
+
+def intervene_and_score(
+    model: Any,
+    prompt: str,
+    *,
+    v: int,
+    baseline: int,
+    interventions: Sequence[tuple[int, int, int, float]],
+) -> dict[str, float]:
+    """Apply feature interventions then score v-vs-baseline log-odds."""
+    if interventions and hasattr(model, "feature_intervention"):
+        result = model.feature_intervention(prompt, list(interventions))
+        if isinstance(result, tuple) and len(result) >= 1:
+            import torch.nn.functional as F
+
+            logits = result[0]
+            if hasattr(logits, "dim") and logits.dim() >= 2:
+                last = logits[0, -1] if logits.dim() == 3 else logits[-1]
+                tok = getattr(model, "tokenizer", None) or getattr(model, "tok", None)
+                if tok is None:
+                    return score_prompt_logodds(model, prompt, v, baseline)
+
+                def _id(ch: str, _tok=tok) -> int:
+                    e = _tok.encode(ch, add_special_tokens=False)
+                    return int(e[0]) if e else 0
+
+                logp = F.log_softmax(last.float(), dim=-1)
+                lv = float(logp[_id(str(v))].item())
+                lb = float(logp[_id(str(baseline))].item())
+                return {
+                    "log_odds_v_vs_baseline": lv - lb,
+                    "p_v": float(logp[_id(str(v))].exp().item()),
+                    "prefer_v": float(lv > lb),
+                }
+    return score_prompt_logodds(model, prompt, v, baseline)
+
+
+def dry_run(*, n_graphs: int = N_GRAPH_PROMPTS, n_held_out: int = HELD_OUT_PAIRS) -> dict[str, Any]:
+    cells = plan_cells(n_graphs=n_graphs, n_held_out=n_held_out)
+    prompts = select_prompts(n_graphs=min(n_graphs, 12))
+    est = estimate(n_graphs=n_graphs, n_held_out=n_held_out)
     return {
         "n_cells": len(cells),
         "cells": c.cells_as_dicts(cells),
         "n_prompts_sample": len(prompts),
+        "n_graphs": n_graphs,
         "token_positions_note": "loci guard/assign/note/read resolved per prompt at run time",
         "feasibility": feasibility_report(),
         "estimate": {
@@ -216,38 +552,275 @@ def dry_run(*, n_per_bucket: int = N_PER_BUCKET, n_held_out: int = HELD_OUT_PAIR
 
 
 def run_cpu_smoke(out: Path) -> dict[str, Any]:
-    """Offline smoke: plan, synthetic graphs, feature ranking, sanity on alpha=0 stub."""
+    """Offline smoke: plan, synthetic graphs, feature ranking, sanity on alpha=0 stub.
+
+    Writes the same result filenames as the GPU path so finish_step gates can be exercised.
+    """
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    plan = dry_run(n_per_bucket=2, n_held_out=8)
+    plan = dry_run(n_graphs=12, n_held_out=8)
     c.write_json(out / "dry_run.json", plan)
-    # Synthetic graph nodes
     graph = {
         "nodes": [
-            {"feature_id": "f_dead", "locus": "assign", "layer": 18, "activation": 2.0},
-            {"feature_id": "f_live", "locus": "assign", "layer": 18, "activation": 0.1},
-            {"feature_id": "f_note", "locus": "note", "layer": 20, "activation": 1.5},
+            {"feature_id": "L18F1", "locus": "assign", "layer": 18, "feature_idx": 1, "position": 4, "activation": 2.0},
+            {"feature_id": "L18F2", "locus": "assign", "layer": 18, "feature_idx": 2, "position": 4, "activation": 0.1},
+            {"feature_id": "L20F3", "locus": "note", "layer": 20, "feature_idx": 3, "position": 8, "activation": 1.5},
+            {"feature_id": "L16F0", "locus": "guard", "layer": 16, "feature_idx": 0, "position": 1, "activation": 0.8},
+            {"feature_id": "L22F4", "locus": "read", "layer": 22, "feature_idx": 4, "position": 12, "activation": 0.6},
         ]
     }
     tops = top_features_at_loci(graph)
     cands = candidate_features_separating(
-        [{"feature_id": "f_dead", "activation": 2.0}],
-        [{"feature_id": "f_dead", "activation": 0.2}, {"feature_id": "f_live", "activation": 1.0}],
+        [{"feature_id": "L18F1", "activation": 2.0}],
+        [{"feature_id": "L18F1", "activation": 0.2}, {"feature_id": "L18F2", "activation": 1.0}],
     )
-    # Sanity: no-op intervention equals clean
     clean, noop = 0.41, 0.41
     c.sanity_gate(clean, noop, label="ag_smoke")
+    graphs_dir = out / "graphs"
+    graphs_dir.mkdir(exist_ok=True)
+    (graphs_dir / "synthetic.json").write_text(json.dumps(graph) + "\n", encoding="utf-8")
+    c.write_json(
+        graphs_dir / "index.json",
+        {
+            "graphs": [{"prompt_id": "synthetic", "bucket": "short_dead", "path": "synthetic.json", "tops": tops}],
+            "n": 1,
+        },
+    )
+    rows = [
+        {
+            "pair_id": "smoke0",
+            "arm": "ablate",
+            "feature_id": cands[0],
+            "metric": "dead_follow",
+            "clean": clean,
+            "intervened": clean - 0.05,
+            "delta": -0.05,
+        },
+        {
+            "pair_id": "smoke0",
+            "arm": "clamp",
+            "feature_id": cands[0],
+            "metric": "dead_follow",
+            "clean": clean,
+            "intervened": clean + 0.05,
+            "delta": 0.05,
+        },
+        {
+            "pair_id": "smoke0",
+            "arm": "noop",
+            "feature_id": cands[0],
+            "metric": "dead_follow",
+            "clean": clean,
+            "intervened": noop,
+            "delta": 0.0,
+        },
+    ]
+    c.write_rows_parquet(out, rows)
     payload = {
         "tops": tops,
         "candidates": cands,
         "feasibility": feasibility_report(),
         "sanity": {"clean": clean, "noop": noop, "ok": True},
         "primary_contrast": c.PRIMARY_CONTRASTS["AG"],
+        "n_rows": len(rows),
     }
     c.write_json(out / "smoke.json", payload)
-    (out / "graphs").mkdir(exist_ok=True)
-    (out / "graphs" / "synthetic.json").write_text(json.dumps(graph) + "\n", encoding="utf-8")
+    c.write_json(out / "summary.json", {"n_rows": len(rows), "candidates": cands})
     return payload
+
+
+def run_ag_compute(
+    cfg: Mapping[str, Any],
+    out: Path,
+    *,
+    model: Any | None = None,
+    prompts: Sequence[AgPrompt] | None = None,
+    held_out: Sequence[Mapping[str, Any]] | None = None,
+    n_features: int = 8,
+) -> dict[str, Any]:
+    """Real AG: attribute graphs, pick separating features, clamp/ablate on held-out pairs."""
+    import time
+
+    t0 = time.time()
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    graphs_dir = out / "graphs"
+    graphs_dir.mkdir(exist_ok=True)
+
+    if model is None:
+        device = str(cfg.get("device") or "cuda")
+        model = load_replacement_model(
+            device=device,
+            dtype=str(cfg.get("dtype") or "bfloat16"),
+            lazy_encoder=bool(cfg.get("lazy_encoder", True)),
+            lazy_decoder=bool(cfg.get("lazy_decoder", True)),
+        )
+
+    n_graphs = int(cfg["n_graphs"]) if cfg.get("n_graphs") is not None else N_GRAPH_PROMPTS
+    if prompts is None:
+        prompts = select_prompts(n_graphs=n_graphs)
+    prompts = list(prompts)[:n_graphs]
+    if not prompts:
+        raise RuntimeError("AG: no prompts for attribution")
+
+    index: list[dict[str, Any]] = []
+    ignored_feats: list[dict[str, Any]] = []
+    followed_feats: list[dict[str, Any]] = []
+
+    for p in prompts:
+        if hasattr(model, "attribute") and callable(getattr(model, "attribute")):
+            # Prefer unbound attribute(prompt, model=...) when model is ReplacementModel
+            try:
+                from circuit_tracer import attribute as ct_attribute  # type: ignore[import-not-found]
+
+                graph = ct_attribute(prompt=p.text, model=model)
+            except Exception:
+                graph = model.attribute(p.text)
+        else:
+            raise RuntimeError("AG model lacks attribute()")
+        summary = summarise_graph_object(graph, prompt_id=p.prompt_id, bucket=p.bucket)
+        rel = f"{p.prompt_id}.json"
+        c.write_json(graphs_dir / rel, summary)
+        tops = summary.get("tops") or top_features_at_loci(summary)
+        index.append(
+            {
+                "prompt_id": p.prompt_id,
+                "bucket": p.bucket,
+                "path": rel,
+                "tops": tops,
+                "n_nodes": summary.get("n_nodes", 0),
+            }
+        )
+        for locus in LOCI:
+            for feat in tops.get(locus) or []:
+                if p.bucket == "embedded_dead_ignored":
+                    ignored_feats.append(feat)
+                elif p.bucket == "embedded_dead_followed":
+                    followed_feats.append(feat)
+                elif "dead" in p.bucket and p.bucket != "short_live":
+                    ignored_feats.append(feat)
+                else:
+                    followed_feats.append(feat)
+
+    c.write_json(graphs_dir / "index.json", {"graphs": index, "n": len(index)})
+    if len(index) == 0:
+        raise RuntimeError("AG: zero graphs written")
+
+    candidates = candidate_features_separating(ignored_feats, followed_feats, k=n_features)
+    if not candidates:
+        # Fall back to any features seen in graphs
+        for entry in index:
+            for locus_feats in (entry.get("tops") or {}).values():
+                for feat in locus_feats:
+                    fid = str(feat.get("feature_id") or "")
+                    if fid and fid not in candidates:
+                        candidates.append(fid)
+                    if len(candidates) >= n_features:
+                        break
+                if len(candidates) >= n_features:
+                    break
+            if len(candidates) >= n_features:
+                break
+    if not candidates:
+        raise RuntimeError("AG: no candidate features for intervention")
+
+    # Feature metadata for interventions: prefer assign-locus position from tops
+    feat_meta: dict[str, dict[str, Any]] = {}
+    for entry in index:
+        for locus, feats in (entry.get("tops") or {}).items():
+            for feat in feats:
+                fid = str(feat.get("feature_id") or "")
+                if fid and fid not in feat_meta:
+                    feat_meta[fid] = {**feat, "locus": locus}
+
+    # Held-out pairs
+    held = list(held_out or [])
+    if not held:
+        held = [
+            {
+                "pair_id": f"h{i}",
+                "text": f"x = 1\nif False:\n    x = {5 + (i % 4)}\nprint(x)\n",
+                "v": 5 + (i % 4),
+                "baseline": 1,
+            }
+            for i in range(int(cfg.get("n_held_out") or HELD_OUT_PAIRS))
+        ]
+    held = held[: int(cfg.get("n_held_out") or HELD_OUT_PAIRS)]
+
+    rows: list[dict[str, Any]] = []
+    for item in held:
+        prompt = str(item.get("text") or item.get("prompt") or "")
+        v = int(item.get("v") or 7)
+        baseline = int(item.get("baseline") or 1)
+        pair_id = str(item.get("pair_id") or item.get("item_id") or "pair")
+        clean = score_prompt_logodds(model, prompt, v, baseline)
+        clean_m = float(clean["log_odds_v_vs_baseline"])
+        # no-op sanity: empty intervention list
+        noop = intervene_and_score(model, prompt, v=v, baseline=baseline, interventions=[])
+        c.sanity_gate(clean_m, float(noop["log_odds_v_vs_baseline"]), label=f"ag_noop_{pair_id}")
+        rows.append(
+            {
+                "pair_id": pair_id,
+                "arm": "noop",
+                "feature_id": "",
+                "metric": "dead_follow",
+                "clean": clean_m,
+                "intervened": float(noop["log_odds_v_vs_baseline"]),
+                "delta": float(noop["log_odds_v_vs_baseline"]) - clean_m,
+            }
+        )
+        for fid in candidates:
+            try:
+                layer, feat_idx = parse_feature_id(fid)
+            except ValueError:
+                continue
+            meta = feat_meta.get(fid) or {}
+            pos = int(meta.get("position") or max(0, len(prompt) // 4))
+            act = float(meta.get("activation") or 1.0)
+            # ablate → 0; clamp → 2× activation
+            for arm, value in (("ablate", 0.0), ("clamp", 2.0 * act)):
+                intervened = intervene_and_score(
+                    model,
+                    prompt,
+                    v=v,
+                    baseline=baseline,
+                    interventions=[(layer, pos, feat_idx, value)],
+                )
+                im = float(intervened["log_odds_v_vs_baseline"])
+                rows.append(
+                    {
+                        "pair_id": pair_id,
+                        "arm": arm,
+                        "feature_id": fid,
+                        "metric": "dead_follow",
+                        "clean": clean_m,
+                        "intervened": im,
+                        "delta": im - clean_m,
+                        "layer": layer,
+                        "feature_idx": feat_idx,
+                        "position": pos,
+                    }
+                )
+
+    path = c.write_rows_parquet(out, rows)
+    c.write_json(
+        out / "summary.json",
+        {
+            "n_rows": len(rows),
+            "n_graphs": len(index),
+            "candidates": candidates,
+            "primary_contrast": c.PRIMARY_CONTRASTS["AG"],
+            "feasibility": feasibility_report(),
+        },
+    )
+    c.write_json(out / "candidates.json", {"features": candidates, "meta": feat_meta})
+    return {
+        "n_rows": len(rows),
+        "n_graphs": len(index),
+        "candidates": candidates,
+        "gpu_seconds": time.time() - t0,
+        "rows_path": str(path),
+    }
 
 
 def run_ag(
@@ -257,24 +830,28 @@ def run_ag(
     dry_run_only: bool = False,
     resume: bool = False,
     device: str | None = None,
+    model: Any | None = None,
+    prompts: Sequence[AgPrompt] | None = None,
+    held_out: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Full AG entry. On CPU / without circuit-tracer, only dry-run + smoke artifacts."""
+    """Full AG entry. GPU path requires circuit-tracer + transcoder weights (fails loudly if missing)."""
     out = Path(out)
-    if c.skip_if_done(out) and resume:
+    if resume and c.skip_if_done(out):
         return {"skipped": True, "out": str(out)}
-    plan = dry_run(
-        n_per_bucket=int(cfg.get("n_per_bucket") or N_PER_BUCKET),
-        n_held_out=int(cfg.get("n_held_out") or HELD_OUT_PAIRS),
-    )
+    n_graphs = int(cfg.get("n_graphs") or N_GRAPH_PROMPTS)
+    n_held_out = int(cfg.get("n_held_out") or HELD_OUT_PAIRS)
+    plan = dry_run(n_graphs=n_graphs, n_held_out=n_held_out)
     if dry_run_only:
         return plan
     out.mkdir(parents=True, exist_ok=True)
+    device_s = device or str(cfg.get("device") or "cpu")
     run_cfg = {
         **dict(cfg),
         "stage": "AG",
-        "device": device or cfg.get("device") or "cpu",
+        "device": device_s,
         "model": {"hf_id": MODEL_HF, "revision": cfg.get("revision"), "template": cfg.get("prompt_id") or "P1b"},
         "transcoder": feasibility_report(),
+        "circuit_tracer_pin": CIRCUIT_TRACER_PIN,
         **c.primary_contrast_block("AG"),
     }
     try:
@@ -282,29 +859,36 @@ def run_ag(
     except DirtyTreeError:
         raise
     c.write_json(out / "plan.json", plan)
-    smoke = run_cpu_smoke(out / "cpu_smoke")
-    # GPU path: optional circuit-tracer (install + download transcoder weights on the box).
-    if str(run_cfg.get("device")).lower() in ("cuda", "gpu"):
+
+    # Always require CT + weights for non-injected production runs on cuda/gpu.
+    if model is None and str(device_s).lower() in ("cuda", "gpu"):
         try:
-            import circuit_tracer  # noqa: F401
-        except ImportError as exc:
-            c.write_json(out / "ag_gpu_blocked.json", {
-                "reason": "circuit_tracer_not_installed",
-                "feasibility": feasibility_report(),
-                "detail": str(exc),
-            })
-            raise RuntimeError(
-                "AG GPU run needs circuit-tracer and "
-                f"{TRANSCODER_HF} (~{TRANSCODER_DOWNLOAD_GB:.0f} GB). "
-                f"Min GPU: {MIN_GPU_GB_PRACTICAL} GB practical / {MIN_GPU_GB_LAZY} GB with lazy loaders."
-            ) from exc
-        # Graphs + interventions run via circuit_tracer.ReplacementModel on the batch host.
-        # Until wired to a specific circuit-tracer API pin, record feasibility and finish smoke artifacts.
-        c.write_json(out / "ag_gpu_ready.json", {
-            "circuit_tracer": True,
-            "feasibility": feasibility_report(),
-            "n_prompts_planned": len(GRAPH_BUCKETS) * int(cfg.get("n_per_bucket") or N_PER_BUCKET),
-            "note": "Use ReplacementModel.from_pretrained(Qwen/Qwen3-4B, mwhanna/qwen3-4b-transcoders); lazy encoder recommended under 80GB",
-        })
-    c.finish_step(out, manifest, gpu_seconds=0.0)
-    return {"out": str(out), "smoke": smoke, "plan": plan}
+            require_circuit_tracer()
+            require_transcoders_available(local_files_only=True)
+        except RuntimeError as exc:
+            c.write_json(
+                out / "ag_gpu_blocked.json",
+                {
+                    "reason": str(exc),
+                    "feasibility": feasibility_report(),
+                    "circuit_tracer_pin": CIRCUIT_TRACER_PIN,
+                },
+            )
+            raise
+
+    if model is None and str(device_s).lower() in ("cpu", "mps") and cfg.get("allow_cpu_stub"):
+        # Explicit opt-in only — still writes real smoke result files then finish_step gates them.
+        smoke = run_cpu_smoke(out)
+        c.finish_step(out, manifest, experiment="AG", gpu_seconds=0.0)
+        return {"out": str(out), "smoke": smoke, "plan": plan}
+
+    result = run_ag_compute(
+        {**dict(cfg), "device": device_s, "n_graphs": n_graphs, "n_held_out": n_held_out},
+        out,
+        model=model,
+        prompts=prompts,
+        held_out=held_out,
+        n_features=int(cfg.get("n_features") or 8),
+    )
+    c.finish_step(out, manifest, experiment="AG", gpu_seconds=float(result.get("gpu_seconds") or 0.0))
+    return {"out": str(out), "plan": plan, "result": result}

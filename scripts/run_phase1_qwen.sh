@@ -2,8 +2,10 @@
 # Phase 1 Qwen batch (repo at /home/cr_v3; Qwen3-4B cached).
 #
 # Steps: AG → G1 → G2 → R1 (Qwen sizes). Single end flag: never marks done mid-run.
+# STEPS env selects a subset, e.g. STEPS="ag" for AG alone on an 80 GB GPU.
 #
 #   bash scripts/run_phase1_qwen.sh
+#   STEPS="g1 g2 r1_qwen" bash scripts/run_phase1_qwen.sh
 #
 # Log /home/p1q.log, per-step status in /home/P1Q_STATUS, tar /home/p1q.tar.gz
 # (exclude caches; large graphs summarised), then write END to /home/P1Q_END.
@@ -24,6 +26,7 @@ TAR_OUT="${TAR_OUT:-/home/p1q.tar.gz}"
 END_FLAG="${END_FLAG:-/home/P1Q_END}"
 DEVICE="${DEVICE:-cuda}"
 CFG="${CFG:-configs/campaigns/phase1_qwen.yaml}"
+STEPS="${STEPS:-ag g1 g2 r1_qwen}"
 
 AG_OUT="${AG_OUT:-store/runs/phase1_ag}"
 G1_OUT="${G1_OUT:-store/runs/phase1_g1}"
@@ -37,12 +40,55 @@ mkdir -p "$(dirname "$P1Q_LOG")" "$(dirname "$STATUS")" "$(dirname "$END_FLAG")"
 : >"$STATUS"
 : >>"$P1Q_LOG"
 printf 'phase1_qwen start %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$P1Q_LOG"
+printf 'STEPS=%s\n' "$STEPS" | tee -a "$P1Q_LOG"
 printf 'running\n' >"$STATUS"
 # Clear any stale END from a previous incomplete attempt only if we are starting fresh.
 rm -f "$END_FLAG"
 
+echo "== disk /home ==" | tee -a "$P1Q_LOG"
+df -h /home 2>/dev/null | tee -a "$P1Q_LOG" || df -h / | tee -a "$P1Q_LOG" || true
+echo "== GPU memory ==" | tee -a "$P1Q_LOG"
+if command -v nvidia-smi >/dev/null 2>&1; then
+  nvidia-smi --query-gpu=index,name,memory.free,memory.total --format=csv,noheader | tee -a "$P1Q_LOG" || true
+else
+  echo "nvidia-smi not available" | tee -a "$P1Q_LOG"
+fi
+
 have_sums() {
   [[ -f "$1/SHA256SUMS" ]]
+}
+
+want_step() {
+  local step="$1"
+  for s in $STEPS; do
+    [[ "$s" == "$step" ]] && return 0
+  done
+  return 1
+}
+
+# Result gate: missing/empty rows.parquet (or AG graphs/index.json) → FAIL.
+result_ok() {
+  local step="$1"
+  local out="$2"
+  local rows="$out/rows.parquet"
+  if [[ ! -f "$rows" ]]; then
+    echo "FAIL $step: missing $rows" | tee -a "$P1Q_LOG"
+    return 1
+  fi
+  local n
+  n="$(uv run python -c "import pandas as pd; print(len(pd.read_parquet('$rows')))" 2>/dev/null || echo 0)"
+  if [[ "${n:-0}" -lt 1 ]]; then
+    echo "FAIL $step: empty $rows (n=$n)" | tee -a "$P1Q_LOG"
+    return 1
+  fi
+  if [[ "$step" == "ag" ]]; then
+    if [[ ! -f "$out/graphs/index.json" ]]; then
+      echo "FAIL ag: missing graphs/index.json" | tee -a "$P1Q_LOG"
+      return 1
+    fi
+  fi
+  echo "result_ok $step rows=$n" | tee -a "$P1Q_LOG"
+  return 0
 }
 
 note_status() {
@@ -61,17 +107,52 @@ run_step() {
   local step="$1"
   local out="$2"
   shift 2
+  if ! want_step "$step"; then
+    echo "skip $step: not in STEPS=$STEPS" | tee -a "$P1Q_LOG"
+    note_status "$step" "skip_steps"
+    return 0
+  fi
   echo "== $step ==" | tee -a "$P1Q_LOG"
   note_status "$step" "start"
   if have_sums "$out"; then
     echo "skip $step: $out/SHA256SUMS exists" | tee -a "$P1Q_LOG"
+    if ! result_ok "$step" "$out"; then
+      note_fail "$step"
+      return 0
+    fi
     note_status "$step" "skip"
     PRODUCED+=("$out")
     return 0
   fi
+  # AG: install circuit-tracer pin + require transcoder cache before the step.
+  if [[ "$step" == "ag" ]]; then
+    echo "== install circuit-tracer==0.5.5 ==" | tee -a "$P1Q_LOG"
+    uv pip install "circuit-tracer==0.5.5" >>"$P1Q_LOG" 2>&1 || {
+      echo "FAIL ag: circuit-tracer install failed" | tee -a "$P1Q_LOG"
+      note_fail "$step"
+      return 0
+    }
+    uv run python -c "
+from huggingface_hub import snapshot_download
+try:
+    p = snapshot_download('mwhanna/qwen3-4b-transcoders', local_files_only=True)
+    print('transcoders_ok', p)
+except Exception as e:
+    print('TRANSCODERS_MISSING', e)
+    raise SystemExit(2)
+" >>"$P1Q_LOG" 2>&1 || {
+      echo "FAIL ag: transcoder weights missing (~57 GB mwhanna/qwen3-4b-transcoders)" | tee -a "$P1Q_LOG"
+      note_fail "$step"
+      return 0
+    }
+  fi
   "$@" >>"$P1Q_LOG" 2>&1
   local code=$?
   if [[ "$code" -ne 0 ]]; then
+    note_fail "$step"
+    return 0
+  fi
+  if ! result_ok "$step" "$out"; then
     note_fail "$step"
     return 0
   fi

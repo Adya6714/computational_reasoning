@@ -1,4 +1,5 @@
 """CLI for Phase 1 instruments: ``rc phase1 …``."""
+
 from __future__ import annotations
 
 import json
@@ -46,9 +47,7 @@ def plan_cmd(
         plan = fn()
         typer.echo(f"=== {key}: {plan.get('primary_contrast')}")
         for cell in plan.get("cells") or []:
-            typer.echo(
-                f"  {cell['experiment']}/{cell['step']} cell={cell['key']} n={cell['n_items']}"
-            )
+            typer.echo(f"  {cell['experiment']}/{cell['step']} cell={cell['key']} n={cell['n_items']}")
         est = plan.get("estimate") or {}
         if est:
             typer.echo(
@@ -134,7 +133,12 @@ def r1_cmd(
     else:
         model_list = [m.strip() for m in models.split(",") if m.strip()]
     result = r1.run_r1(
-        _cfg(config), out, dry_run_only=dry_run, resume=resume, device=device, models=model_list,
+        _cfg(config),
+        out,
+        dry_run_only=dry_run,
+        resume=resume,
+        device=device,
+        models=model_list,
     )
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 
@@ -180,7 +184,11 @@ def w1_cmd(
     fetch_heads: Annotated[Optional[Path], typer.Option("--fetch-heads")] = None,
 ) -> None:
     result = w1.run_w1(
-        _cfg(config), out, dry_run_only=dry_run, resume=resume, fetch_heads_path=fetch_heads,
+        _cfg(config),
+        out,
+        dry_run_only=dry_run,
+        resume=resume,
+        fetch_heads_path=fetch_heads,
     )
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 

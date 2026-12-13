@@ -1,4 +1,5 @@
 """Phase 1 shared helpers: sanity gate, cells, slopes, random heads."""
+
 from __future__ import annotations
 
 import pytest
@@ -49,3 +50,18 @@ def test_write_sums(tmp_path):
     path = c.write_sums(tmp_path)
     assert path.name == "SHA256SUMS"
     assert c.have_sums(tmp_path)
+
+
+def test_assert_results_and_write_rows(tmp_path):
+    import pandas as pd
+
+    out = tmp_path / "g1"
+    out.mkdir()
+    with pytest.raises(RuntimeError, match="refused to finish|missing"):
+        c.assert_results(out, "G1")
+    c.write_rows_parquet(out, [{"pair_id": "p0", "arm": "i_ii", "effect_full": 1.0}])
+    counts = c.assert_results(out, "G1")
+    assert counts["rows.parquet"] >= 1
+    assert len(pd.read_parquet(out / "rows.parquet")) == 1
+    with pytest.raises(RuntimeError, match="empty"):
+        c.write_rows_parquet(out, [])

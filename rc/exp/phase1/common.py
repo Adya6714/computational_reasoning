@@ -1,7 +1,8 @@
-"""Shared Phase 1 helpers: cells, sanity gates, sums, cost, primary contrasts.
+"""Shared Phase 1 helpers: cells, sanity gates, result gates, head-z freeze, cost.
 
 Must not import torch at module top level; must never import rc.grading.
 """
+
 from __future__ import annotations
 
 import json
@@ -18,8 +19,8 @@ SANITY_TOLERANCE = 0.02
 A30_RUPEES_PER_HOUR = 38.88
 A100_RUPEES_PER_HOUR = 84.24
 GST = 0.18
+CIRCUIT_TRACER_PIN = "0.5.5"
 
-# Six stale-fetch heads from wave findings (C26), plus optional L24H31.
 G1_FETCH_HEADS: tuple[tuple[int, int], ...] = (
     (23, 5),
     (23, 4),
@@ -29,7 +30,8 @@ G1_FETCH_HEADS: tuple[tuple[int, int], ...] = (
     (24, 1),
 )
 G1_EXTRA_HEAD = (24, 31)
-G1_PATCH_LAYERS = tuple(range(16, 21))  # L16–L20 assignment-line residual
+G1_PATCH_LAYERS = tuple(range(16, 21))
+G1_DEFAULT_N_PAIRS = 320  # all T0–T3 pairs from exec_status_v3 (80/tier × 4)
 R1_K_VALUES = (0, 1, 2, 4, 8)
 R1_ARMS = ("other_key", "alias_of_query")
 R1_TIERS = ("T0", "T1", "T2", "T3")
@@ -44,11 +46,19 @@ PRIMARY_CONTRASTS: dict[str, str] = {
     "W1": "cosine(delta_DPO, delta_RLVR) and overlap of sparse update with L1 fetch heads",
 }
 
+# Result files that prove real compute completed (checked by finish_step / runners).
+RESULT_SPECS: dict[str, dict[str, Any]] = {
+    "AG": {"rows.parquet": {"min_rows": 1}, "graphs/index.json": {}},
+    "G1": {"rows.parquet": {"min_rows": 1}},
+    "G2": {"rows.parquet": {"min_rows": 1}},
+    "R1": {"rows.parquet": {"min_rows": 1}},
+    "L1": {"rows.parquet": {"min_rows": 1}, "fetch_heads.json": {}},
+    "W1": {"rows.parquet": {"min_rows": 1}},
+}
+
 
 @dataclass(frozen=True)
 class Cell:
-    """One runnable experimental cell (printed by --dry-run)."""
-
     experiment: str
     step: str
     key: str
@@ -114,7 +124,6 @@ def have_sums(out: Path) -> bool:
 
 
 def write_sums(out: Path) -> Path:
-    """SHA256SUMS over every file under ``out`` (sha256sum -c format)."""
     root = Path(out)
     lines = []
     for p in sorted(root.rglob("*")):
@@ -125,40 +134,14 @@ def write_sums(out: Path) -> Path:
     return path
 
 
-def sanity_gate(
-    clean: float,
-    noop: float,
-    *,
-    tolerance: float = SANITY_TOLERANCE,
-    label: str = "metric",
-) -> None:
-    """Abort when alpha=0 / no-op fails to reproduce the clean metric within tolerance."""
+def sanity_gate(clean: float, noop: float, *, tolerance: float = SANITY_TOLERANCE, label: str = "metric") -> None:
     if abs(float(noop) - float(clean)) > float(tolerance):
         raise RuntimeError(
-            f"sanity gate failed for {label}: clean={clean!r} noop={noop!r} "
-            f"tol={tolerance} (S1 lacked this; aborting step)"
+            f"sanity gate failed for {label}: clean={clean!r} noop={noop!r} tol={tolerance} (aborting step)"
         )
 
 
-def sanity_gate_rows(
-    rows: Sequence[Mapping[str, Any]],
-    *,
-    clean_key: str = "clean",
-    noop_key: str = "noop",
-    tolerance: float = SANITY_TOLERANCE,
-) -> dict[str, Any]:
-    """Check every row; return a summary. Raises on the first failure."""
-    checked = 0
-    for row in rows:
-        if clean_key not in row or noop_key not in row:
-            continue
-        sanity_gate(float(row[clean_key]), float(row[noop_key]), tolerance=tolerance, label=str(row.get("item_id", "?")))
-        checked += 1
-    return {"n_checked": checked, "tolerance": tolerance, "ok": True}
-
-
 def parse_head_specs(specs: Sequence[str] | Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
-    """Parse ``L23H5`` / ``23:5`` / ``(23, 5)`` into ``(layer, head)``."""
     out: list[tuple[int, int]] = []
     for raw in specs:
         if isinstance(raw, tuple) and len(raw) == 2:
@@ -189,7 +172,6 @@ def layer_matched_random_heads(
     seed: int,
     n_sets: int = 5,
 ) -> list[list[tuple[int, int]]]:
-    """Five layer-matched random six-head sets (same layers, different heads)."""
     import random
 
     rng = random.Random(seed)
@@ -227,16 +209,11 @@ def write_json(path: Path, payload: Mapping[str, Any]) -> Path:
     return path
 
 
-def echo_cells(cells: Sequence[Cell], echo=print) -> None:
-    echo(f"{len(cells)} cells:")
-    for cell in cells:
-        echo(cell.line())
-
-
 def frozen_attention_share(effect_full: float, effect_frozen: float) -> float:
-    """Fraction of the patch effect that survives when attention is frozen to DEAD.
+    """Fraction of the LIVE→DEAD patch effect that **remains** when fetch heads are frozen to DEAD.
 
-    Primary G1(ii) contrast: high share → residual gate acts mostly via attention routing.
+    High share → most of the effect survives without those heads changing → the effect does
+    **not** go through those heads. Low share → freezing kills the effect → mediation via them.
     """
     denom = abs(float(effect_full))
     if denom < 1e-12:
@@ -245,7 +222,6 @@ def frozen_attention_share(effect_full: float, effect_frozen: float) -> float:
 
 
 def slope_in_k(ks: Sequence[int], rates: Sequence[float]) -> float:
-    """Ordinary least-squares slope of ``rates`` vs ``ks`` (R1 primary contrast)."""
     import numpy as np
 
     x = np.asarray(ks, dtype=np.float64)
@@ -277,11 +253,65 @@ def load_yaml(path: Path) -> dict[str, Any]:
     return raw
 
 
-def finish_step(out: Path, manifest_path: Path, *, gpu_seconds: float = 0.0, rupees_per_hour: float = A100_RUPEES_PER_HOUR) -> None:
+def _count_rows(path: Path) -> int:
+    if path.suffix == ".parquet":
+        import pandas as pd
+
+        return int(len(pd.read_parquet(path)))
+    if path.suffix == ".jsonl":
+        return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+    if path.suffix == ".json":
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, list):
+            return len(raw)
+        if isinstance(raw, dict):
+            for key in ("rows", "heads", "graphs", "items", "matrices"):
+                if isinstance(raw.get(key), list):
+                    return len(raw[key])
+            return 1 if raw else 0
+    return 1 if path.is_file() and path.stat().st_size > 0 else 0
+
+
+def assert_results(out: Path, experiment: str, specs: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, int]:
+    """Require every declared result file to exist with enough rows. Raises on stub/empty outputs."""
+    wanted = dict(specs or RESULT_SPECS.get(experiment) or {"rows.parquet": {"min_rows": 1}})
+    counts: dict[str, int] = {}
+    missing = []
+    empty = []
+    for rel, rule in wanted.items():
+        path = Path(out) / rel
+        if not path.is_file():
+            missing.append(rel)
+            continue
+        n = _count_rows(path)
+        counts[rel] = n
+        min_rows = int(rule.get("min_rows") or 0)
+        if min_rows and n < min_rows:
+            empty.append(f"{rel} (n={n} < {min_rows})")
+    if missing or empty:
+        raise RuntimeError(
+            f"{experiment} refused to finish: missing={missing or None} empty={empty or None}. "
+            "Silent stubs are not allowed."
+        )
+    return counts
+
+
+def finish_step(
+    out: Path,
+    manifest_path: Path,
+    *,
+    experiment: str,
+    gpu_seconds: float = 0.0,
+    rupees_per_hour: float = A100_RUPEES_PER_HOUR,
+    required: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, int]:
+    """Validate result files, stamp the manifest, write SHA256SUMS. Never marks success on empty stubs."""
     from rc.common.manifest import finish_manifest
 
+    counts = assert_results(out, experiment, required)
     finish_manifest(manifest_path, gpu_seconds=gpu_seconds, rupees_per_gpu_hour=rupees_per_hour)
     write_sums(out)
+    return counts
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -299,3 +329,122 @@ def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
     with path.open("a", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(dict(row), sort_keys=True, default=str) + "\n")
+
+
+def write_rows_parquet(out: Path, rows: Sequence[Mapping[str, Any]], name: str = "rows.parquet") -> Path:
+    import pandas as pd
+
+    if not rows:
+        raise RuntimeError(f"refusing to write empty {name}")
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / name
+    pd.DataFrame(list(rows)).to_parquet(path)
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Per-head z (pre-o_proj) capture / freeze
+# ---------------------------------------------------------------------------
+
+
+def _head_dim(loaded) -> int:
+    cfg = loaded.model.config
+    if getattr(cfg, "head_dim", None):
+        return int(cfg.head_dim)
+    return int(loaded.d_model // loaded.n_heads)
+
+
+def capture_attn_z(loaded, ids: Sequence[int], layers: Sequence[int]) -> dict[int, Any]:
+    """Capture pre-``o_proj`` activations ``z`` [B, T, H*d] per layer via an o_proj pre-hook."""
+    import torch
+
+    store: dict[int, Any] = {}
+    handles = []
+
+    def make_hook(layer: int):
+        def hook(mod, args):  # noqa: ANN001
+            h = args[0]
+            store[layer] = h.detach().to("cpu", copy=True)
+
+        return hook
+
+    try:
+        for L in layers:
+            attn = loaded.attn(int(L))
+            o_proj = getattr(attn, "o_proj", None)
+            if o_proj is None:
+                raise RuntimeError(f"layer {L} attention has no o_proj")
+            handles.append(o_proj.register_forward_pre_hook(make_hook(int(L))))
+        device = next(loaded.model.parameters()).device
+        with torch.no_grad():
+            loaded.model(input_ids=torch.tensor([list(ids)], device=device), use_cache=False)
+    finally:
+        for h in handles:
+            h.remove()
+    return store
+
+
+def freeze_heads_z(loaded, layer_heads: Sequence[tuple[int, int]], dead_z: Mapping[int, Any], positions: Sequence[int]):
+    """Context manager: at ``positions``, replace listed heads' pre-o_proj slices with DEAD values."""
+    from contextlib import ExitStack, contextmanager
+
+    head_dim = _head_dim(loaded)
+
+    @contextmanager
+    def _cm():
+        with ExitStack() as stack:
+            by_layer: dict[int, list[int]] = {}
+            for layer, head in layer_heads:
+                by_layer.setdefault(int(layer), []).append(int(head))
+
+            for layer, heads in by_layer.items():
+                if layer not in dead_z:
+                    continue
+                dead = dead_z[layer]
+                if hasattr(dead, "dim") and dead.dim() == 3:
+                    dead = dead[0]
+                attn = loaded.attn(layer)
+                o_proj = attn.o_proj
+                heads_local = list(heads)
+                pos = [int(p) for p in positions]
+
+                def make_hook(dead_t, head_list, pos_list):
+                    def hook(mod, args):  # noqa: ANN001
+                        h = args[0]
+                        new = h.clone()
+                        src = dead_t.to(device=h.device, dtype=h.dtype)
+                        for p in pos_list:
+                            if p < 0 or p >= h.shape[1] or p >= src.shape[0]:
+                                continue
+                            for head in head_list:
+                                lo, hi = head * head_dim, (head + 1) * head_dim
+                                if hi > h.shape[-1] or hi > src.shape[-1]:
+                                    continue
+                                new[:, p, lo:hi] = src[p, lo:hi]
+                        return (new,) + tuple(args[1:])
+
+                    return hook
+
+                handle = o_proj.register_forward_pre_hook(make_hook(dead, heads_local, pos))
+                stack.callback(handle.remove)
+            yield
+
+    return _cm()
+
+
+def scale_heads_to_model(
+    heads: Sequence[tuple[int, int]],
+    *,
+    n_layers: int,
+    n_heads: int,
+) -> list[tuple[int, int]]:
+    """Map production head ids onto a tiny model (mod n_layers / n_heads). Deduplicates."""
+    seen: set[tuple[int, int]] = set()
+    out: list[tuple[int, int]] = []
+    for layer, head in heads:
+        key = (int(layer) % max(n_layers, 1), int(head) % max(n_heads, 1))
+        if key not in seen:
+            seen.add(key)
+            out.append(key)
+    return out or [(0, 0)]

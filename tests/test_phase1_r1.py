@@ -1,12 +1,15 @@
-"""R1 generator + runner unit tests (CPU only). Oracle on every item."""
+"""R1 generator + tiny-model scoring e2e tests (CPU only)."""
+
 from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
 from typer.testing import CliRunner
 
 from rc.cli import app
 from rc.exp.phase1 import r1
+from rc.exp.phase1.tiny import qwen3_tiny
 from rc.gen import r1_competition as gen
 
 
@@ -46,7 +49,6 @@ def test_slope_primary_contrast():
 
 def test_dry_run_cell_count():
     plan = gen.dry_run(n_per_cell=60)
-    # 4 tiers × 2 arms × 5 k
     assert plan["n_cells"] == 40
     assert plan["n_pairs_total"] == 40 * 60
 
@@ -62,3 +64,30 @@ def test_runner_smoke_and_cli(tmp_path: Path):
         ["phase1", "r1-gen", "--n-per-cell", "1", "--seed", "3", "--out", str(tmp_path / "items")],
     )
     assert gen_cli.exit_code == 0, gen_cli.output
+
+
+def test_r1_tiny_qwen3_e2e_nonstub(tmp_path: Path):
+    """Real R1 scoring path on tiny Qwen3 → non-empty rows with expected columns."""
+    gen_result = gen.generate_r1(
+        out=tmp_path / "items",
+        n_per_cell=1,
+        seed=5,
+        tiers=("T0",),
+        arms=("other_key",),
+        k_values=(0, 1),
+    )
+    loaded = qwen3_tiny(n_layers=3, d_model=32, n_heads=4, n_kv=2, seed=4)
+    result = r1.run_r1(
+        {"n_per_cell": 1, "device": "cpu", "seed": 5},
+        tmp_path / "r1_e2e",
+        device="cpu",
+        models=["tiny-qwen3"],
+        loaded_by_model={"tiny-qwen3": loaded},
+        records=gen_result.records,
+    )
+    assert "result" in result
+    rows = pd.read_parquet(tmp_path / "r1_e2e" / "rows.parquet")
+    assert len(rows) > 0
+    for col in r1.EXPECTED_COLS:
+        assert col in rows.columns
+    assert (tmp_path / "r1_e2e" / "SHA256SUMS").is_file()
