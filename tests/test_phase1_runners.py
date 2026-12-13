@@ -15,7 +15,7 @@ def test_phase1_plan_all():
     runner = CliRunner()
     res = runner.invoke(app, ["phase1", "plan", "all"])
     assert res.exit_code == 0, res.output
-    for name in ("AG", "G1", "G2", "R1", "L1", "W1"):
+    for name in ("AG", "G1", "G1b", "G2", "G2n1", "R1", "R1nl", "L1", "L1n3", "W1", "W1b"):
         assert name in res.output
     assert "frozen" in res.output.lower() or "G1" in res.output
     assert "57" in res.output  # transcoder GB
@@ -32,12 +32,16 @@ def test_runner_scripts_exist_and_end_flag_pattern():
     assert "prereg/ledger.jsonl" in qwen
     assert "checkout --detach origin/rc-v1.1" in qwen
     assert "phase1 ag" in qwen and "phase1 g1" in qwen and "phase1 g2" in qwen
+    assert "phase1 g1b" in qwen and "phase1 g2n1" in qwen and "phase1 r1nl" in qwen
     assert "phase1 l1" in olmo and "phase1 w1" in olmo
+    assert "phase1 l1n3" in olmo and "phase1 w1b" in olmo and "phase1 r1nl" in olmo
     assert "--models qwen" in qwen
     assert "--models olmo" in olmo
     # STEPS + disk/GPU diagnostics + result gates
     assert 'STEPS="${STEPS:-' in qwen
     assert 'STEPS="${STEPS:-' in olmo
+    assert "g1b" in qwen and "g2n1" in qwen and "r1nl_qwen" in qwen
+    assert "l1n3" in olmo and "w1b" in olmo and "r1nl_olmo" in olmo
     assert "df -h /home" in qwen and "df -h /home" in olmo
     assert "nvidia-smi" in qwen and "nvidia-smi" in olmo
     assert "result_ok" in qwen and "result_ok" in olmo

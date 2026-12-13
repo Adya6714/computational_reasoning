@@ -452,8 +452,16 @@ def slope_dead_follow_by_k(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
         if rate is None:
             continue
         buckets[(arm, k)].append(float(rate))
+    arms = list(ARMS) + [a for a, _k in buckets if a not in ARMS]
+    # preserve order, unique
+    seen: set[str] = set()
+    arm_list = []
+    for a in arms:
+        if a and a not in seen:
+            seen.add(a)
+            arm_list.append(a)
     out: dict[str, Any] = {"primary_contrast": c.PRIMARY_CONTRASTS["R1"], "by_arm": {}}
-    for arm in ARMS:
+    for arm in arm_list:
         ks = sorted({k for (a, k) in buckets if a == arm})
         means = [sum(buckets[(arm, k)]) / len(buckets[(arm, k)]) for k in ks if (arm, k) in buckets]
         ks_ok = [k for k in ks if (arm, k) in buckets]

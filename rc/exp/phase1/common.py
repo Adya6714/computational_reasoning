@@ -40,20 +40,30 @@ R1_PAIRS_PER_CELL = 60
 PRIMARY_CONTRASTS: dict[str, str] = {
     "AG": "feature clamp/ablate effect on dead-follow and stale following vs clean",
     "G1": "frozen-attention share of LIVE→DEAD patch effect (ii vs i)",
+    "G1b": "freeze-scope and random-head mediation of LIVE→DEAD patch; attn-to-literal",
     "G2": "status/provenance transfer effect vs norm-matched random",
+    "G2n1": "status transfer vs context-vs-prior and copy-suppression controls (N1)",
     "R1": "slope of dead-follow (and twin apply) in k competing writes",
+    "R1nl": "slope of dead-follow under NL proactive-interference / non-taking-effect (N2)",
     "L1": "direction of restoration under DPO↔RLVR / SFT↔DPO assignment and fetch-head patches",
+    "L1n3": "share of DPO behaviour restored under gate vs payload patches (N3)",
     "W1": "cosine(delta_DPO, delta_RLVR) and overlap of sparse update with L1 fetch heads",
+    "W1b": "dead-follow / LIVE / note-follow after reverting flagged final matrices to DPO",
 }
 
 # Result files that prove real compute completed (checked by finish_step / runners).
 RESULT_SPECS: dict[str, dict[str, Any]] = {
     "AG": {"rows.parquet": {"min_rows": 1}, "graphs/index.json": {}},
     "G1": {"rows.parquet": {"min_rows": 1}},
+    "G1b": {"rows.parquet": {"min_rows": 1}},
     "G2": {"rows.parquet": {"min_rows": 1}},
+    "G2n1": {"rows.parquet": {"min_rows": 1}},
     "R1": {"rows.parquet": {"min_rows": 1}},
+    "R1nl": {"rows.parquet": {"min_rows": 1}},
     "L1": {"rows.parquet": {"min_rows": 1}, "fetch_heads.json": {}},
+    "L1n3": {"rows.parquet": {"min_rows": 1}},
     "W1": {"rows.parquet": {"min_rows": 1}},
+    "W1b": {"rows.parquet": {"min_rows": 1}},
 }
 
 
@@ -97,15 +107,23 @@ class CostEstimate:
         return out
 
 
+# Measured on A100 40GB: G1 320 pairs × 5 layers finished in 9 min → 9600 forwards.
+MEASURED_G1_FORWARDS = 9600
+MEASURED_G1_MINUTES_A100 = 9.0
+SEC_PER_FORWARD_A100_MEASURED = (MEASURED_G1_MINUTES_A100 * 60.0) / MEASURED_G1_FORWARDS  # 0.05625
+
+
 def cost_from_forwards(
     forwards: int,
     *,
-    sec_per_forward_a100: float = 0.35,
+    sec_per_forward_a100: float | None = None,
     a30_slowdown: float = 1.8,
     setup_hours: float = 0.25,
     disk_gb: float = 0.0,
     notes: Sequence[str] | None = None,
 ) -> CostEstimate:
+    if sec_per_forward_a100 is None:
+        sec_per_forward_a100 = SEC_PER_FORWARD_A100_MEASURED
     hours_a100 = setup_hours + forwards * sec_per_forward_a100 / 3600.0
     hours_a30 = setup_hours + forwards * sec_per_forward_a100 * a30_slowdown / 3600.0
     return CostEstimate(
@@ -448,3 +466,23 @@ def scale_heads_to_model(
             seen.add(key)
             out.append(key)
     return out or [(0, 0)]
+
+
+def freeze_positions_for_scope(
+    *,
+    scope: str,
+    n_tokens: int,
+    answer: Sequence[int],
+    read: Sequence[int],
+    assign: Sequence[int],
+) -> list[int]:
+    """Positions at which to freeze head-z for G1b scopes."""
+    key = str(scope).lower().replace("-", "_")
+    if key in ("answer", "answer_only"):
+        return [int(p) for p in answer]
+    if key in ("read", "read_line", "read_line_only"):
+        return [int(p) for p in read] or [int(p) for p in answer]
+    if key in ("after_assign", "all_after_assign", "all_positions_after_assignment"):
+        start = min(assign) if assign else max(0, n_tokens - 2)
+        return list(range(int(start), int(n_tokens)))
+    raise ValueError(f"unknown freeze scope {scope!r}")

@@ -38,11 +38,20 @@ def test_slope_in_k():
 
 
 def test_primary_contrasts_cover_all():
-    for key in ("AG", "G1", "G2", "R1", "L1", "W1"):
+    for key in ("AG", "G1", "G1b", "G2", "G2n1", "R1", "R1nl", "L1", "L1n3", "W1", "W1b"):
         assert key in c.PRIMARY_CONTRASTS
+        assert key in c.RESULT_SPECS
         block = c.primary_contrast_block(key)
         assert block["primary_contrast"]
         assert "git_commit" in block
+
+
+def test_measured_g1_cost_calibration():
+    assert c.MEASURED_G1_FORWARDS == 9600
+    assert c.MEASURED_G1_MINUTES_A100 == 9.0
+    assert c.SEC_PER_FORWARD_A100_MEASURED == pytest.approx(0.05625)
+    est = c.cost_from_forwards(9600, setup_hours=0.0)
+    assert est.hours_a100 == pytest.approx(0.15)  # 9 min
 
 
 def test_write_sums(tmp_path):

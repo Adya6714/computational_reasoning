@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Phase 1 Qwen batch (repo at /home/cr_v3; Qwen3-4B cached).
 #
-# Steps: AG → G1 → G2 → R1 (Qwen sizes). Single end flag: never marks done mid-run.
+# Steps: AG → G1 → G1b → G2 → G2n1 → R1 → R1nl (Qwen sizes). Single end flag: never mid-run.
 # STEPS env selects a subset, e.g. STEPS="ag" for AG alone on an 80 GB GPU.
 #
 #   bash scripts/run_phase1_qwen.sh
-#   STEPS="g1 g2 r1_qwen" bash scripts/run_phase1_qwen.sh
+#   STEPS="g1 g1b g2 g2n1 r1_qwen r1nl_qwen" bash scripts/run_phase1_qwen.sh
 #
 # Log /home/p1q.log, per-step status in /home/P1Q_STATUS, tar /home/p1q.tar.gz
 # (exclude caches; large graphs summarised), then write END to /home/P1Q_END.
@@ -26,12 +26,15 @@ TAR_OUT="${TAR_OUT:-/home/p1q.tar.gz}"
 END_FLAG="${END_FLAG:-/home/P1Q_END}"
 DEVICE="${DEVICE:-cuda}"
 CFG="${CFG:-configs/campaigns/phase1_qwen.yaml}"
-STEPS="${STEPS:-ag g1 g2 r1_qwen}"
+STEPS="${STEPS:-ag g1 g1b g2 g2n1 r1_qwen r1nl_qwen}"
 
 AG_OUT="${AG_OUT:-store/runs/phase1_ag}"
 G1_OUT="${G1_OUT:-store/runs/phase1_g1}"
+G1B_OUT="${G1B_OUT:-store/runs/phase1_g1b}"
 G2_OUT="${G2_OUT:-store/runs/phase1_g2}"
+G2N1_OUT="${G2N1_OUT:-store/runs/phase1_g2n1}"
 R1_OUT="${R1_OUT:-store/runs/phase1_r1_qwen}"
+R1NL_OUT="${R1NL_OUT:-store/runs/phase1_r1nl_qwen}"
 
 FAILED=()
 PRODUCED=()
@@ -191,11 +194,20 @@ run_step ag "$AG_OUT" \
 run_step g1 "$G1_OUT" \
   uv run rc phase1 g1 --config "$CFG" --device "$DEVICE" --resume --out "$G1_OUT"
 
+run_step g1b "$G1B_OUT" \
+  uv run rc phase1 g1b --config "$CFG" --device "$DEVICE" --resume --out "$G1B_OUT"
+
 run_step g2 "$G2_OUT" \
   uv run rc phase1 g2 --config "$CFG" --device "$DEVICE" --resume --out "$G2_OUT"
 
+run_step g2n1 "$G2N1_OUT" \
+  uv run rc phase1 g2n1 --config "$CFG" --device "$DEVICE" --resume --out "$G2N1_OUT"
+
 run_step r1_qwen "$R1_OUT" \
   uv run rc phase1 r1 --config "$CFG" --models qwen --device "$DEVICE" --resume --out "$R1_OUT"
+
+run_step r1nl_qwen "$R1NL_OUT" \
+  uv run rc phase1 r1nl --config "$CFG" --models qwen --device "$DEVICE" --resume --out "$R1NL_OUT"
 
 # Tar produced run dirs (exclude HF caches and large raw graph blobs; keep summaries).
 TAR_LIST=()

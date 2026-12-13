@@ -60,6 +60,82 @@ def random_matrix_baseline(shape: tuple[int, ...], *, seed: int, n: int = 20) ->
     return [float(np.linalg.norm(rng.normal(size=shape))) for _ in range(n)]
 
 
+def sparse_aware_random_baseline(
+    delta_a: np.ndarray,
+    delta_b: np.ndarray,
+    *,
+    seed: int,
+    n: int = 20,
+    tolerance: float = DEFAULT_TOLERANCE,
+) -> dict[str, Any]:
+    """Null cosine by permuting entries of delta_b within the union touched-entry mask."""
+    a = np.asarray(delta_a, dtype=np.float64).ravel()
+    b = np.asarray(delta_b, dtype=np.float64).ravel()
+    if a.size != b.size or a.size == 0:
+        return {"n": 0, "observed": float("nan"), "null_mean": float("nan"), "null_p95": float("nan"), "mask_frac": float("nan")}
+    mask = (np.abs(a) > float(tolerance)) | (np.abs(b) > float(tolerance))
+    idx = np.flatnonzero(mask)
+    observed = cosine_delta(a, b)
+    if idx.size < 2:
+        return {
+            "n": 0,
+            "observed": observed,
+            "null_mean": float("nan"),
+            "null_p95": float("nan"),
+            "mask_frac": float(mask.mean()),
+        }
+    rng = np.random.default_rng(seed)
+    nulls = []
+    for _ in range(n):
+        perm = b.copy()
+        shuffled = perm[idx].copy()
+        rng.shuffle(shuffled)
+        perm[idx] = shuffled
+        nulls.append(cosine_delta(a, perm))
+    return {
+        "n": int(n),
+        "observed": observed,
+        "null_mean": float(np.mean(nulls)),
+        "null_p95": float(np.percentile(nulls, 95)),
+        "mask_frac": float(mask.mean()),
+        "exceeds_null_p95": bool(observed > float(np.percentile(nulls, 95))),
+    }
+
+
+def parse_layer_from_matrix(name: str) -> int | None:
+    for piece in str(name).split("."):
+        if piece.isdigit():
+            return int(piece)
+    return None
+
+
+def is_gate_matrix(name: str) -> bool:
+    low = str(name).lower()
+    return "gate_proj" in low or ".gate." in low or low.endswith("gate")
+
+
+def is_attn_qkv_o(name: str) -> bool:
+    low = str(name).lower()
+    return any(s in low for s in ("q_proj", "k_proj", "v_proj", "o_proj", "qkv", "out_proj"))
+
+
+def flag_matrix(
+    name: str,
+    *,
+    fetch_heads: Sequence[tuple[int, int]],
+    gate_layers: Sequence[int] = range(16, 21),
+) -> dict[str, Any]:
+    """Flag L16–20 gate matrices and fetch-head q/k/v/o at matching layers."""
+    layer = parse_layer_from_matrix(name)
+    reasons: list[str] = []
+    if layer is not None and layer in set(int(L) for L in gate_layers) and is_gate_matrix(name):
+        reasons.append("gate_L16_20")
+    fetch_layers = {int(L) for L, _ in fetch_heads}
+    if layer is not None and layer in fetch_layers and is_attn_qkv_o(name):
+        reasons.append("fetch_head_qkvo")
+    return {"flagged": bool(reasons), "reasons": reasons, "layer": layer}
+
+
 def fetch_head_overlap(
     head_deltas: Mapping[tuple[int, int], float],
     fetch_heads: Sequence[tuple[int, int]],
@@ -151,6 +227,8 @@ def analyse_transition_streaming(
 def plan_cells() -> list[c.Cell]:
     cells = [c.Cell("W1", "delta", f"{a}→{b}", 1, {"cpu_only": True, "stream": "safetensors"}) for a, b in TRANSITIONS]
     cells.append(c.Cell("W1", "cosine", "delta_DPO_vs_delta_RLVR", 1, {"primary": "cosine_delta"}))
+    cells.append(c.Cell("W1", "sparse_null", "permute_touched_mask", 1, {"baseline": "sparse_aware"}))
+    cells.append(c.Cell("W1", "flag", "gate_L16_20_and_fetch_qkvo", 1, {}))
     cells.append(c.Cell("W1", "overlap", "L1_fetch_heads", 1, {}))
     return cells
 
@@ -268,40 +346,50 @@ def run_w1_compute(
             rows.extend(part)
             deltas_by_transition[f"{a}→{b}"] = dmap
 
-    # cosine(delta_DPO, delta_RLVR) per shared matrix
+    # cos(delta_RLVR_final−DPO, delta_DPO−SFT) per matrix + sparse-aware null
     dpo_delta = deltas_by_transition.get("sft→dpo") or {}
-    # RLVR total change from dpo→final ≈ compose dpo→0825 and 0825→final when present
     rlvr_delta = deltas_by_transition.get("dpo→rlvr_0825") or {}
     final_delta = deltas_by_transition.get("rlvr_0825→final") or {}
+    fetch = list(fetch_heads or c.G1_FETCH_HEADS)
     cosines = {}
+    sparse_rows: list[dict[str, Any]] = []
+    flagged_matrices: list[str] = []
+    seed = int(cfg.get("seed") or 0)
     for name in set(dpo_delta) & set(rlvr_delta):
         right = rlvr_delta[name]
         if name in final_delta and final_delta[name].shape == right.shape:
             right = right + final_delta[name]
-        cosines[name] = cosine_delta(dpo_delta[name], right)
-        rows.append(
-            {
-                "transition": "cosine_dpo_vs_rlvr",
-                "matrix": name,
-                "delta_norm": float("nan"),
-                "changed_fraction": float("nan"),
-                "cosine": cosines[name],
-            }
+        cos = cosine_delta(dpo_delta[name], right)
+        cosines[name] = cos
+        sparse = sparse_aware_random_baseline(
+            dpo_delta[name], right, seed=seed + (hash(name) % 10_000), n=int(cfg.get("sparse_n") or 20), tolerance=tolerance,
         )
+        flag = flag_matrix(name, fetch_heads=fetch)
+        if flag["flagged"]:
+            flagged_matrices.append(name)
+        row = {
+            "transition": "cosine_dpo_vs_rlvr",
+            "matrix": name,
+            "delta_norm": float("nan"),
+            "changed_fraction": float("nan"),
+            "cosine": cos,
+            "sparse_null_mean": sparse["null_mean"],
+            "sparse_null_p95": sparse["null_p95"],
+            "sparse_mask_frac": sparse["mask_frac"],
+            "exceeds_sparse_null": sparse.get("exceeds_null_p95"),
+            "flagged": flag["flagged"],
+            "flag_reasons": ",".join(flag["reasons"]),
+            "layer": flag["layer"],
+        }
+        rows.append(row)
+        sparse_rows.append(row)
 
-    fetch = list(fetch_heads or c.G1_FETCH_HEADS)
     head_deltas: dict[tuple[int, int], float] = {}
     for row in rows:
         norms = row.get("per_head_norms")
         if not norms:
             continue
-        # parse layer from matrix name if possible
-        layer = 0
-        mat = str(row.get("matrix") or "")
-        for piece in mat.split("."):
-            if piece.isdigit():
-                layer = int(piece)
-                break
+        layer = parse_layer_from_matrix(str(row.get("matrix") or "")) or 0
         for h, nrm in enumerate(norms):
             head_deltas[(layer, h)] = head_deltas.get((layer, h), 0.0) + float(nrm)
     overlap = fetch_head_overlap(head_deltas, fetch, top_frac=0.05)
@@ -312,11 +400,21 @@ def run_w1_compute(
             "n_rows": len(rows),
             "cosine_n": len(cosines),
             "overlap": overlap,
+            "n_flagged": len(flagged_matrices),
+            "flagged_matrices": flagged_matrices,
             "primary_contrast": c.PRIMARY_CONTRASTS["W1"],
+            "sparse_baseline": "permute within touched-entry mask",
         },
     )
     c.write_json(out / "fetch_heads_used.json", {"heads": [c.head_label(L, H) for L, H in fetch]})
-    return {"n_rows": len(rows), "rows_path": str(path), "overlap": overlap, "cosine_n": len(cosines)}
+    c.write_json(out / "flagged.json", {"flagged_matrices": flagged_matrices, "fetch_heads": [list(h) for h in fetch]})
+    return {
+        "n_rows": len(rows),
+        "rows_path": str(path),
+        "overlap": overlap,
+        "cosine_n": len(cosines),
+        "flagged_matrices": flagged_matrices,
+    }
 
 
 def run_w1(

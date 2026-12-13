@@ -8,11 +8,12 @@ from typing import Annotated, Any, Optional
 
 import typer
 
-from rc.exp.phase1 import ag, g1, g2, l1, preflight, r1, w1
+from rc.exp.phase1 import ag, g1, g1b, g2, g2_n1, l1, l1_n3, preflight, r1, r1_nl, w1, w1b
 from rc.exp.phase1 import common as c
 from rc.gen import r1_competition as r1_gen
+from rc.gen import r1_nl as r1_nl_gen
 
-app = typer.Typer(no_args_is_help=True, help="Phase 1: AG G1 G2 R1 L1 W1.")
+app = typer.Typer(no_args_is_help=True, help="Phase 1: AG G1 G1b G2 G2n1 R1 R1nl L1 L1n3 W1 W1b.")
 
 DryOpt = Annotated[bool, typer.Option("--dry-run", help="Print cells / positions / costs; load nothing.")]
 ResumeOpt = Annotated[bool, typer.Option("--resume", help="Skip when out/SHA256SUMS exists.")]
@@ -39,24 +40,37 @@ def preflight_cmd(
 
 @app.command("plan")
 def plan_cmd(
-    experiment: Annotated[str, typer.Argument(help="AG|G1|G2|R1|L1|W1|all")],
+    experiment: Annotated[str, typer.Argument(help="AG|G1|G1b|G2|G2n1|R1|R1nl|L1|L1n3|W1|W1b|all")],
 ) -> None:
     """Print dry-run cells, token positions, primary contrasts, and cost estimates."""
     mapping: dict[str, Any] = {
         "AG": ag.dry_run,
         "G1": g1.dry_run,
+        "G1B": g1b.dry_run,
         "G2": g2.dry_run,
+        "G2N1": g2_n1.dry_run,
         "R1": r1.dry_run,
+        "R1NL": r1_nl.dry_run,
         "L1": l1.dry_run,
+        "L1N3": l1_n3.dry_run,
         "W1": w1.dry_run,
+        "W1B": w1b.dry_run,
     }
-    keys = list(mapping) if experiment.lower() == "all" else [experiment.upper()]
+    keys = list(mapping) if experiment.lower() == "all" else [experiment.upper().replace("-", "")]
+    # normalize G1b / G2n1 / R1nl / L1n3 / W1b
+    alias = {
+        "G1B": "G1B", "G2N1": "G2N1", "R1NL": "R1NL", "L1N3": "L1N3", "W1B": "W1B",
+    }
     for key in keys:
+        key = alias.get(key, key)
         if key not in mapping:
             raise typer.BadParameter(f"unknown experiment {experiment!r}")
         fn = mapping[key]
         plan = fn()
-        typer.echo(f"=== {key}: {plan.get('primary_contrast')}")
+        label = {
+            "G1B": "G1b", "G2N1": "G2n1", "R1NL": "R1nl", "L1N3": "L1n3", "W1B": "W1b",
+        }.get(key, key)
+        typer.echo(f"=== {label}: {plan.get('primary_contrast')}")
         for cell in plan.get("cells") or []:
             typer.echo(f"  {cell['experiment']}/{cell['step']} cell={cell['key']} n={cell['n_items']}")
         est = plan.get("estimate") or {}
@@ -73,22 +87,24 @@ def plan_cmd(
 
 @app.command("smoke")
 def smoke_cmd(
-    experiment: Annotated[str, typer.Argument(help="AG|G1|G2|R1|L1|W1")],
+    experiment: Annotated[str, typer.Argument(help="AG|G1|G2|R1|L1|W1|R1nl")],
     out: OutOpt = Path("store/runs/phase1_smoke"),
 ) -> None:
     """CPU smoke for one instrument (no model weights)."""
-    key = experiment.upper()
+    key = experiment.upper().replace("-", "")
     runners = {
         "AG": ag.run_cpu_smoke,
         "G1": g1.run_cpu_smoke,
         "G2": g2.run_cpu_smoke,
         "R1": r1.run_cpu_smoke,
+        "R1NL": r1_nl.run_cpu_smoke,
         "L1": l1.run_cpu_smoke,
         "W1": w1.run_cpu_smoke,
     }
     if key not in runners:
         raise typer.BadParameter(f"unknown experiment {experiment!r}")
-    result = runners[key](out / key.lower())
+    sub = {"R1NL": "r1nl"}.get(key, key.lower())
+    result = runners[key](out / sub)
     typer.echo(json.dumps(result, indent=2, sort_keys=True, default=str))
 
 
@@ -116,6 +132,18 @@ def g1_cmd(
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 
 
+@app.command("g1b")
+def g1b_cmd(
+    out: OutOpt = Path("store/runs/phase1_g1b"),
+    config: Annotated[Optional[Path], typer.Option("--config")] = None,
+    dry_run: DryOpt = False,
+    resume: ResumeOpt = False,
+    device: DeviceOpt = None,
+) -> None:
+    result = g1b.run_g1b(_cfg(config), out, dry_run_only=dry_run, resume=resume, device=device)
+    typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
+
+
 @app.command("g2")
 def g2_cmd(
     out: OutOpt = Path("store/runs/phase1_g2"),
@@ -125,6 +153,18 @@ def g2_cmd(
     device: DeviceOpt = None,
 ) -> None:
     result = g2.run_g2(_cfg(config), out, dry_run_only=dry_run, resume=resume, device=device)
+    typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
+
+
+@app.command("g2n1")
+def g2n1_cmd(
+    out: OutOpt = Path("store/runs/phase1_g2n1"),
+    config: Annotated[Optional[Path], typer.Option("--config")] = None,
+    dry_run: DryOpt = False,
+    resume: ResumeOpt = False,
+    device: DeviceOpt = None,
+) -> None:
+    result = g2_n1.run_g2n1(_cfg(config), out, dry_run_only=dry_run, resume=resume, device=device)
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 
 
@@ -174,6 +214,47 @@ def r1_gen_cmd(
         raise typer.Exit(code=1)
 
 
+@app.command("r1nl")
+def r1nl_cmd(
+    out: OutOpt = Path("store/runs/phase1_r1nl"),
+    config: Annotated[Optional[Path], typer.Option("--config")] = None,
+    dry_run: DryOpt = False,
+    resume: ResumeOpt = False,
+    device: DeviceOpt = None,
+    models: Annotated[str, typer.Option("--models", help="Comma list or 'qwen'/'olmo'.")] = "qwen",
+) -> None:
+    if models == "qwen":
+        model_list = list(r1_nl.QWEN_MODELS)
+    elif models == "olmo":
+        model_list = list(r1_nl.OLMO_MODELS)
+    else:
+        model_list = [m.strip() for m in models.split(",") if m.strip()]
+    result = r1_nl.run_r1nl(
+        _cfg(config), out, dry_run_only=dry_run, resume=resume, device=device, models=model_list,
+    )
+    typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
+
+
+@app.command("r1nl-gen")
+def r1nl_gen_cmd(
+    out: OutOpt = Path("store/r1_nl"),
+    n_per_cell: Annotated[int, typer.Option("--n-per-cell")] = c.R1_PAIRS_PER_CELL,
+    seed: Annotated[int, typer.Option("--seed")] = r1_nl_gen.DEFAULT_SEED,
+    dry_run: DryOpt = False,
+) -> None:
+    """Generate solver-verified R1 NL-arm items (CPU only)."""
+    if dry_run:
+        plan = r1_nl_gen.dry_run(n_per_cell=n_per_cell)
+        typer.echo(json.dumps(plan, indent=2))
+        return
+    result = r1_nl_gen.generate_r1_nl(out=out, n_per_cell=n_per_cell, seed=seed)
+    check = r1_gen.oracle_check_all(result.records)
+    typer.echo("\n".join(result.report))
+    typer.echo(json.dumps(check, indent=2))
+    if check["failures"]:
+        raise typer.Exit(code=1)
+
+
 @app.command("l1")
 def l1_cmd(
     out: OutOpt = Path("store/runs/phase1_l1"),
@@ -183,6 +264,18 @@ def l1_cmd(
     device: DeviceOpt = None,
 ) -> None:
     result = l1.run_l1(_cfg(config), out, dry_run_only=dry_run, resume=resume, device=device)
+    typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
+
+
+@app.command("l1n3")
+def l1n3_cmd(
+    out: OutOpt = Path("store/runs/phase1_l1n3"),
+    config: Annotated[Optional[Path], typer.Option("--config")] = None,
+    dry_run: DryOpt = False,
+    resume: ResumeOpt = False,
+    device: DeviceOpt = None,
+) -> None:
+    result = l1_n3.run_l1n3(_cfg(config), out, dry_run_only=dry_run, resume=resume, device=device)
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 
 
@@ -200,6 +293,21 @@ def w1_cmd(
         dry_run_only=dry_run,
         resume=resume,
         fetch_heads_path=fetch_heads,
+    )
+    typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
+
+
+@app.command("w1b")
+def w1b_cmd(
+    out: OutOpt = Path("store/runs/phase1_w1b"),
+    config: Annotated[Optional[Path], typer.Option("--config")] = None,
+    dry_run: DryOpt = False,
+    resume: ResumeOpt = False,
+    device: DeviceOpt = None,
+    flagged: Annotated[Optional[Path], typer.Option("--flagged", help="W1 flagged.json")] = None,
+) -> None:
+    result = w1b.run_w1b(
+        _cfg(config), out, dry_run_only=dry_run, resume=resume, device=device, flagged_path=flagged,
     )
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 

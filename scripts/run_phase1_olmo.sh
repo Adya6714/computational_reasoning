@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Phase 1 Olmo batch (repo at /home/cr_a; Olmo checkpoints likely in HF cache).
 #
-# Steps: L1 → W1 → R1 (Olmo DPO/RLVR). Single end flag: never marks done mid-run.
+# Steps: L1 → L1n3 → W1 → W1b → R1 → R1nl (Olmo DPO/RLVR). Single end flag: never mid-run.
 # STEPS env selects a subset, e.g. STEPS="l1 w1" to skip R1.
 #
 #   bash scripts/run_phase1_olmo.sh
-#   STEPS="l1 w1 r1_olmo" bash scripts/run_phase1_olmo.sh
+#   STEPS="l1 l1n3 w1 w1b r1_olmo r1nl_olmo" bash scripts/run_phase1_olmo.sh
 #
 # Log /home/p1o.log, per-step status in /home/P1O_STATUS, tar /home/p1o.tar.gz,
 # then write END to /home/P1O_END.
@@ -23,11 +23,14 @@ TAR_OUT="${TAR_OUT:-/home/p1o.tar.gz}"
 END_FLAG="${END_FLAG:-/home/P1O_END}"
 DEVICE="${DEVICE:-cuda}"
 CFG="${CFG:-configs/campaigns/phase1_olmo.yaml}"
-STEPS="${STEPS:-l1 w1 r1_olmo}"
+STEPS="${STEPS:-l1 l1n3 w1 w1b r1_olmo r1nl_olmo}"
 
 L1_OUT="${L1_OUT:-store/runs/phase1_l1}"
+L1N3_OUT="${L1N3_OUT:-store/runs/phase1_l1n3}"
 W1_OUT="${W1_OUT:-store/runs/phase1_w1}"
+W1B_OUT="${W1B_OUT:-store/runs/phase1_w1b}"
 R1_OUT="${R1_OUT:-store/runs/phase1_r1_olmo}"
+R1NL_OUT="${R1NL_OUT:-store/runs/phase1_r1nl_olmo}"
 
 FAILED=()
 PRODUCED=()
@@ -145,9 +148,7 @@ if [[ ! -d store/exec_status_v3 ]]; then
     --out store/exec_status_v3 >>"$P1O_LOG" 2>&1 || note_fail "exec_status_v3_gen"
 fi
 
-uv run rc phase1 plan L1 >>"$P1O_LOG" 2>&1 || true
-uv run rc phase1 plan W1 >>"$P1O_LOG" 2>&1 || true
-uv run rc phase1 plan R1 >>"$P1O_LOG" 2>&1 || true
+uv run rc phase1 plan all >>"$P1O_LOG" 2>&1 || true
 
 # Preflight: download/verify Olmo SFT, DPO, RLVR step_0825, final before any GPU step.
 echo "== preflight olmo snapshots ==" | tee -a "$P1O_LOG"
@@ -164,6 +165,9 @@ fi
 run_step l1 "$L1_OUT" \
   uv run rc phase1 l1 --config "$CFG" --device "$DEVICE" --resume --out "$L1_OUT"
 
+run_step l1n3 "$L1N3_OUT" \
+  uv run rc phase1 l1n3 --config "$CFG" --device "$DEVICE" --resume --out "$L1N3_OUT"
+
 # W1 is CPU-only; uses L1 fetch heads when present.
 FETCH_ARG=()
 if [[ -f "$L1_OUT/fetch_heads.json" ]]; then
@@ -175,8 +179,19 @@ fi
 run_step w1 "$W1_OUT" \
   uv run rc phase1 w1 --config "$CFG" --resume --out "$W1_OUT" "${FETCH_ARG[@]+"${FETCH_ARG[@]}"}"
 
+FLAG_ARG=()
+if [[ -f "$W1_OUT/flagged.json" ]]; then
+  FLAG_ARG=(--flagged "$W1_OUT/flagged.json")
+fi
+
+run_step w1b "$W1B_OUT" \
+  uv run rc phase1 w1b --config "$CFG" --device "$DEVICE" --resume --out "$W1B_OUT" "${FLAG_ARG[@]+"${FLAG_ARG[@]}"}"
+
 run_step r1_olmo "$R1_OUT" \
   uv run rc phase1 r1 --config "$CFG" --models olmo --device "$DEVICE" --resume --out "$R1_OUT"
+
+run_step r1nl_olmo "$R1NL_OUT" \
+  uv run rc phase1 r1nl --config "$CFG" --models olmo --device "$DEVICE" --resume --out "$R1NL_OUT"
 
 TAR_LIST=()
 for d in "${PRODUCED[@]+"${PRODUCED[@]}"}"; do
