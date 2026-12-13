@@ -6,6 +6,8 @@ device: cuda
 n_pairs: 320
 n_per_cell: 60
 items: store/exec_status_v3
+# R1nl: dedicated NL items only (never campaign items/exec_status_v3).
+# r1nl_items: store/r1_nl
 tolerance: 1.0e-4
 # Explicit L1 residual patch layers: every 2nd across depth (0,2,...,30 on 32L).
 patch_layers: every_2

@@ -175,6 +175,11 @@ def run_r1_compute(
     n_per_cell = int(n_per_cell if n_per_cell is not None else cfg.get("n_per_cell") or c.R1_PAIRS_PER_CELL)
     items_dir = out / "items"
     if records is None:
+        # Always dedicated <out>/items — never campaign cfg["items"] / exec_status_v3.
+        if cfg.get("items") and Path(str(cfg["items"])).resolve() == items_dir.resolve():
+            raise RuntimeError(
+                "R1 refused: items_dir equals campaign items (shared-path contamination)"
+            )
         if not (items_dir / "cells.json").is_file():
             gen.generate_r1(out=items_dir, n_per_cell=n_per_cell, seed=int(cfg.get("seed") or gen.DEFAULT_SEED))
         records = mech.load_exec_records(items_dir)
@@ -216,11 +221,38 @@ def run_r1_compute(
             import gc
 
             gc.collect()
+    if any(not str(r.get("arm") or "") or int(r.get("k", -1)) < 0 for r in all_rows):
+        raise RuntimeError(
+            "R1 scored rows have empty arm or sentinel k=-1 — refused (wrong dataset or lost meta)"
+        )
     path = c.write_rows_parquet(out, all_rows)
     slope = gen.slope_dead_follow_by_k(
         [{**r, "dead_follow": r["followed"]} for r in all_rows if r.get("pair_role") == "dead"]
     )
-    c.write_json(out / "summary.json", {"n_rows": len(all_rows), "slope": slope, "oracle": check})
+    for arm in c.R1_ARMS:
+        arm_slope = (slope.get("by_arm") or {}).get(arm) or {}
+        if arm not in (slope.get("by_arm") or {}):
+            raise RuntimeError(f"R1 summary missing arm {arm}")
+        ks = arm_slope.get("k") or []
+        s = arm_slope.get("slope")
+        if len(ks) >= 2 and (s is None or (isinstance(s, float) and s != s)):
+            raise RuntimeError(f"R1 NaN slope for {arm}")
+    summary = {
+        "n_rows": len(all_rows),
+        "n_items_scored": len({r["item_id"] for r in all_rows}),
+        "n_records_loaded": len(records),
+        "n_models": len(models),
+        "oracle": check,
+        "slope": slope,
+        "primary_contrast": c.PRIMARY_CONTRASTS["R1"],
+        "arms": list(c.R1_ARMS),
+        "items_dir": str(items_dir),
+    }
+    if int(check.get("n_total") or 0) != len(records):
+        raise RuntimeError(
+            f"R1 oracle n_total={check.get('n_total')} != n_records={len(records)}"
+        )
+    c.write_json(out / "summary.json", summary)
     return {"n_rows": len(all_rows), "gpu_seconds": time.time() - t0, "rows_path": str(path), "slope": slope}
 
 

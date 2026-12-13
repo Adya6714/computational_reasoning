@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
+import pytest
 from typer.testing import CliRunner
 
 from rc.cli import app
@@ -52,3 +53,18 @@ def test_g2n1_cli(tmp_path: Path):
     runner = CliRunner()
     res = runner.invoke(app, ["phase1", "g2n1", "--dry-run", "--out", str(tmp_path)])
     assert res.exit_code == 0, res.output
+
+
+def test_g2n1_proposed_matched_all_arms_policy():
+    policy = g2_n1.site_policy_from_cfg({})
+    assert policy["match_g2_site_arms"] == ["random", "status"]
+    assert policy["also_run_assign_site_arms"] == []
+    proposed = g2_n1.site_policy_from_cfg(
+        {
+            "match_g2_site_arms": list(g2_n1.PROPOSED_MATCH_G2_SITE_ARMS),
+            "also_run_assign_site_arms": list(g2_n1.PROPOSED_ALSO_ASSIGN_SITE_ARMS),
+        }
+    )
+    assert set(proposed["match_g2_site_arms"]) == set(g2_n1.ALL_TRANSFER_ARMS)
+    assert set(proposed["also_run_assign_site_arms"]) == {"context_vs_prior", "copy_suppress"}
+    assert proposed["proposed_extra_transfer_factor"] == pytest.approx(1.5)

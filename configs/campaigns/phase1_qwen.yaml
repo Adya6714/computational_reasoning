@@ -21,6 +21,10 @@ max_eval: 40
 items: store/exec_status_v3
 short_items: store/exec_status_short
 exec_items: store/exec_status_v3
+# R1nl: dedicated NL competition items only. Never reuse items/exec_items.
+# Omit to auto-generate under <out>/items; or pre-generate:
+#   uv run rc phase1 r1nl-gen --out store/r1_nl --n-per-cell 60
+# r1nl_items: store/r1_nl
 include_extra_head: true
 models: [qwen3-0.6b, qwen3-1.7b, qwen3-4b, qwen3-8b]
 budget:

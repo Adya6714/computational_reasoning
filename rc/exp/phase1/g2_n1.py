@@ -23,6 +23,15 @@ STEER_LAYERS = g2_mod.STEER_LAYERS
 ALPHAS = (0.0, 1.0, 2.0)
 DEFAULT_MAX_EVAL = split_mod.DEFAULT_MAX_EVAL  # match G2 default (was 24)
 SHARED_STATUS_ALPHAS = (0.0, 1.0, 2.0)  # intersection with G2 DEFAULT_ALPHAS
+ALL_TRANSFER_ARMS = ("status", "context_vs_prior", "copy_suppress", "random")
+# Default scientific site policy (do not change without PI approval).
+DEFAULT_MATCH_G2_SITE_ARMS = ("status", "random")
+# Proposed PI config for full matched-site comparison while preserving distinct assign sites:
+#   match_g2_site_arms: [status, random, context_vs_prior, copy_suppress]
+#   also_run_assign_site_arms: [context_vs_prior, copy_suppress]
+# Extra transfer cost ≈ +2 arms / 4 = +50% of transfer forwards (cvp+copy at G2 sites added).
+PROPOSED_MATCH_G2_SITE_ARMS = ALL_TRANSFER_ARMS
+PROPOSED_ALSO_ASSIGN_SITE_ARMS = ("context_vs_prior", "copy_suppress")
 
 
 def rule_labelled_context_prior(n: int = N_FIT) -> list[dict[str, Any]]:
@@ -120,10 +129,50 @@ def estimate(*, n_eval: int = DEFAULT_MAX_EVAL) -> c.CostEstimate:
     )
 
 
+def site_policy_from_cfg(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    """Resolve G2n1 intervention-site policy. Defaults unchanged without PI approval."""
+    match_g2_sites = bool(cfg.get("match_g2_sites", True))
+    raw_match = cfg.get("match_g2_site_arms")
+    if raw_match is None:
+        match_arms = set(DEFAULT_MATCH_G2_SITE_ARMS) if match_g2_sites else set()
+    else:
+        match_arms = {str(a) for a in raw_match}
+    raw_also = cfg.get("also_run_assign_site_arms")
+    also_assign = {str(a) for a in (raw_also or ())}
+    try:
+        raw_max = cfg.get("max_eval")
+        if raw_max in (None, "all", "full") or int(raw_max or 0) <= 0:
+            n_eval_note: int | str = "full_holdout_or_default"
+        else:
+            n_eval_note = int(raw_max)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        n_eval_note = DEFAULT_MAX_EVAL
+    proposed_extra_arm_slots = len(PROPOSED_MATCH_G2_SITE_ARMS) + len(PROPOSED_ALSO_ASSIGN_SITE_ARMS) - len(
+        ALL_TRANSFER_ARMS
+    )
+    # default slots = 4; proposed = 4 matched + 2 assign extras = 6 → +50%
+    return {
+        "match_g2_sites": match_g2_sites,
+        "match_g2_site_arms": sorted(match_arms),
+        "also_run_assign_site_arms": sorted(also_assign),
+        "default_match_g2_site_arms": list(DEFAULT_MATCH_G2_SITE_ARMS),
+        "proposed_match_g2_site_arms": list(PROPOSED_MATCH_G2_SITE_ARMS),
+        "proposed_also_run_assign_site_arms": list(PROPOSED_ALSO_ASSIGN_SITE_ARMS),
+        "proposed_extra_transfer_factor": 1.0 + proposed_extra_arm_slots / float(len(ALL_TRANSFER_ARMS)),
+        "proposed_config": {
+            "match_g2_site_arms": list(PROPOSED_MATCH_G2_SITE_ARMS),
+            "also_run_assign_site_arms": list(PROPOSED_ALSO_ASSIGN_SITE_ARMS),
+            "note": "Adds G2-site rows for cvp/copy while keeping assign-site rows; +50% transfer forwards.",
+            "n_eval_basis": n_eval_note,
+        },
+    }
+
+
 def dry_run(**kwargs: Any) -> dict[str, Any]:
     n_eval = int(kwargs.get("n_eval") or DEFAULT_MAX_EVAL)
     cells = plan_cells(n_eval=n_eval)
     est = estimate(n_eval=n_eval)
+    policy = site_policy_from_cfg(kwargs)
     return {
         "n_cells": len(cells), "cells": c.cells_as_dicts(cells),
         "alphas": list(ALPHAS),
@@ -131,7 +180,7 @@ def dry_run(**kwargs: Any) -> dict[str, Any]:
         "default_max_eval": DEFAULT_MAX_EVAL,
         "recommended_max_eval": "all",
         "split": "family_disjoint_status_split (shared with G2)",
-        "match_g2_sites": True,
+        "site_policy": policy,
         "intentional_differences": dict(split_mod.INTENTIONAL_DIFFERENCES),
         "primary_contrast": c.PRIMARY_CONTRASTS["G2n1"],
         "estimate": {
@@ -139,16 +188,25 @@ def dry_run(**kwargs: Any) -> dict[str, Any]:
             "rupees_a30_gst": est.rupees_a30_gst, "rupees_a100_gst": est.rupees_a100_gst,
             "forwards": est.forwards,
         },
+        "proposed_matched_all_arms_estimate_multiplier": policy["proposed_extra_transfer_factor"],
     }
 
 
-def _positions_for_arm(loaded, unit: Any, ids: Sequence[int], arm: str, *, match_g2_sites: bool) -> tuple[list[int], str]:
+def _positions_for_arm(
+    loaded,
+    unit: Any,
+    ids: Sequence[int],
+    arm: str,
+    *,
+    match_arms: set[str],
+    force_assign: bool = False,
+) -> tuple[list[int], str]:
     from rc.exp import exec_status_repr as repr_mod
 
-    if match_g2_sites and arm in ("status", "random"):
-        return g2_mod.steer_positions_for_unit(loaded, unit, ids)
-    assign = repr_mod.span_positions(loaded.tok, unit, "assign") or [max(0, len(ids) - 2)]
-    return list(assign), "assign"
+    if force_assign or arm not in match_arms:
+        assign = repr_mod.span_positions(loaded.tok, unit, "assign") or [max(0, len(ids) - 2)]
+        return list(assign), "assign"
+    return g2_mod.steer_positions_for_unit(loaded, unit, ids)
 
 
 def run_g2n1_compute(
@@ -172,7 +230,9 @@ def run_g2n1_compute(
     prompt_id = str(cfg.get("prompt_id") or "P1b")
     layers = [L for L in STEER_LAYERS if L < loaded.n_layers] or list(range(min(2, loaded.n_layers)))
     seed = int(cfg.get("seed") or 0)
-    match_g2_sites = bool(cfg.get("match_g2_sites", True))
+    policy = site_policy_from_cfg(cfg)
+    match_arms = set(policy["match_g2_site_arms"])
+    also_assign = set(policy["also_run_assign_site_arms"])
 
     if status_units is None:
         items = Path(str(cfg.get("exec_items") or cfg.get("items") or "store/exec_status_v3"))
@@ -201,8 +261,9 @@ def run_g2n1_compute(
     status_dirs: dict[int, np.ndarray] = {}
     n_invalid = 0
     intervention_sites: dict[str, int] = {}
-    arm_names = ("status", "context_vs_prior", "copy_suppress", "random")
-    expected_rows = len(eval_units) * len(layers) * len(arm_names) * len(alphas)
+    # Each arm once at its primary site; plus optional assign-site duplicates.
+    n_arm_slots = len(ALL_TRANSFER_ARMS) + len(also_assign & set(ALL_TRANSFER_ARMS))
+    expected_rows = len(eval_units) * len(layers) * n_arm_slots * len(alphas)
 
     for layer in layers:
         live_acts: list[np.ndarray] = []
@@ -240,24 +301,30 @@ def run_g2n1_compute(
         for u in eval_units:
             text = render(loaded.tok, u.program.text, prompt_id=prompt_id)
             ids = list(encode(loaded.tok, text))
-            # Clean sham uses status arm site so alpha=0 status is bit-comparable.
-            status_pos, status_site = _positions_for_arm(
-                loaded, u, ids, "status", match_g2_sites=match_g2_sites
+            # Clean sham uses status arm primary site so alpha=0 status is bit-comparable.
+            status_pos, _status_site = _positions_for_arm(
+                loaded, u, ids, "status", match_arms=match_arms
             )
             clean = g2_mod._steer_at(
                 loaded, ids, layer=layer, positions=status_pos, direction=status, alpha=0.0,
                 v=u.v, baseline=u.baseline,
             )
             clean_m = float(clean["log_odds_v_vs_baseline"])
-            for name, direc in dirs.items():
-                pos, site = _positions_for_arm(loaded, u, ids, name, match_g2_sites=match_g2_sites)
-                intervention_sites[f"{name}:{site}"] = intervention_sites.get(f"{name}:{site}", 0) + 1
+
+            def _emit(name: str, direc: np.ndarray, *, force_assign: bool, site_mode: str) -> None:
+                nonlocal n_invalid
+                pos, site = _positions_for_arm(
+                    loaded, u, ids, name, match_arms=match_arms, force_assign=force_assign
+                )
+                intervention_sites[f"{name}:{site}:{site_mode}"] = (
+                    intervention_sites.get(f"{name}:{site}:{site_mode}", 0) + 1
+                )
                 for alpha in alphas:
                     steered = g2_mod._steer_at(
                         loaded, ids, layer=layer, positions=pos, direction=direc,
                         alpha=float(alpha), v=u.v, baseline=u.baseline,
                     )
-                    if abs(alpha) < 1e-12 and name == "status":
+                    if abs(alpha) < 1e-12 and name == "status" and site_mode == "primary":
                         c.sanity_gate(
                             clean_m, float(steered["log_odds_v_vs_baseline"]),
                             label=f"g2n1_{name}_{u.item_id}",
@@ -278,8 +345,14 @@ def run_g2n1_compute(
                         "metric": metric,
                         "cosine_vs_status": cosine(direc, status),
                         "intervention_site": site,
+                        "site_mode": site_mode,
                     })
-            del status_site  # recorded via intervention_sites
+
+            for name, direc in dirs.items():
+                _emit(name, direc, force_assign=False, site_mode="primary")
+                # Preserve distinct assign-site comparison when requested (typically cvp/copy).
+                if name in also_assign:
+                    _emit(name, direc, force_assign=True, site_mode="assign_distinct")
 
     path = c.write_rows_parquet(out, rows)
     dir_fp = split_mod.direction_fingerprint(status_dirs)
@@ -293,13 +366,11 @@ def run_g2n1_compute(
         "layers": layers,
         "alphas": alphas,
         "shared_status_alphas": list(SHARED_STATUS_ALPHAS),
-        "match_g2_sites": match_g2_sites,
+        "site_policy": policy,
         "direction_fit_fingerprint": dir_fp,
         "intervention_site": (
-            "status/random: G2 rule (dead condition else assign; live assign); "
-            "cvp/copy: assign"
-            if match_g2_sites
-            else "all arms: assign"
+            f"primary match_g2_arms={sorted(match_arms)}; "
+            f"also_assign={sorted(also_assign)}"
         ),
         "intervention_site_counts": intervention_sites,
         "fit_site": "assign (status); last-token (cvp/copy labelled)",
@@ -342,7 +413,7 @@ def run_g2n1(
         **dict(cfg),
         "stage": "G2n1",
         "device": device_s,
-        "match_g2_sites": bool(cfg.get("match_g2_sites", True)),
+        "site_policy": site_policy_from_cfg(cfg),
         "default_max_eval": DEFAULT_MAX_EVAL,
         **c.primary_contrast_block("G2n1"),
     }
