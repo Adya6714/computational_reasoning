@@ -293,17 +293,32 @@ def run_g2n1_compute(
     n_arm_slots = len(ALL_TRANSFER_ARMS) + len(also_assign & set(ALL_TRANSFER_ARMS))
     expected_rows = len(eval_units) * len(layers) * n_arm_slots * len(alphas)
 
-    # Once: behavioural preference on independent control prompts (diagnostic only; no threshold change).
-    behavioural["context_vs_prior"] = controls.behavioural_preference_diagnostic(
-        loaded,
-        cvp_set.val or cvp_set.fit[: min(8, len(cvp_set.fit))],
-        graded_fn=lambda ld, ids, v, b: mech.graded_continuations(ld, ids, v, b),
-    )
-    behavioural["copy_suppress"] = controls.behavioural_preference_diagnostic(
-        loaded,
-        cs_set.val or cs_set.fit[: min(8, len(cs_set.fit))],
-        graded_fn=lambda ld, ids, v, b: mech.graded_continuations(ld, ids, v, b),
-    )
+    # Once: textual teacher-forced preference diagnostics (not scientific acceptance criteria).
+    cvp_beh_pool = cvp_set.val or cvp_set.fit
+    cs_beh_pool = cs_set.val or cs_set.fit
+    if cvp_beh_pool and all(it.get("intended_text") and it.get("rival_text") for it in cvp_beh_pool[:1]):
+        behavioural["context_vs_prior"] = controls.behavioural_preference_diagnostic(
+            loaded, cvp_beh_pool, trial_type=controls.TRIAL_CONFLICT, max_items=16,
+        )
+    else:
+        behavioural["context_vs_prior"] = {
+            "n": 0,
+            "note": "skipped (legacy digit controls lack textual intended/rival fields)",
+        }
+    if cs_beh_pool and all(it.get("intended_text") and it.get("rival_text") for it in cs_beh_pool[:1]):
+        behavioural["copy_suppress_conflict"] = controls.behavioural_preference_diagnostic(
+            loaded, cs_beh_pool, trial_type=controls.TRIAL_CONFLICT, max_items=16,
+        )
+        agr_pool = cs_set.agreement_val or cs_set.agreement_fit
+        behavioural["copy_suppress_agreement"] = controls.behavioural_preference_diagnostic(
+            loaded, agr_pool, trial_type=controls.TRIAL_AGREEMENT, max_items=16,
+        ) if agr_pool else {"n": 0, "note": "no agreement trials"}
+        behavioural["copy_suppress_trial_counts"] = cs_set.trial_counts()
+    else:
+        behavioural["copy_suppress_conflict"] = {
+            "n": 0,
+            "note": "skipped (legacy digit controls lack textual intended/rival fields)",
+        }
 
     for layer in layers:
         live_acts: list[np.ndarray] = []

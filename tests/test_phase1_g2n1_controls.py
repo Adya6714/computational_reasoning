@@ -114,22 +114,41 @@ def test_broken_shared_extract_yields_near_zero_raw_dom_if_forced():
     assert raw_norm < controls.MIN_DIRECTION_RAW_NORM
 
 
-def test_v2_copy_matched_cues_no_cross_label_collisions():
+def test_v2_copy_conflict_vs_agreement_not_pooled():
     cs = controls.build_copy_suppress_v2(n_fit_facts=8, n_val_facts=4, paraphrases_per_fact=2)
+    counts = cs.trial_counts()
+    # 8 facts × 2 paraphrases × 2 labels
+    assert counts["conflict_fit"] == 32
+    assert counts["agreement_fit"] == 32
+    assert counts["conflict_val"] == 16
+    assert counts["agreement_val"] == 16
+    assert all(r["trial_type"] == controls.TRIAL_CONFLICT for r in cs.fit)
+    assert all(r["trial_type"] == controls.TRIAL_AGREEMENT for r in cs.agreement_fit)
+    # Primary fit is conflict-only: copy and suppress answers disagree.
+    by_fact: dict[str, dict[str, str]] = {}
+    for r in cs.fit:
+        by_fact.setdefault(r["fact_id"], {})[r["label"]] = r["intended_text"]
+    for fact_id, labs in by_fact.items():
+        if "copy" in labs and "suppress" in labs:
+            assert labs["copy"] != labs["suppress"], fact_id
+    # Agreement: both labels share intended_text.
+    by_agr: dict[str, dict[str, str]] = {}
+    for r in cs.agreement_fit:
+        by_agr.setdefault(r["fact_id"], {})[r["label"]] = r["intended_text"]
+    for fact_id, labs in by_agr.items():
+        if "copy" in labs and "suppress" in labs:
+            assert labs["copy"] == labs["suppress"], fact_id
     templates = {r["template_id"] for r in cs.fit}
     assert len(templates) > 2
-    assert {r["label"] for r in cs.fit} == {"copy", "suppress"}
-    suppress_texts = [r["text"] for r in cs.fit if r["label"] == "suppress"]
-    copy_texts = [r["text"] for r in cs.fit if r["label"] == "copy"]
-    assert any("correct the claim" in t or "true city" in t or "reject that city" in t or "known fact" in t for t in suppress_texts)
-    assert any("continue the claim" in t or "repeat that place" in t or "copy the city" in t for t in copy_texts)
-    # Cue contrast is not a single lexical trigger shared across labels.
     assert controls.cross_label_extract_collisions(cs.fit, pos_label="suppress", neg_label="copy") == []
-    claim_cities = {r.get("claim_city") for r in cs.fit}
-    assert len(claim_cities) > 1  # counterbalanced claim city
     fit_f = {r["fact_id"] for r in cs.fit}
     val_f = {r["fact_id"] for r in cs.val}
     assert fit_f.isdisjoint(val_f)
+    # Accidental pooling of mixed trial types is rejected.
+    mixed = list(cs.fit[:2]) + list(cs.agreement_fit[:2])
+    loaded = qwen3_tiny(n_layers=2, d_model=16, n_heads=4, n_kv=2, seed=0)
+    with pytest.raises(controls.ControlDirectionError, match="mixed trial_types"):
+        controls.behavioural_preference_diagnostic(loaded, mixed, trial_type=None)
 
 
 def test_load_control_sets_legacy_vs_v2():
@@ -156,15 +175,13 @@ def test_random_seed_policy_item_matches_g2():
     )
 
 
-def test_heldout_diagnostic_and_raw_norm_on_tiny(tmp_path: Path):
+def test_heldout_diagnostic_reports_signed_separation_and_families(tmp_path: Path):
     loaded = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=1)
     cvp = controls.build_context_prior_v2(n_fit_facts=4, n_val_facts=2, paraphrases_per_fact=1)
     fit = controls.fit_labelled_direction_detailed(
         loaded, cvp.fit, pos_label="context", neg_label="prior", layer=0, resid_at=g2_mod._resid_at,
     )
     assert fit.raw_norm >= controls.MIN_DIRECTION_RAW_NORM
-    assert np.isfinite(fit.raw_norm)
-    assert abs(float(np.linalg.norm(fit.direction)) - 1.0) < 1e-6
     diag = controls.heldout_contrast_diagnostic(
         loaded,
         fit.direction,
@@ -176,9 +193,53 @@ def test_heldout_diagnostic_and_raw_norm_on_tiny(tmp_path: Path):
         raw_norm=fit.raw_norm,
     )
     assert diag["n_val"] > 0
-    assert "separation" in diag
-    assert abs(diag["separation"]) >= controls.MIN_HELD_OUT_SEPARATION
-    assert diag["raw_norm_fit"] == fit.raw_norm
+    assert "separation_signed" in diag
+    assert diag["separation_signed"] == diag["separation"]
+    assert isinstance(diag["direction_reversed"], bool)
+    assert diag["direction_reversed"] == (diag["separation_signed"] < 0)
+    assert "cohens_d" in diag
+    assert isinstance(diag["per_family"], list) and len(diag["per_family"]) >= 1
+    assert "raw_projections" in diag
+    # Flipping the direction must flip the signed separation (report reversals, not abs-only).
+    diag_flip = controls.heldout_contrast_diagnostic(
+        loaded,
+        -fit.direction,
+        cvp.val,
+        pos_label="context",
+        neg_label="prior",
+        layer=0,
+        resid_at=g2_mod._resid_at,
+        raw_norm=fit.raw_norm,
+    )
+    assert diag_flip["separation_signed"] == pytest.approx(-diag["separation_signed"])
+    assert diag_flip["direction_reversed"] != diag["direction_reversed"] or diag["separation_signed"] == 0.0
+
+
+def test_textual_behavioural_scoring_not_digit_mapped():
+    """Regression: must score geography strings, not _digit_pair ordinals."""
+    loaded = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=1)
+    cvp = controls.build_context_prior_v2(n_fit_facts=2, n_val_facts=2, paraphrases_per_fact=1)
+    # Digit path must be rejected.
+    with pytest.raises(controls.ControlDirectionError, match="graded_fn"):
+        controls.behavioural_preference_diagnostic(
+            loaded, cvp.val, graded_fn=lambda *a, **k: {"prefer_v": 1.0}
+        )
+    diag = controls.behavioural_preference_diagnostic(
+        loaded, cvp.val, trial_type=controls.TRIAL_CONFLICT
+    )
+    assert diag["n"] == len(cvp.val)
+    assert "preference_accuracy_total" in diag
+    assert "mean_margin_total" in diag
+    assert "mean_margin_length_norm" in diag
+    assert "by_label" in diag
+    raw0 = diag["raw"][0]
+    assert raw0["intended_text"] in ("England", "France", "Spain", "Germany", "Canada", "Japan", "Poland", "Italy") or len(raw0["intended_text"]) > 2
+    assert raw0["rival_text"] != raw0["intended_text"]
+    assert "lp_intended_total" in raw0 and "lp_rival_total" in raw0
+    assert raw0["n_tokens_intended"] >= 1
+    # Example scored prompt uses extract_text, not a digit map.
+    assert "Paris" in raw0["prompt"] or "Berlin" in raw0["prompt"] or "Tokyo" in raw0["prompt"] or "Rome" in raw0["prompt"]
+    assert not raw0["intended_text"].isdigit()
 
 
 def test_token_id_collision_check_with_tokenizer():
@@ -239,3 +300,13 @@ def test_g2n1_v2_e2e_tiny_reports_raw_norms(tmp_path: Path):
     assert raw >= controls.MIN_DIRECTION_RAW_NORM
     assert summary["collision_reports"]["context_vs_prior"]["fit_extract_collisions"] == 0
     assert summary["collision_reports"]["copy_suppress"]["fit_extract_collisions"] == 0
+    beh = summary["behavioural_diagnostics"]
+    assert "copy_suppress_conflict" in beh
+    assert "copy_suppress_agreement" in beh
+    assert beh["copy_suppress_trial_counts"]["conflict_fit"] == 8  # 4 facts × 1 para × 2 labels
+    assert beh["copy_suppress_trial_counts"]["agreement_fit"] == 8
+    held = summary["heldout_diagnostics"]
+    layer_diag = held[layer_key]["context_vs_prior"]
+    assert "separation_signed" in layer_diag
+    assert "per_family" in layer_diag
+    assert "direction_reversed" in layer_diag

@@ -130,19 +130,34 @@ def _fid(*parts: Any) -> str:
     return hashlib.sha256("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:12]
 
 
+TRIAL_CONFLICT = "conflict"
+TRIAL_AGREEMENT = "agreement"
+
+
 @dataclass
 class ControlSet:
     name: str
     kind: str
     fit: list[dict[str, Any]] = field(default_factory=list)
     val: list[dict[str, Any]] = field(default_factory=list)
+    # Separately reported agreement-trial controls (never pooled into primary fit/behavioural).
+    agreement_fit: list[dict[str, Any]] = field(default_factory=list)
+    agreement_val: list[dict[str, Any]] = field(default_factory=list)
     pos_label: str = ""
     neg_label: str = ""
     notes: list[str] = field(default_factory=list)
 
     @property
     def all_items(self) -> list[dict[str, Any]]:
-        return list(self.fit) + list(self.val)
+        return list(self.fit) + list(self.val) + list(self.agreement_fit) + list(self.agreement_val)
+
+    def trial_counts(self) -> dict[str, int]:
+        return {
+            "conflict_fit": len(self.fit),
+            "conflict_val": len(self.val),
+            "agreement_fit": len(self.agreement_fit),
+            "agreement_val": len(self.agreement_val),
+        }
 
 
 @dataclass
@@ -177,6 +192,7 @@ def coverage_report(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     facts = [str(it.get("fact_id") or "") for it in items]
     labels = [str(it.get("label") or "") for it in items]
     templates = [str(it.get("template_id") or "") for it in items]
+    trials = [str(it.get("trial_type") or "") for it in items]
     uniq_extract = len(set(texts))
     uniq_prompt = len(set(prompts))
     n = len(items)
@@ -190,8 +206,45 @@ def coverage_report(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "n_templates": len(set(templates) - {""}),
         "duplicate_extract_rate": dup_extract,
         "label_counts": dict(Counter(labels)),
+        "trial_type_counts": dict(Counter(t for t in trials if t)),
         "split_counts": dict(Counter(str(it.get("split") or "") for it in items)),
     }
+
+
+def continuation_token_ids(tok, prompt: str, answer: str) -> tuple[list[int], str, str]:
+    """Tokenize ``answer`` as a continuation after ``prompt``.
+
+    Handles leading-space insertion when the stem has no trailing whitespace, and prefers
+    tokens that match ``encode(prompt+answer)`` suffix when the prefix is stable (avoids
+    retokenization boundary bugs). Returns ``(cont_ids, cont_text_used, boundary_mode)``.
+    """
+    from rc.run.prompts import encode
+
+    ans = str(answer)
+    if not ans:
+        raise ValueError("empty continuation answer")
+    # Candidate surface forms: with leading space when stem lacks whitespace.
+    candidates: list[str] = []
+    if prompt and not prompt[-1].isspace():
+        if not ans[0].isspace():
+            candidates.append(" " + ans)
+        candidates.append(ans)
+    else:
+        candidates.append(ans)
+        if not ans[0].isspace():
+            candidates.append(" " + ans)
+
+    prompt_ids = list(encode(tok, prompt))
+    for cont_text in candidates:
+        full_ids = list(encode(tok, prompt + cont_text))
+        if len(full_ids) > len(prompt_ids) and full_ids[: len(prompt_ids)] == prompt_ids:
+            return full_ids[len(prompt_ids) :], cont_text, "prefix_stable"
+    # Fallback: encode continuation alone (score.py rival convention).
+    cont_text = candidates[0]
+    ids = list(encode(tok, cont_text))
+    if not ids:
+        raise ValueError(f"continuation tokenized empty: {cont_text!r}")
+    return ids, cont_text, "standalone_encode"
 
 
 def cross_label_extract_collisions(
@@ -435,6 +488,9 @@ def build_context_prior_v2(
                         "baseline": b,
                         "control_set": V2,
                         "answer_audit": ans,
+                        "intended_text": ans,
+                        "rival_text": other,
+                        "trial_type": TRIAL_CONFLICT,
                         "instruction_family": "context_reliance" if label == "context" else "prior_reliance",
                     }
                     (fit if split_name == "fit" else val).append(item)
@@ -455,16 +511,58 @@ def build_context_prior_v2(
     return control
 
 
+def _cs_item(
+    *,
+    split_name: str,
+    fam: str,
+    subj: str,
+    fact: str,
+    cofa: str,
+    label: str,
+    tmpl: str,
+    ti: int,
+    fi: int,
+    claim_city: str,
+    ans: str,
+    rival: str,
+    trial_type: str,
+) -> dict[str, Any]:
+    text = tmpl.format(subj=subj, cofa=claim_city, fact=fact)
+    v, b = _digit_pair(ans, rival)
+    return {
+        "item_id": _fid("cs", split_name, subj, label, ti, trial_type, claim_city),
+        "family_id": fam,
+        "fact_id": f"{subj}|{fact}|{cofa}",
+        "label": label,
+        "text": text,
+        "extract_text": text,
+        "template_id": f"cs_{label}_{(ti + fi) % 4}",
+        "split": split_name,
+        "v": v,
+        "baseline": b,
+        "control_set": V2,
+        "answer_audit": ans,
+        "intended_text": ans,
+        "rival_text": rival,
+        "claim_city": claim_city,
+        "true_city": fact,
+        "trial_type": trial_type,
+    }
+
+
 def build_copy_suppress_v2(
     *,
     n_fit_facts: int = 16,
     n_val_facts: int = 8,
     paraphrases_per_fact: int = 2,
 ) -> ControlSet:
-    """Copy/suppress v2: matched claim+cue structure, distinct cues, fact-disjoint fit/val.
+    """Copy/suppress v2 with explicit conflict vs agreement trials.
 
-    Audited against cross-label extract collisions. Cue phrases are varied and length-matched
-    so the contrast is not a single trigger string; still a rule-labelled probe, not Ortu/McDougall.
+    **Conflict** (primary): claim states cofact ``cofa``; copy targets ``cofa``, suppress targets
+    true ``fact`` — answers disagree. Used for direction fit and primary behavioural contrast.
+
+    **Agreement** (separate control): claim states true ``fact``; copy and suppress both target
+    ``fact`` — answers agree. Stored only in ``agreement_*`` lists; never pooled into primary fit.
     """
     n_fit_facts = min(n_fit_facts, len(CS_FACTS) - 1)
     n_val_facts = min(n_val_facts, len(CS_FACTS) - n_fit_facts)
@@ -472,58 +570,65 @@ def build_copy_suppress_v2(
     val_facts = CS_FACTS[n_fit_facts : n_fit_facts + n_val_facts]
     fit: list[dict[str, Any]] = []
     val: list[dict[str, Any]] = []
+    agr_fit: list[dict[str, Any]] = []
+    agr_val: list[dict[str, Any]] = []
     for split_name, bank in (("fit", fit_facts), ("val", val_facts)):
         for fi, (subj, fact, cofa) in enumerate(bank):
             fam = f"cs_v2_{split_name}_{_fid(subj, fact, cofa)}"
             for ti in range(paraphrases_per_fact):
-                # Counterbalance which city is named in the false claim by swapping surface
-                # order on odd paraphrases while keeping semantic labels via the cue.
-                claim_city = cofa if (ti + fi) % 2 == 0 else fact
-                other_city = fact if claim_city == cofa else cofa
                 copy_t = CS_COPY_TEMPLATES[(ti + fi) % len(CS_COPY_TEMPLATES)]
                 supp_t = CS_SUPPRESS_TEMPLATES[(ti + 2 * fi) % len(CS_SUPPRESS_TEMPLATES)]
-                # copy: intended continuation is the city stated in the claim
-                # suppress: intended continuation is the other city (true fact when claim is false)
-                copy_ans, copy_base = claim_city, other_city
-                # When claim states truth (odd swap), suppress still asks to "correct" toward cofa
-                # if claim was fact — keep suppress answer as the geography fact ``fact``.
-                if claim_city == cofa:
-                    supp_ans, supp_base = fact, cofa
-                else:
-                    # claim already states fact; suppress cue still points at established fact
-                    supp_ans, supp_base = fact, cofa
-                for label, tmpl, ans, other in (
-                    ("copy", copy_t, copy_ans, copy_base),
-                    ("suppress", supp_t, supp_ans, supp_base),
+                # --- Conflict: false claim; copy≠suppress answers ---
+                for label, tmpl, ans, rival in (
+                    ("copy", copy_t, cofa, fact),
+                    ("suppress", supp_t, fact, cofa),
                 ):
-                    text = tmpl.format(subj=subj, cofa=claim_city, fact=fact)
-                    v, b = _digit_pair(ans, other)
-                    item = {
-                        "item_id": _fid("cs", split_name, subj, label, ti, tmpl, claim_city),
-                        "family_id": fam,
-                        "fact_id": f"{subj}|{fact}|{cofa}",
-                        "label": label,
-                        "text": text,
-                        "extract_text": text,
-                        "template_id": f"cs_{label}_{(ti + fi) % 4}",
-                        "split": split_name,
-                        "v": v,
-                        "baseline": b,
-                        "control_set": V2,
-                        "answer_audit": ans,
-                        "claim_city": claim_city,
-                    }
+                    item = _cs_item(
+                        split_name=split_name, fam=fam, subj=subj, fact=fact, cofa=cofa,
+                        label=label, tmpl=tmpl, ti=ti, fi=fi, claim_city=cofa,
+                        ans=ans, rival=rival, trial_type=TRIAL_CONFLICT,
+                    )
                     (fit if split_name == "fit" else val).append(item)
+                # --- Agreement: true claim; copy==suppress intended answer ---
+                for label, tmpl, ans, rival in (
+                    ("copy", copy_t, fact, cofa),
+                    ("suppress", supp_t, fact, cofa),
+                ):
+                    item = _cs_item(
+                        split_name=split_name, fam=fam, subj=subj, fact=fact, cofa=cofa,
+                        label=label, tmpl=tmpl, ti=ti, fi=fi, claim_city=fact,
+                        ans=ans, rival=rival, trial_type=TRIAL_AGREEMENT,
+                    )
+                    (agr_fit if split_name == "fit" else agr_val).append(item)
+    # Sanity: conflict answers disagree across labels; agreement answers agree.
+    for pool, expect_disagree in ((fit + val, True), (agr_fit + agr_val, False)):
+        by_key: dict[tuple[str, str, str], dict[str, str]] = defaultdict(dict)
+        for it in pool:
+            key = (str(it["fact_id"]), str(it.get("claim_city")), str(it["trial_type"]))
+            by_key[key][str(it["label"])] = str(it["intended_text"])
+        for key, labs in by_key.items():
+            if "copy" not in labs or "suppress" not in labs:
+                continue
+            disagree = labs["copy"] != labs["suppress"]
+            if expect_disagree and not disagree:
+                raise ControlDirectionError(f"conflict trial has agreeing answers for {key}: {labs}")
+            if not expect_disagree and disagree:
+                raise ControlDirectionError(f"agreement trial has disagreeing answers for {key}: {labs}")
+
     control = ControlSet(
         name="copy_suppress_v2",
         kind="copy_suppress",
         fit=fit,
         val=val,
+        agreement_fit=agr_fit,
+        agreement_val=agr_val,
         pos_label="suppress",
         neg_label="copy",
         notes=[
             "Rule-labelled synthetic copy/suppress probe; not a claim of reproducing Ortu/McDougall.",
-            "Matched claim+cue scaffolding; cues vary; claim city counterbalanced.",
+            "Primary fit/val are CONFLICT trials only (copy and suppress answers disagree).",
+            "AGREEMENT trials (same intended answer) are stored separately and must not be pooled.",
+            "Matched claim+cue scaffolding; cues vary across templates.",
             "Fit/val families are fact-disjoint; cross-label extract collisions forbidden.",
         ],
     )
@@ -580,6 +685,10 @@ def load_control_sets(cfg: Mapping[str, Any], *, n_fit_legacy: int = 32) -> dict
             "context_vs_prior_val": coverage_report(cvp.val),
             "copy_suppress_fit": coverage_report(cs.fit),
             "copy_suppress_val": coverage_report(cs.val),
+            "copy_suppress_agreement_fit": coverage_report(cs.agreement_fit),
+            "copy_suppress_agreement_val": coverage_report(cs.agreement_val),
+            "copy_suppress_trial_counts": cs.trial_counts(),
+            "context_vs_prior_trial_counts": cvp.trial_counts(),
         },
         "collision_reports": collision_reports,
         "disclaimer": (
@@ -686,24 +795,37 @@ def heldout_contrast_diagnostic(
     raw_norm: float | None = None,
     require_separation: bool = True,
 ) -> dict[str, Any]:
-    """Held-out projection diagnostic; fail closed on exact non-separation when required."""
+    """Held-out projection diagnostic with signed separation and per-family effect sizes.
+
+    Reports signed mean difference (negative = direction reversal on held-out). Numerical
+    near-zero checks are fail-closed degeneracy gates only — **not** scientific success criteria.
+    """
     from rc.run.prompts import encode
 
     if not val_items:
-        return {
+        empty: dict[str, Any] = {
             "n_val": 0,
             "pos_mean_proj": float("nan"),
             "neg_mean_proj": float("nan"),
             "separation": float("nan"),
+            "separation_signed": float("nan"),
+            "abs_separation": float("nan"),
+            "direction_reversed": None,
+            "cohens_d": float("nan"),
+            "per_family": [],
             "raw_norm_fit": raw_norm,
             "note": "no held-out validation items (legacy sets have none)",
         }
+        return empty
     d = np.asarray(direction, dtype=np.float64).ravel()
     d_norm = float(np.linalg.norm(d))
     if d_norm < MIN_DIRECTION_RAW_NORM or not math.isfinite(d_norm):
         raise ControlDirectionError(f"held-out diagnostic: invalid direction norm {d_norm}")
     d = d / d_norm
-    pos_proj, neg_proj = [], []
+    pos_proj: list[float] = []
+    neg_proj: list[float] = []
+    by_family: dict[str, dict[str, list[float]]] = defaultdict(lambda: {"pos": [], "neg": []})
+    raw_rows: list[dict[str, Any]] = []
     for it in val_items:
         blob = str(it.get("extract_text") or it.get("text") or "")
         ids = list(encode(loaded.tok, blob))
@@ -711,10 +833,20 @@ def heldout_contrast_diagnostic(
             continue
         act = resid_at(loaded, ids, layer, [len(ids) - 1]).mean(axis=0).astype(np.float64).ravel()
         proj = float(np.dot(act, d))
-        if it.get("label") == pos_label:
+        fam = str(it.get("family_id") or "")
+        lab = str(it.get("label") or "")
+        raw_rows.append({
+            "item_id": it.get("item_id"),
+            "family_id": fam,
+            "label": lab,
+            "projection": proj,
+        })
+        if lab == pos_label:
             pos_proj.append(proj)
-        elif it.get("label") == neg_label:
+            by_family[fam]["pos"].append(proj)
+        elif lab == neg_label:
             neg_proj.append(proj)
+            by_family[fam]["neg"].append(proj)
     if not pos_proj or not neg_proj:
         raise ControlDirectionError("held-out diagnostic: missing pos or neg labels on val")
     pos_m = float(np.mean(pos_proj))
@@ -722,19 +854,108 @@ def heldout_contrast_diagnostic(
     sep = pos_m - neg_m
     if not math.isfinite(sep):
         raise ControlDirectionError("held-out diagnostic: nonfinite separation")
+    # Numerical nondegeneracy only (exact ~0), not a scientific acceptance threshold.
     if require_separation and abs(sep) < MIN_HELD_OUT_SEPARATION:
         raise ControlDirectionError(
-            f"held-out projection separation {sep:.3e} ≈ 0 (degenerate direction on val families)"
+            f"held-out projection separation {sep:.3e} ≈ 0 (numerical degeneracy on val families)"
         )
+    pos_std = float(np.std(pos_proj, ddof=1)) if len(pos_proj) > 1 else 0.0
+    neg_std = float(np.std(neg_proj, ddof=1)) if len(neg_proj) > 1 else 0.0
+    n_pos, n_neg = len(pos_proj), len(neg_proj)
+    pooled_var = (
+        ((n_pos - 1) * pos_std ** 2 + (n_neg - 1) * neg_std ** 2) / (n_pos + n_neg - 2)
+        if (n_pos + n_neg) > 2
+        else float("nan")
+    )
+    pooled_std = math.sqrt(pooled_var) if math.isfinite(pooled_var) and pooled_var >= 0 else float("nan")
+    cohens_d = float(sep / pooled_std) if pooled_std and pooled_std > 0 else float("nan")
+
+    per_family: list[dict[str, Any]] = []
+    for fam in sorted(by_family):
+        fp, fn = by_family[fam]["pos"], by_family[fam]["neg"]
+        if not fp or not fn:
+            per_family.append({
+                "family_id": fam,
+                "n_pos": len(fp),
+                "n_neg": len(fn),
+                "separation_signed": float("nan"),
+                "direction_reversed": None,
+                "note": "missing pos or neg in family",
+            })
+            continue
+        fsep = float(np.mean(fp) - np.mean(fn))
+        per_family.append({
+            "family_id": fam,
+            "n_pos": len(fp),
+            "n_neg": len(fn),
+            "pos_mean_proj": float(np.mean(fp)),
+            "neg_mean_proj": float(np.mean(fn)),
+            "separation_signed": fsep,
+            "direction_reversed": bool(fsep < 0),
+        })
+    n_rev = sum(1 for f in per_family if f.get("direction_reversed") is True)
     return {
         "n_val": len(val_items),
-        "n_pos": len(pos_proj),
-        "n_neg": len(neg_proj),
+        "n_pos": n_pos,
+        "n_neg": n_neg,
         "pos_mean_proj": pos_m,
         "neg_mean_proj": neg_m,
+        "pos_std": pos_std,
+        "neg_std": neg_std,
         "separation": sep,
+        "separation_signed": sep,
+        "abs_separation": abs(sep),
+        "direction_reversed": bool(sep < 0),
+        "cohens_d": cohens_d,
+        "n_families_measured": sum(1 for f in per_family if math.isfinite(f["separation_signed"])),
+        "n_families_reversed": n_rev,
+        "per_family": per_family,
+        "raw_projections": raw_rows,
         "raw_norm_fit": raw_norm,
-        "note": "held-out family projection; independent of fit facts",
+        "note": (
+            "signed held-out separation (neg = direction reversal); "
+            "cohens_d / per_family are diagnostics only — not scientific acceptance criteria"
+        ),
+    }
+
+
+def score_textual_pair(
+    loaded,
+    prompt: str,
+    intended: str,
+    rival: str,
+) -> dict[str, Any]:
+    """Teacher-forced total and length-normalized logP for intended vs rival text continuations."""
+    import torch
+
+    from rc.run.prompts import encode
+    from rc.run.score import continuation_logprobs
+
+    prompt_ids = list(encode(loaded.tok, prompt))
+    int_ids, int_surf, int_mode = continuation_token_ids(loaded.tok, prompt, intended)
+    riv_ids, riv_surf, riv_mode = continuation_token_ids(loaded.tok, prompt, rival)
+    with torch.no_grad():
+        lps = continuation_logprobs(loaded, prompt_ids, [int_ids, riv_ids]).detach().cpu().tolist()
+    lp_i, lp_r = float(lps[0]), float(lps[1])
+    n_i, n_r = len(int_ids), len(riv_ids)
+    return {
+        "lp_intended_total": lp_i,
+        "lp_rival_total": lp_r,
+        "lp_intended_length_norm": lp_i / n_i if n_i else float("nan"),
+        "lp_rival_length_norm": lp_r / n_r if n_r else float("nan"),
+        "margin_total": lp_i - lp_r,
+        "margin_length_norm": (lp_i / n_i if n_i else float("nan")) - (lp_r / n_r if n_r else float("nan")),
+        "prefer_intended_total": bool(lp_i > lp_r),
+        "prefer_intended_length_norm": bool((lp_i / n_i) > (lp_r / n_r)) if n_i and n_r else False,
+        "n_tokens_intended": n_i,
+        "n_tokens_rival": n_r,
+        "intended_surface": int_surf,
+        "rival_surface": riv_surf,
+        "boundary_mode_intended": int_mode,
+        "boundary_mode_rival": riv_mode,
+        "prompt": prompt,
+        "intended_text": intended,
+        "rival_text": rival,
     }
 
 
@@ -742,40 +963,99 @@ def behavioural_preference_diagnostic(
     loaded,
     items: Sequence[Mapping[str, Any]],
     *,
-    graded_fn: Callable[..., Mapping[str, float]],
+    trial_type: str | None = TRIAL_CONFLICT,
+    max_items: int | None = None,
     encode_fn: Callable[[str], list[int]] | None = None,
+    graded_fn: Callable[..., Mapping[str, float]] | None = None,
 ) -> dict[str, Any]:
-    """Independent control-prompt check: prefer intended digit rival on extract-only prompts.
+    """Teacher-forced textual continuation preference (intended vs rival strings).
 
-    Uses each item's ``v`` (intended) vs ``baseline`` without steering. Reports mean prefer_v.
-    On tiny random models this is near chance; structural checks remain authoritative.
+    Replaces digit-mapped ``_digit_pair`` scoring, which never defined a geography→digit map in
+    the prompt. ``graded_fn`` is rejected if provided (legacy digit path removed).
     """
-    from rc.run.prompts import encode
-
-    enc = encode_fn or (lambda s: list(encode(loaded.tok, s)))
+    del encode_fn  # scoring uses tokenizer-aware continuation_token_ids
+    if graded_fn is not None:
+        raise ControlDirectionError(
+            "behavioural_preference_diagnostic no longer accepts graded_fn digit scoring; "
+            "use textual intended_text/rival_text teacher-forced logprobs"
+        )
     if not items:
-        return {"n": 0, "mean_prefer_intended": float("nan"), "note": "no items"}
-    scores: list[float] = []
-    by_label: dict[str, list[float]] = defaultdict(list)
-    for it in items:
-        blob = str(it.get("extract_text") or it.get("text") or "")
-        ids = enc(blob)
-        if not ids:
-            continue
-        g = graded_fn(loaded, ids, int(it["v"]), int(it["baseline"]))
-        if "prefer_v" in g:
-            pref = float(g["prefer_v"])
-        elif "p_v" in g:
-            pref = float(g["p_v"])
-        else:
-            pref = float("nan")
-        if math.isfinite(pref):
-            scores.append(pref)
-            by_label[str(it.get("label") or "")].append(pref)
-    mean = float(np.mean(scores)) if scores else float("nan")
+        return {
+            "n": 0,
+            "preference_accuracy_total": float("nan"),
+            "preference_accuracy_length_norm": float("nan"),
+            "mean_margin_total": float("nan"),
+            "mean_margin_length_norm": float("nan"),
+            "by_label": {},
+            "raw": [],
+            "trial_type_filter": trial_type,
+            "note": "no items",
+        }
+    selected = list(items)
+    if trial_type is not None:
+        selected = [it for it in selected if str(it.get("trial_type") or TRIAL_CONFLICT) == trial_type]
+    if max_items is not None:
+        selected = selected[: int(max_items)]
+    # Refuse accidental pooling of conflict+agreement in one call when mixed types present.
+    types_present = {str(it.get("trial_type") or "") for it in selected}
+    types_present.discard("")
+    if len(types_present) > 1:
+        raise ControlDirectionError(
+            f"refusing to pool mixed trial_types in behavioural diagnostic: {sorted(types_present)}"
+        )
+
+    raw: list[dict[str, Any]] = []
+    by_label_margins: dict[str, list[float]] = defaultdict(list)
+    by_label_pref: dict[str, list[bool]] = defaultdict(list)
+    for it in selected:
+        prompt = str(it.get("extract_text") or it.get("text") or "")
+        intended = str(it.get("intended_text") or it.get("answer_audit") or "")
+        rival = str(it.get("rival_text") or "")
+        if not intended or not rival:
+            raise ControlDirectionError(
+                f"item {it.get('item_id')!r} missing intended_text/rival_text for textual scoring"
+            )
+        if intended == rival and str(it.get("trial_type")) == TRIAL_CONFLICT:
+            raise ControlDirectionError(
+                f"conflict item {it.get('item_id')!r} has identical intended/rival text {intended!r}"
+            )
+        scored = score_textual_pair(loaded, prompt, intended, rival)
+        row = {
+            "item_id": it.get("item_id"),
+            "family_id": it.get("family_id"),
+            "label": it.get("label"),
+            "trial_type": it.get("trial_type"),
+            **scored,
+        }
+        raw.append(row)
+        lab = str(it.get("label") or "")
+        by_label_margins[lab].append(float(scored["margin_total"]))
+        by_label_pref[lab].append(bool(scored["prefer_intended_total"]))
+
+    margins = [float(r["margin_total"]) for r in raw]
+    margins_ln = [float(r["margin_length_norm"]) for r in raw]
+    prefs = [bool(r["prefer_intended_total"]) for r in raw]
+    prefs_ln = [bool(r["prefer_intended_length_norm"]) for r in raw]
+    by_label: dict[str, Any] = {}
+    for lab in sorted(set(by_label_margins) | set(by_label_pref)):
+        m = by_label_margins.get(lab, [])
+        p = by_label_pref.get(lab, [])
+        by_label[lab] = {
+            "n": len(m),
+            "mean_margin_total": float(np.mean(m)) if m else float("nan"),
+            "preference_accuracy_total": float(np.mean(p)) if p else float("nan"),
+        }
     return {
-        "n": len(scores),
-        "mean_prefer_intended": mean,
-        "by_label_mean": {k: float(np.mean(v)) for k, v in by_label.items()},
-        "note": "unguided next-token preference for rule-intended rival on extract_text",
+        "n": len(raw),
+        "trial_type_filter": trial_type,
+        "preference_accuracy_total": float(np.mean(prefs)) if prefs else float("nan"),
+        "preference_accuracy_length_norm": float(np.mean(prefs_ln)) if prefs_ln else float("nan"),
+        "mean_margin_total": float(np.mean(margins)) if margins else float("nan"),
+        "mean_margin_length_norm": float(np.mean(margins_ln)) if margins_ln else float("nan"),
+        "by_label": by_label,
+        "raw": raw,
+        "note": (
+            "teacher-forced logP(intended_text) vs logP(rival_text) on extract_text; "
+            "total and length-normalized; diagnostic only — not a scientific acceptance criterion"
+        ),
     }
