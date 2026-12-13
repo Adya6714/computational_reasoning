@@ -1,7 +1,8 @@
 """G2: cross-instrument transfer of status / provenance directions with real steering.
 
-Fit LIVE−DEAD on T2/T3 at assignment residual L16–L20 (held-out families). Steer at E0 note
-lines and dead assignment lines. Norm-matched random controls. Alpha grid including 0.
+Fit LIVE−DEAD on T2/T3 at assignment residual L16–L20 (family-disjoint holdout). Steer dead
+items at condition/note spans (fallback assign) and live at assign. Norm-matched random
+controls. Alpha grid including 0. Split construction is shared with G2n1 via ``g2_split``.
 Must not import torch at module top level; must never import rc.grading.
 """
 
@@ -15,11 +16,25 @@ import numpy as np
 
 from rc.common.manifest import DirtyTreeError, write_manifest
 from rc.exp.phase1 import common as c
+from rc.exp.phase1 import g2_split as split_mod
 
 DEFAULT_ALPHAS = (0.0, 0.5, 1.0, 2.0, 4.0)
-FIT_TIERS = ("T2", "T3")
+FIT_TIERS = split_mod.FIT_TIERS
 STEER_LAYERS = tuple(range(16, 21))
+DEFAULT_MAX_EVAL = split_mod.DEFAULT_MAX_EVAL
 EXPECTED_COLS = ("item_id", "arm", "layer", "alpha", "metric", "clean", "steered")
+
+
+def steer_positions_for_unit(loaded, unit: Any, ids: Sequence[int]) -> tuple[list[int], str]:
+    """G2 intervention sites: dead → condition/note (else assign); live → assign."""
+    from rc.exp import exec_status_repr as repr_mod
+
+    assign = repr_mod.span_positions(loaded.tok, unit, "assign") or [max(0, len(ids) - 2)]
+    if str(getattr(unit, "pair_role", "") or "") == "dead":
+        note_pos = repr_mod.span_positions(loaded.tok, unit, "condition") or assign
+        site = "condition" if note_pos is not assign else "assign"
+        return list(note_pos), site
+    return list(assign), "assign"
 
 
 def fit_status_direction(live: np.ndarray, dead: np.ndarray) -> np.ndarray:
@@ -121,6 +136,10 @@ def dry_run(**kwargs: Any) -> dict[str, Any]:
         "alphas": list(DEFAULT_ALPHAS),
         "fit_tiers": list(FIT_TIERS),
         "layers": list(STEER_LAYERS),
+        "default_max_eval": DEFAULT_MAX_EVAL,
+        "recommended_max_eval": "all",
+        "split": "family_disjoint_status_split (shared with G2n1)",
+        "intentional_differences": dict(split_mod.INTENTIONAL_DIFFERENCES),
         "primary_contrast": c.PRIMARY_CONTRASTS["G2"],
         "estimate": {
             "hours_a30": est.hours_a30,
@@ -211,10 +230,10 @@ def run_g2_compute(
     *,
     loaded,
     units: Sequence[Any] | None = None,
-    max_eval: int = 40,
+    max_eval: int | None = DEFAULT_MAX_EVAL,
 ) -> dict[str, Any]:
     """Fit status direction and steer at assign (and note if tagged). Writes rows.parquet."""
-    import random
+    import math
     import time
 
     from rc.exp import exec_status as mech
@@ -229,19 +248,21 @@ def run_g2_compute(
         items = Path(str(cfg.get("exec_items") or cfg.get("items") or "store/exec_status_v3"))
         units = repr_mod.units_from_records(mech.load_exec_records(items), set_name="v3")
     units = list(units)
-    fit_units = [u for u in units if u.tier in FIT_TIERS]
-    if not fit_units:
-        fit_units = list(units)
-    rng = random.Random(int(cfg.get("seed") or 0))
-    fams = sorted({u.family_id for u in fit_units})
-    rng.shuffle(fams)
-    hold = set(fams[len(fams) // 2 :]) if len(fams) > 1 else set(fams)
-    train = [u for u in fit_units if u.family_id not in hold] or fit_units
-    eval_units = [u for u in units if u.family_id in hold] or units
-    eval_units = eval_units[: int(cfg.get("max_eval") or max_eval)]
+    seed = int(cfg.get("seed") or 0)
+    max_eval_cfg = split_mod.parse_max_eval(cfg.get("max_eval"), default=max_eval)
+    pinned = cfg.get("eval_item_ids")
+    split = split_mod.family_disjoint_status_split(
+        units,
+        seed=seed,
+        fit_tiers=FIT_TIERS,
+        max_eval=max_eval_cfg,
+        eval_item_ids=list(pinned) if pinned else None,
+    )
+    train = list(split.train)
+    eval_units = list(split.eval)
+    split_mod.dump_split_manifest(out / "split_manifest.json", split)
 
     layers = [L for L in STEER_LAYERS if L < loaded.n_layers] or list(range(min(2, loaded.n_layers)))
-    # Fit DoM at each layer on train assign residual
     directions: dict[int, np.ndarray] = {}
     for layer in layers:
         live_acts: list[np.ndarray] = []
@@ -252,23 +273,27 @@ def run_g2_compute(
             pos = repr_mod.span_positions(loaded.tok, u, "assign") or [max(0, len(ids) - 2)]
             act = _resid_at(loaded, ids, layer, pos).mean(axis=0)
             (live_acts if u.pair_role == "live" else dead_acts).append(act)
-        if live_acts and dead_acts:
-            directions[layer] = fit_status_direction(np.stack(live_acts), np.stack(dead_acts))
-        else:
-            directions[layer] = np.zeros(loaded.d_model, dtype=np.float64)
-            directions[layer][0] = 1.0
+        if not live_acts or not dead_acts:
+            raise RuntimeError(
+                f"G2: cannot fit status direction at L{layer}: "
+                f"live={len(live_acts)} dead={len(dead_acts)} (fail closed)"
+            )
+        directions[layer] = fit_status_direction(np.stack(live_acts), np.stack(dead_acts))
 
+    dir_fp = split_mod.direction_fingerprint(directions)
     alphas = [float(a) for a in (cfg.get("alphas") or DEFAULT_ALPHAS)]
+    n_layers = len(layers)
+    # status: n_eval × layers × alphas; random: n_eval × layers at alpha=1
+    expected_rows = len(eval_units) * n_layers * len(alphas) + len(eval_units) * n_layers
     rows: list[dict[str, Any]] = []
+    n_invalid = 0
+    intervention_sites: dict[str, int] = {}
     for u in eval_units:
         text = render(loaded.tok, u.program.text, prompt_id=prompt_id)
         ids = list(encode(loaded.tok, text))
-        assign = repr_mod.span_positions(loaded.tok, u, "assign") or [max(0, len(ids) - 2)]
-        # Prefer note locus when present; else assign (dead transfer / note proxy)
-        note_pos = repr_mod.span_positions(loaded.tok, u, "condition") or assign
+        steer_pos, site = steer_positions_for_unit(loaded, u, ids)
+        intervention_sites[site] = intervention_sites.get(site, 0) + 1
         for layer, direc in directions.items():
-            steer_pos = note_pos if u.pair_role == "dead" else assign
-            # Clean through the same hooked path as alpha=0 (sham), not a bare forward.
             clean = _steer_at(
                 loaded,
                 ids,
@@ -280,7 +305,10 @@ def run_g2_compute(
                 baseline=u.baseline,
             )
             clean_m = float(clean["log_odds_v_vs_baseline"])
-            rnd = norm_matched_random(direc, seed=int(cfg.get("seed") or 0) + layer + hash(u.item_id) % 997)
+            rnd = norm_matched_random(
+                direc,
+                seed=split_mod.stable_int_seed(seed, layer, u.item_id, "g2-random"),
+            )
             for alpha in alphas:
                 steered = _steer_at(
                     loaded,
@@ -293,7 +321,6 @@ def run_g2_compute(
                     baseline=u.baseline,
                 )
                 if abs(alpha) < 1e-12:
-                    # Bit-identical: both clean and alpha=0 are sham on the same positions.
                     if float(steered["log_odds_v_vs_baseline"]) != clean_m:
                         raise RuntimeError(
                             f"g2 alpha=0 not bit-identical to hooked clean: "
@@ -303,6 +330,9 @@ def run_g2_compute(
                     c.sanity_gate(
                         clean_m, float(steered["log_odds_v_vs_baseline"]), label=f"g2_a0_{u.item_id}_L{layer}"
                     )
+                metric = float(steered["log_odds_v_vs_baseline"] - clean_m)
+                if not math.isfinite(metric) or not math.isfinite(clean_m):
+                    n_invalid += 1
                 rows.append(
                     {
                         "item_id": u.item_id,
@@ -314,8 +344,9 @@ def run_g2_compute(
                         "alpha": alpha,
                         "clean": clean_m,
                         "steered": float(steered["log_odds_v_vs_baseline"]),
-                        "metric": float(steered["log_odds_v_vs_baseline"] - clean_m),
+                        "metric": metric,
                         "p_v": float(steered["p_v"]),
+                        "intervention_site": site,
                     }
                 )
                 if abs(alpha - 1.0) < 1e-12:
@@ -323,12 +354,15 @@ def run_g2_compute(
                         loaded,
                         ids,
                         layer=layer,
-                        positions=note_pos if u.pair_role == "dead" else assign,
+                        positions=steer_pos,
                         direction=rnd,
                         alpha=1.0,
                         v=u.v,
                         baseline=u.baseline,
                     )
+                    metric_r = float(steered_r["log_odds_v_vs_baseline"] - clean_m)
+                    if not math.isfinite(metric_r):
+                        n_invalid += 1
                     rows.append(
                         {
                             "item_id": u.item_id,
@@ -340,27 +374,43 @@ def run_g2_compute(
                             "alpha": 1.0,
                             "clean": clean_m,
                             "steered": float(steered_r["log_odds_v_vs_baseline"]),
-                            "metric": float(steered_r["log_odds_v_vs_baseline"] - clean_m),
+                            "metric": metric_r,
                             "p_v": float(steered_r["p_v"]),
+                            "intervention_site": site,
                             "transfer_vs_random": transfer_vs_random(
                                 float(steered["log_odds_v_vs_baseline"] - clean_m),
-                                float(steered_r["log_odds_v_vs_baseline"] - clean_m),
+                                metric_r,
                             ),
+                            "random_seed": split_mod.stable_int_seed(seed, layer, u.item_id, "g2-random"),
                         }
                     )
 
     path = c.write_rows_parquet(out, rows)
-    c.write_json(
-        out / "summary.json",
-        {
-            "n_rows": len(rows),
-            "n_eval": len(eval_units),
-            "n_train": len(train),
-            "layers": layers,
-            "primary_contrast": c.PRIMARY_CONTRASTS["G2"],
-        },
-    )
-    return {"n_rows": len(rows), "gpu_seconds": time.time() - t0, "rows_path": str(path)}
+    audit = split.audit_counts()
+    summary = {
+        **audit,
+        "n_rows": len(rows),
+        "expected_rows": expected_rows,
+        "observed_rows": len(rows),
+        "n_invalid_nonfinite": n_invalid,
+        "layers": layers,
+        "alphas": alphas,
+        "direction_fit_fingerprint": dir_fp,
+        "intervention_site": "dead:condition_else_assign; live:assign",
+        "intervention_site_counts": intervention_sites,
+        "fit_site": "assign",
+        "primary_contrast": c.PRIMARY_CONTRASTS["G2"],
+        "intentional_differences": dict(split_mod.INTENTIONAL_DIFFERENCES),
+        "coverage": split_mod.coverage_report(units, fit_tiers=FIT_TIERS),
+    }
+    c.write_json(out / "summary.json", summary)
+    return {
+        "n_rows": len(rows),
+        "gpu_seconds": time.time() - t0,
+        "rows_path": str(path),
+        "split_fingerprint": split.split_fingerprint,
+        "direction_fit_fingerprint": dir_fp,
+    }
 
 
 def run_g2(

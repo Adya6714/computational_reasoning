@@ -26,7 +26,7 @@ def test_rule_labelled_sets_and_plan():
 
 def test_g2n1_tiny_e2e(tmp_path: Path):
     store = tmp_path / "pairs"
-    write_pair_store(store, n_pairs=2, tiers=("T2", "T3"))
+    write_pair_store(store, n_pairs=4, tiers=("T2", "T3"))
     units = __import__("rc.exp.exec_status_repr", fromlist=["units_from_records"]).units_from_records(
         mech.load_exec_records(store), set_name="v3"
     )

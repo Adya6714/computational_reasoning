@@ -7,10 +7,17 @@ device: cuda
 revision: 1cfa9a7208912126459214e8b04321603b3df60c
 n_pairs: 320
 n_per_bucket: 10
+# AG held-out pairs (not G2/G2n1 max_eval).
 n_held_out: 160
 n_per_cell: 60
 # PI chooses 10 or 20 for G1b random-head control sets.
 n_random_sets: 20
+# G2 / G2n1: family-disjoint status split (shared). Design plan_cells uses
+# n_dead_pairs=n_note_items=160. Code default max_eval=40 is a compute budget;
+# set max_eval: all for full holdout (~198 T0–T3 units at seed=0 on v3).
+# Do not change without PI approval of sample size / cost.
+max_eval: 40
+# seed: 0
 items: store/exec_status_v3
 short_items: store/exec_status_short
 exec_items: store/exec_status_v3
