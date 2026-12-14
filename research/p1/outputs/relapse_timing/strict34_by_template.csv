@@ -1,0 +1,8 @@
+template,S1100,S300,S575,S825,never
+R1.alias_chain_fn,0,2,0,1,0
+R1.nested_record,0,2,2,0,0
+R1.object_attr,0,2,1,1,0
+R2.list_shift,0,0,1,2,1
+R2.slice_vs_view,1,1,1,0,0
+R3.cond_accumulator,1,8,3,0,0
+R3.nested_loop,0,2,0,1,1

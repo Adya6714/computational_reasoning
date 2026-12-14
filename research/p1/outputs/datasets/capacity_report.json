@@ -1,0 +1,31 @@
+{
+  "blocked_families": 517,
+  "panel_a_same_distribution": {
+    "distractors": [
+      0,
+      1
+    ],
+    "dev_unused": 42,
+    "train_unused": 740,
+    "test_unused_do_not_touch": 493,
+    "note": "Original experiment families occupy nearly all d0\u20131 DEV capacity (42 unused). Train-split unused families preserve the distractor range but use the train name pool (explicit replication namespace)."
+  },
+  "panel_b_harder_generalisation": {
+    "distractors": [
+      2,
+      3,
+      4,
+      5
+    ],
+    "dev_unused": 1040,
+    "train_unused": 1545,
+    "overlap_with_blocked": 0,
+    "note": "d2\u20135 families are structurally harder (more distractors); treat as distribution shift."
+  },
+  "manufactured_novelty_forbidden": [
+    "changing family hashes",
+    "renaming variables",
+    "changing numerical literals only",
+    "relabelling existing skeletons"
+  ]
+}

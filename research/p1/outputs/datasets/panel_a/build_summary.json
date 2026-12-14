@@ -1,0 +1,63 @@
+{
+  "panel": "panel_a",
+  "split": "train",
+  "distractors": [
+    0,
+    1
+  ],
+  "distribution_class": "same",
+  "parts": {
+    "pilot": {
+      "pairs": 40,
+      "families": 39,
+      "tier_counts": {
+        "T0": 10,
+        "T1": 10,
+        "T2": 10,
+        "T3": 10
+      },
+      "template_counts": {
+        "R1.alias_chain_fn": 6,
+        "R1.object_attr": 6,
+        "R1.nested_record": 6,
+        "R2.list_shift": 6,
+        "R2.slice_vs_view": 6,
+        "R3.cond_accumulator": 5,
+        "R3.nested_loop": 5
+      },
+      "distractor_counts": {
+        "1": 24,
+        "0": 16
+      },
+      "family_ids_sha256": "ccbab16d509ff3644557826e2686ee275cc06bd1fbab68e079389be78302f51a",
+      "items_sha256": "39ecd0ca6537669363c2f5270a8483dbefc227bd6148967f22a40cee1712e52b",
+      "roster_sha256": "b0bdc45b5e686f03415a784b7dd38ad11fad1856eb646d7939c27c4a78e5086f"
+    },
+    "main": {
+      "pairs": 1000,
+      "families": 542,
+      "tier_counts": {
+        "T0": 250,
+        "T1": 250,
+        "T2": 250,
+        "T3": 250
+      },
+      "template_counts": {
+        "R1.alias_chain_fn": 143,
+        "R1.object_attr": 142,
+        "R1.nested_record": 143,
+        "R2.list_shift": 144,
+        "R2.slice_vs_view": 143,
+        "R3.cond_accumulator": 142,
+        "R3.nested_loop": 143
+      },
+      "distractor_counts": {
+        "0": 491,
+        "1": 509
+      },
+      "family_ids_sha256": "1a02ea35f9e09675a31ed9c06dc49d5251b2e15d96b5f76ddc580834fbebb07e",
+      "items_sha256": "b58d5a32d4bfe99ce5e00c25c4afdf451f72e10b09712af773c30213acbe3f24",
+      "roster_sha256": "ddce0273ba1d344ba499e18b5ab19323190ff2a9c5c9dd8e810709a760a35ae5"
+    }
+  }
+}

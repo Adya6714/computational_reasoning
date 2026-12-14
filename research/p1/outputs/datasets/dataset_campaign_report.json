@@ -1,0 +1,292 @@
+{
+  "capacity": {
+    "blocked_families": 517,
+    "panel_a_same_distribution": {
+      "distractors": [
+        0,
+        1
+      ],
+      "dev_unused": 42,
+      "train_unused": 740,
+      "test_unused_do_not_touch": 493,
+      "note": "Original experiment families occupy nearly all d0\u20131 DEV capacity (42 unused). Train-split unused families preserve the distractor range but use the train name pool (explicit replication namespace)."
+    },
+    "panel_b_harder_generalisation": {
+      "distractors": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "dev_unused": 1040,
+      "train_unused": 1545,
+      "overlap_with_blocked": 0,
+      "note": "d2\u20135 families are structurally harder (more distractors); treat as distribution shift."
+    },
+    "manufactured_novelty_forbidden": [
+      "changing family hashes",
+      "renaming variables",
+      "changing numerical literals only",
+      "relabelling existing skeletons"
+    ]
+  },
+  "panels": {
+    "panel_a": {
+      "build": {
+        "panel": "panel_a",
+        "split": "train",
+        "distractors": [
+          0,
+          1
+        ],
+        "distribution_class": "same",
+        "parts": {
+          "pilot": {
+            "pairs": 40,
+            "families": 39,
+            "tier_counts": {
+              "T0": 10,
+              "T1": 10,
+              "T2": 10,
+              "T3": 10
+            },
+            "template_counts": {
+              "R1.alias_chain_fn": 6,
+              "R1.object_attr": 6,
+              "R1.nested_record": 6,
+              "R2.list_shift": 6,
+              "R2.slice_vs_view": 6,
+              "R3.cond_accumulator": 5,
+              "R3.nested_loop": 5
+            },
+            "distractor_counts": {
+              "1": 24,
+              "0": 16
+            },
+            "family_ids_sha256": "ccbab16d509ff3644557826e2686ee275cc06bd1fbab68e079389be78302f51a",
+            "items_sha256": "39ecd0ca6537669363c2f5270a8483dbefc227bd6148967f22a40cee1712e52b",
+            "roster_sha256": "b0bdc45b5e686f03415a784b7dd38ad11fad1856eb646d7939c27c4a78e5086f"
+          },
+          "main": {
+            "pairs": 1000,
+            "families": 542,
+            "tier_counts": {
+              "T0": 250,
+              "T1": 250,
+              "T2": 250,
+              "T3": 250
+            },
+            "template_counts": {
+              "R1.alias_chain_fn": 143,
+              "R1.object_attr": 142,
+              "R1.nested_record": 143,
+              "R2.list_shift": 144,
+              "R2.slice_vs_view": 143,
+              "R3.cond_accumulator": 142,
+              "R3.nested_loop": 143
+            },
+            "distractor_counts": {
+              "0": 491,
+              "1": 509
+            },
+            "family_ids_sha256": "1a02ea35f9e09675a31ed9c06dc49d5251b2e15d96b5f76ddc580834fbebb07e",
+            "items_sha256": "b58d5a32d4bfe99ce5e00c25c4afdf451f72e10b09712af773c30213acbe3f24",
+            "roster_sha256": "ddce0273ba1d344ba499e18b5ab19323190ff2a9c5c9dd8e810709a760a35ae5"
+          }
+        }
+      },
+      "audit": {
+        "pilot": {
+          "pairs": 40,
+          "families": 39,
+          "overlap_blocked": 0
+        },
+        "main": {
+          "pairs": 1000,
+          "families": 542,
+          "overlap_blocked": 0
+        },
+        "pilot_main_overlap": 0,
+        "issues": [],
+        "ok": true
+      }
+    },
+    "panel_b": {
+      "build": {
+        "panel": "panel_b",
+        "split": "dev",
+        "distractors": [
+          2,
+          3,
+          4,
+          5
+        ],
+        "distribution_class": "shift",
+        "parts": {
+          "pilot": {
+            "pairs": 40,
+            "families": 38,
+            "tier_counts": {
+              "T0": 10,
+              "T1": 10,
+              "T2": 10,
+              "T3": 10
+            },
+            "template_counts": {
+              "R1.alias_chain_fn": 6,
+              "R1.object_attr": 6,
+              "R1.nested_record": 6,
+              "R2.list_shift": 6,
+              "R2.slice_vs_view": 6,
+              "R3.cond_accumulator": 5,
+              "R3.nested_loop": 5
+            },
+            "distractor_counts": {
+              "5": 5,
+              "4": 11,
+              "3": 12,
+              "2": 12
+            },
+            "family_ids_sha256": "b3a33c77b8ac285cf181e043f74f444b5a22f36ae6d152514d2b051d316f4cf6",
+            "items_sha256": "55394ed6528c3ac5f8b88262f049028738f4b30928751f1a7ef9661c8b9eee77",
+            "roster_sha256": "955c1c79cf95cd574841b74a3c852cb894e6b7eaec99757f73a40e6072ce5cef"
+          },
+          "main": {
+            "pairs": 1000,
+            "families": 532,
+            "tier_counts": {
+              "T0": 250,
+              "T1": 250,
+              "T2": 250,
+              "T3": 250
+            },
+            "template_counts": {
+              "R1.alias_chain_fn": 143,
+              "R1.object_attr": 142,
+              "R1.nested_record": 143,
+              "R2.list_shift": 144,
+              "R2.slice_vs_view": 143,
+              "R3.cond_accumulator": 142,
+              "R3.nested_loop": 143
+            },
+            "distractor_counts": {
+              "2": 362,
+              "4": 231,
+              "5": 154,
+              "3": 253
+            },
+            "family_ids_sha256": "bc65ddfc5295f1b84a996919bd967e440258b22ab34b35184db8aa4668ea1b14",
+            "items_sha256": "e288e6851af9d739e9fb0d6e9f04dd571d5d6557386b407c275324746cc2d909",
+            "roster_sha256": "1c28df573cce7a9b54fdc39589fb0f7ebc0a53084e72b53ca941d478a669b60d"
+          }
+        }
+      },
+      "audit": {
+        "pilot": {
+          "pairs": 40,
+          "families": 38,
+          "overlap_blocked": 0
+        },
+        "main": {
+          "pairs": 1000,
+          "families": 532,
+          "overlap_blocked": 0
+        },
+        "pilot_main_overlap": 0,
+        "issues": [],
+        "ok": true
+      }
+    }
+  },
+  "cross_panel_family_overlap": 0,
+  "panel_a_vs_original": {
+    "tier": {
+      "original": {
+        "T0": 0.25,
+        "T1": 0.25,
+        "T2": 0.25,
+        "T3": 0.25
+      },
+      "fresh": {
+        "T0": 0.25,
+        "T1": 0.25,
+        "T2": 0.25,
+        "T3": 0.25
+      }
+    },
+    "template": {
+      "original": {
+        "R1.alias_chain_fn": 0.15,
+        "R1.object_attr": 0.15,
+        "R1.nested_record": 0.15,
+        "R2.list_shift": 0.1375,
+        "R2.slice_vs_view": 0.1375,
+        "R3.cond_accumulator": 0.1375,
+        "R3.nested_loop": 0.1375
+      },
+      "fresh": {
+        "R2.list_shift": 0.144,
+        "R1.alias_chain_fn": 0.143,
+        "R1.nested_record": 0.143,
+        "R2.slice_vs_view": 0.143,
+        "R3.nested_loop": 0.143,
+        "R1.object_attr": 0.142,
+        "R3.cond_accumulator": 0.142
+      }
+    },
+    "distractors_fresh": {
+      "1": 509,
+      "0": 491
+    },
+    "distractors_original_expected": {
+      "0": "cfg",
+      "1": "cfg"
+    }
+  },
+  "panel_b_vs_original": {
+    "tier": {
+      "original": {
+        "T0": 0.25,
+        "T1": 0.25,
+        "T2": 0.25,
+        "T3": 0.25
+      },
+      "fresh": {
+        "T0": 0.25,
+        "T1": 0.25,
+        "T2": 0.25,
+        "T3": 0.25
+      }
+    },
+    "template": {
+      "original": {
+        "R1.alias_chain_fn": 0.15,
+        "R1.object_attr": 0.15,
+        "R1.nested_record": 0.15,
+        "R2.list_shift": 0.1375,
+        "R2.slice_vs_view": 0.1375,
+        "R3.cond_accumulator": 0.1375,
+        "R3.nested_loop": 0.1375
+      },
+      "fresh": {
+        "R2.list_shift": 0.144,
+        "R1.alias_chain_fn": 0.143,
+        "R1.nested_record": 0.143,
+        "R2.slice_vs_view": 0.143,
+        "R3.nested_loop": 0.143,
+        "R1.object_attr": 0.142,
+        "R3.cond_accumulator": 0.142
+      }
+    },
+    "distractors_fresh": {
+      "2": 362,
+      "3": 253,
+      "4": 231,
+      "5": 154
+    },
+    "distractors_original_expected": {
+      "0": "cfg",
+      "1": "cfg"
+    }
+  }
+}
