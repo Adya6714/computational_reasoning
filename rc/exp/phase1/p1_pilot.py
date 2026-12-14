@@ -6,15 +6,16 @@ Hard rules:
 - Stages are separate; final evaluation cannot run before prediction lock.
 - No automatic promotion from pilot to production.
 - Favourable scientific outcomes never trigger early stop.
+- Production mode rejects mock backends and missing checkpoints.
 
-This module does not download weights or start cloud GPUs. Callers supply a
-backend (real GPU or mock) that yields generations.
+This module does not download weights or start cloud GPUs.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
@@ -28,9 +29,20 @@ from rc.analysis.p1.paths import default_paths
 from rc.analysis.p1.predictors import locked_predictions_template
 from rc.common.hashing import sha256_file
 from rc.exp.phase1.common import A100_RUPEES_PER_HOUR, cost_from_forwards
+from rc.exp.phase1.p1_backend import (
+    BackendError,
+    GenerationResult,
+    RealOlmoBackend,
+    assert_not_mock_backend,
+    load_margins_csv,
+    write_margins_csv,
+)
 
 PILOT_MAX_RUPEES = 65.0
 PRODUCTION_CEILING_RUPEES = 430.0
+# ₹65 / ₹84.24 ≈ 0.771 h ≈ 46.3 minutes billable; reserve ~5 min for collect/verify.
+DEFAULT_WALL_LIMIT_SECONDS = 41 * 60
+COLLECT_RESERVE_SECONDS = 5 * 60
 CHECKPOINTS = ("SFT", "DPO", "final")
 CHECKPOINT_REVISIONS = {
     "SFT": "olmo3-7b-think-sft",
@@ -38,23 +50,16 @@ CHECKPOINT_REVISIONS = {
     "final": "olmo3-7b-think",
 }
 STAGES = ("sft_dpo", "lock_predictions", "final_score")
+EXPECTED_ITEMS = 80
+EXPECTED_PAIRS = 40
 
 
 class PilotGuardError(RuntimeError):
     """Raised when a pilot safety invariant is violated."""
 
 
-@dataclass
-class GenerationResult:
-    item_id: str
-    pair_id: str
-    pair_role: str
-    family_id: str
-    checkpoint: str
-    gen_value: int | None
-    n_tokens: int
-    seconds: float
-    raw_text: str = ""
+def _map_backend_error(exc: Exception) -> PilotGuardError:
+    return PilotGuardError(str(exc))
 
 
 @dataclass
@@ -68,6 +73,10 @@ class PilotConfig:
     predictor_dir: Path | None = None
     dataset_sha256: str | None = None
     predictor_sha256: str | None = None
+    require_real_backend: bool = False
+    wall_limit_seconds: float | None = DEFAULT_WALL_LIMIT_SECONDS
+    collect_reserve_seconds: float = COLLECT_RESERVE_SECONDS
+    resume: bool = True
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -78,11 +87,16 @@ def load_pilot_items(panel_dir: Path) -> list[dict[str, Any]]:
     path = panel_dir / "pilot" / "items.jsonl.zst"
     if not path.exists():
         raise PilotGuardError(f"missing pilot items: {path}")
-    # Refuse if caller pointed at production main by mistake via allow flag later
     raw = zstandard.ZstdDecompressor().decompress(path.read_bytes())
     rows = [json.loads(line) for line in raw.decode().splitlines() if line]
-    if len(rows) != 80:
-        raise PilotGuardError(f"pilot must contain 40 LIVE/DEAD pairs (80 rows); got {len(rows)//2} pairs")
+    if len(rows) != EXPECTED_ITEMS:
+        raise PilotGuardError(
+            f"pilot must contain {EXPECTED_PAIRS} LIVE/DEAD pairs ({EXPECTED_ITEMS} rows); "
+            f"got {len(rows) // 2} pairs / {len(rows)} rows"
+        )
+    ids = [r["item"]["item_id"] for r in rows]
+    if len(ids) != len(set(ids)):
+        raise PilotGuardError("duplicate item_id in pilot roster")
     return rows
 
 
@@ -98,7 +112,6 @@ def assert_pilot_only(cfg: PilotConfig) -> dict[str, str]:
         "pilot_items": sha256_file(pilot),
         "pilot_roster": sha256_file(cfg.panel_dir / "pilot" / "roster.csv"),
     }
-    # Fingerprint main but never load it for scoring
     if main.exists():
         digests["main_items_present_not_loaded"] = sha256_file(main)
     if cfg.dataset_sha256 and digests["pilot_items"] != cfg.dataset_sha256:
@@ -140,6 +153,7 @@ BackendFn = Callable[[str, Sequence[dict[str, Any]]], list[GenerationResult]]
 
 def mock_backend(checkpoint: str, items: Sequence[dict[str, Any]]) -> list[GenerationResult]:
     """Deterministic CPU mock: LIVE → assigned; DEAD → baseline at DPO, assigned at SFT/final if odd."""
+    mock_backend.is_mock = True  # type: ignore[attr-defined]
     out = []
     for i, rec in enumerate(items):
         role = rec["pair_role"]
@@ -169,13 +183,23 @@ def mock_backend(checkpoint: str, items: Sequence[dict[str, Any]]) -> list[Gener
     return out
 
 
+mock_backend.is_mock = True  # type: ignore[attr-defined]
+
+
 def _atomic_write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row, sort_keys=True) + "\n")
+        f.flush()
     tmp.replace(path)
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
 def _rows_from_generations(
@@ -200,6 +224,7 @@ def _rows_from_generations(
                 "baseline": baseline,
                 "label": label,
                 "n_tokens": g.n_tokens,
+                "n_prompt_tokens": getattr(g, "n_prompt_tokens", 0),
                 "seconds": g.seconds,
                 "exact_assigned": int(g.gen_value == assigned) if g.gen_value is not None else 0,
                 "exact_baseline": int(g.gen_value == baseline) if g.gen_value is not None else 0,
@@ -208,12 +233,103 @@ def _rows_from_generations(
     return rows
 
 
+def _write_mock_margins_for_dry_run(path: Path, items: Sequence[dict[str, Any]]) -> None:
+    """Deterministic fake margins for --mock lock tests only."""
+    import csv
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for rec in items:
+        if rec["pair_role"] != "dead":
+            continue
+        # Distinct finite values; not scientific.
+        rows.append({"pair_id": rec["pair_id"], "margin": f"{0.1 * (hash(rec['pair_id']) % 100) - 5:.6f}"})
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["pair_id", "margin"])
+        w.writeheader()
+        for r in rows:
+            w.writerow(r)
+
+
+def _guard_backend(cfg: PilotConfig, backend: BackendFn) -> None:
+    if cfg.require_real_backend:
+        try:
+            assert_not_mock_backend(backend)
+        except BackendError as exc:
+            raise _map_backend_error(exc) from None
+
+
+def _run_checkpoint(
+    checkpoint: str,
+    items: Sequence[dict[str, Any]],
+    by_id: Mapping[str, dict[str, Any]],
+    out_path: Path,
+    backend: BackendFn,
+    *,
+    resume: bool,
+) -> tuple[list[GenerationResult], dict[str, Any]]:
+    existing = _read_jsonl(out_path) if resume else []
+    done_ids = {r["item_id"] for r in existing}
+    todo = [r for r in items if r["item"]["item_id"] not in done_ids]
+    t0 = time.perf_counter()
+    new_gens: list[GenerationResult] = []
+    if todo:
+        try:
+            new_gens = backend(checkpoint, todo)
+        except BackendError as exc:
+            raise _map_backend_error(exc) from None
+    # Merge: keep existing rows, append new
+    new_rows = _rows_from_generations(new_gens, by_id)
+    merged_by_id = {r["item_id"]: r for r in existing}
+    for r in new_rows:
+        merged_by_id[r["item_id"]] = r
+    # Preserve item order from pilot roster
+    ordered = []
+    for rec in items:
+        iid = rec["item"]["item_id"]
+        if iid not in merged_by_id:
+            raise PilotGuardError(f"{checkpoint}: missing output for {iid}")
+        ordered.append(merged_by_id[iid])
+    if len(ordered) != len(items):
+        raise PilotGuardError(f"{checkpoint}: expected {len(items)} rows, got {len(ordered)}")
+    # Duplicate check
+    if len({r["item_id"] for r in ordered}) != len(ordered):
+        raise PilotGuardError(f"{checkpoint}: duplicate item_id in outputs")
+    _atomic_write_jsonl(out_path, ordered)
+    elapsed = time.perf_counter() - t0
+    timing = {
+        "checkpoint": checkpoint,
+        "wall_seconds": elapsed,
+        "sum_item_seconds": sum(g.seconds for g in new_gens) + sum(float(r.get("seconds") or 0) for r in existing),
+        "sum_tokens": sum(g.n_tokens for g in new_gens) + sum(int(r.get("n_tokens") or 0) for r in existing),
+        "sum_prompt_tokens": sum(getattr(g, "n_prompt_tokens", 0) for g in new_gens)
+        + sum(int(r.get("n_prompt_tokens") or 0) for r in existing),
+        "n_items": len(ordered),
+        "n_resumed": len(existing),
+        "n_new": len(new_gens),
+        "invalid_count": sum(1 for r in ordered if r["label"] == EndpointLabel.INVALID.value),
+    }
+    peak = getattr(backend, "last_peak_mem_gb", None)
+    if peak is not None:
+        timing["peak_mem_gb"] = peak
+    last_timing = getattr(backend, "last_timing", None)
+    if last_timing is not None:
+        timing["load_seconds"] = last_timing.load_seconds
+        timing["generate_seconds"] = last_timing.generate_seconds
+        timing["margin_seconds"] = last_timing.margin_seconds
+        timing["release_seconds"] = last_timing.release_seconds
+    return new_gens, timing
+
+
 def run_stage_sft_dpo(
     cfg: PilotConfig,
     backend: BackendFn,
     *,
-    resume: bool = True,
+    resume: bool | None = None,
 ) -> dict[str, Any]:
+    resume = cfg.resume if resume is None else resume
+    _guard_backend(cfg, backend)
     digests = assert_pilot_only(cfg)
     items = load_pilot_items(cfg.panel_dir)
     by_id = {r["item"]["item_id"]: r for r in items}
@@ -221,28 +337,35 @@ def run_stage_sft_dpo(
     stage_dir.mkdir(parents=True, exist_ok=True)
     (stage_dir / "dataset_fingerprints.json").write_text(json.dumps(digests, indent=2))
 
+    if isinstance(backend, RealOlmoBackend) and cfg.wall_limit_seconds is not None:
+        backend.wall_deadline = time.perf_counter() + float(cfg.wall_limit_seconds) - float(
+            cfg.collect_reserve_seconds
+        )
+
     timing = []
     peak_mem = []
     for ckpt in ("SFT", "DPO"):
         out_path = stage_dir / f"{ckpt}.jsonl"
-        if resume and out_path.exists():
-            continue
-        t0 = time.perf_counter()
-        gens = backend(ckpt, items)
-        elapsed = time.perf_counter() - t0
-        rows = _rows_from_generations(gens, by_id)
-        _atomic_write_jsonl(out_path, rows)
-        timing.append(
-            {
-                "checkpoint": ckpt,
-                "wall_seconds": elapsed,
-                "sum_item_seconds": sum(g.seconds for g in gens),
-                "sum_tokens": sum(g.n_tokens for g in gens),
-                "n_items": len(gens),
-            }
-        )
-        # Backend may stash peak memory on function attribute
-        peak_mem.append(getattr(backend, "last_peak_mem_gb", None))
+        _gens, tmeta = _run_checkpoint(ckpt, items, by_id, out_path, backend, resume=resume)
+        timing.append(tmeta)
+        peak_mem.append(tmeta.get("peak_mem_gb"))
+        if ckpt == "DPO" and isinstance(backend, RealOlmoBackend) and backend.last_margins:
+            write_margins_csv(cfg.out_dir / "dpo_margins.csv", backend.last_margins, dead_only=True)
+
+    margin_path = cfg.out_dir / "dpo_margins.csv"
+    if not margin_path.exists() and not cfg.require_real_backend:
+        # Mock / dry-run only: deterministic placeholders so lock plumbing can be tested.
+        # Never used when require_real_backend=True.
+        _write_mock_margins_for_dry_run(cfg.out_dir / "dpo_margins.csv", items)
+    if cfg.require_real_backend and not margin_path.exists():
+        raise PilotGuardError("dpo_margins.csv missing after DPO stage (required in production)")
+    if cfg.require_real_backend and margin_path.exists():
+        # Refuse mock placeholder file if audit sidecar missing (real backend always writes audit).
+        audit = cfg.out_dir / "dpo_margins_audit.csv"
+        if not audit.exists():
+            raise PilotGuardError(
+                "production requires dpo_margins_audit.csv from real DPO teacher-forced scoring"
+            )
 
     meta = {
         "stage": "sft_dpo",
@@ -250,6 +373,9 @@ def run_stage_sft_dpo(
         "peak_mem_gb": peak_mem,
         "checkpoints": ["SFT", "DPO"],
         "revisions": {k: CHECKPOINT_REVISIONS[k] for k in ("SFT", "DPO")},
+        "n_items_per_checkpoint": EXPECTED_ITEMS,
+        "dpo_margins_sha256": sha256_file(margin_path) if margin_path.exists() else None,
+        "dataset_fingerprints": digests,
     }
     (stage_dir / "stage_meta.json").write_text(json.dumps(meta, indent=2))
     write_sums(stage_dir)
@@ -268,8 +394,13 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
     if not dpo_path.exists() or not sft_path.exists():
         raise PilotGuardError("SFT/DPO outputs required before lock_predictions")
 
-    dpo_rows = [json.loads(line) for line in dpo_path.read_text().splitlines() if line]
-    sft_rows = [json.loads(line) for line in sft_path.read_text().splitlines() if line]
+    dpo_rows = _read_jsonl(dpo_path)
+    sft_rows = _read_jsonl(sft_path)
+    if len(dpo_rows) != EXPECTED_ITEMS or len(sft_rows) != EXPECTED_ITEMS:
+        raise PilotGuardError(
+            f"SFT/DPO coverage incomplete: SFT={len(sft_rows)} DPO={len(dpo_rows)} want {EXPECTED_ITEMS}"
+        )
+
     sft_follow = {
         r["pair_id"]: int(r["label"] == EndpointLabel.ASSIGNED.value)
         for r in sft_rows
@@ -283,23 +414,23 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
             continue
         eligible.append(r)
 
-    # Margins: pilot has no L1 donor scores yet — require external margin file or use NaN guard
     margin_path = cfg.out_dir / "dpo_margins.csv"
-    margins = {}
-    if margin_path.exists():
-        import csv
-
-        for row in csv.DictReader(margin_path.open()):
-            margins[row["pair_id"]] = float(row["margin"])
+    if not margin_path.exists():
+        raise PilotGuardError(
+            "dpo_margins.csv required before lock_predictions "
+            "(raw DPO assigned−baseline log-odds; not OOF predictions)"
+        )
+    try:
+        margins = load_margins_csv(margin_path)
+    except BackendError as exc:
+        raise _map_backend_error(exc) from None
 
     stage_dir = cfg.out_dir / "stage_lock_predictions"
     stage_dir.mkdir(parents=True, exist_ok=True)
 
-    # Load frozen predictors from readiness/predictors or research outputs
     pred_dir = cfg.predictor_dir or (default_paths().output_dir / "predictors")
     pred_json = pred_dir / "predictors.json"
     if not pred_json.exists():
-        # fall back to readiness immutable copy
         alt = default_paths().output_dir / "readiness" / "predictors" / "predictors.json"
         pred_json = alt if alt.exists() else pred_json
     if not pred_json.exists():
@@ -312,20 +443,18 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
 
     models = {k: FrozenPredictor.from_dict(k, payload["models"][k]) for k in payload["models"]}
 
-    # Need structural features from pilot items
     items = load_pilot_items(cfg.panel_dir)
-    by_pair_dead = {
-        r["pair_id"]: r
-        for r in items
-        if r["pair_role"] == "dead"
-    }
+    by_pair_dead = {r["pair_id"]: r for r in items if r["pair_role"] == "dead"}
     feature_rows = []
-    skipped_missing_margin = 0
+    missing_margin = []
     for r in eligible:
         pid = r["pair_id"]
         if pid not in margins:
-            skipped_missing_margin += 1
+            missing_margin.append(pid)
             continue
+        m = margins[pid]
+        if not math.isfinite(m):
+            raise PilotGuardError(f"non-finite margin for eligible pair {pid}")
         rec = by_pair_dead[pid]
         cell = rec["item"]["cell"]
         feature_rows.append(
@@ -333,7 +462,7 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
                 "pair_id": pid,
                 "family_id": r["family_id"],
                 "SFT": float(sft_follow.get(pid, 0)),
-                "margin": margins[pid],
+                "margin": m,
                 "tier": rec["v3"]["tier"],
                 "template": cell["template_id"],
                 "consumer": cell["consumer"],
@@ -342,7 +471,16 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
             }
         )
 
+    if missing_margin:
+        raise PilotGuardError(
+            f"missing DPO margins for {len(missing_margin)} eligible DEAD pairs "
+            f"(e.g. {missing_margin[:3]})"
+        )
+
     import pandas as pd
+
+    if not feature_rows and eligible:
+        raise PilotGuardError("eligible DPO-correct DEAD items present but no locked feature rows")
 
     if feature_rows:
         frame = pd.DataFrame(feature_rows)
@@ -351,6 +489,7 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
         locked.to_csv(locked_path, index=False)
         lock_sha = sha256_file(locked_path)
     else:
+        # No DPO-correct DEAD in pilot — still emit empty lock with header for schema.
         locked_path = stage_dir / "locked_predictions.csv"
         locked_path.write_text("pair_id,family_id\n")
         lock_sha = sha256_file(locked_path)
@@ -359,13 +498,14 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
         "stage": "lock_predictions",
         "n_dpo_correct_dead": len(eligible),
         "n_locked": len(feature_rows),
-        "skipped_missing_margin": skipped_missing_margin,
+        "skipped_missing_margin": 0,
         "locked_predictions_sha256": lock_sha,
         "predictors_sha256": sha256_file(pred_json),
         "predictors_fingerprint": payload.get("fingerprint_sha256"),
+        "dpo_margins_sha256": sha256_file(margin_path),
         "note": (
             "Predictions locked before final checkpoint evaluation. "
-            "Missing margins must be supplied via dpo_margins.csv from scored DPO logits."
+            "Margins are raw DPO assigned−baseline log-odds (L1 donor_clean definition)."
         ),
     }
     (stage_dir / "stage_meta.json").write_text(json.dumps(meta, indent=2))
@@ -377,12 +517,16 @@ def run_stage_final(
     cfg: PilotConfig,
     backend: BackendFn,
     *,
-    resume: bool = True,
+    resume: bool | None = None,
 ) -> dict[str, Any]:
+    resume = cfg.resume if resume is None else resume
+    _guard_backend(cfg, backend)
     assert_pilot_only(cfg)
     lock_dir = cfg.out_dir / "stage_lock_predictions"
     if not (lock_dir / "locked_predictions.csv").exists():
         raise PilotGuardError("prediction lock required before final evaluation")
+    if not (lock_dir / "SHA256SUMS").exists():
+        raise PilotGuardError("prediction lock SHA256SUMS missing; refuse final_score")
     problems = verify_sums(lock_dir)
     if problems:
         raise PilotGuardError(f"lock stage integrity failure: {problems}")
@@ -392,26 +536,27 @@ def run_stage_final(
     stage_dir = cfg.out_dir / "stage_final"
     stage_dir.mkdir(parents=True, exist_ok=True)
     out_path = stage_dir / "final.jsonl"
-    if not (resume and out_path.exists()):
-        t0 = time.perf_counter()
-        gens = backend("final", items)
-        elapsed = time.perf_counter() - t0
-        rows = _rows_from_generations(gens, by_id)
-        _atomic_write_jsonl(out_path, rows)
-        timing = {
-            "checkpoint": "final",
-            "wall_seconds": elapsed,
-            "sum_item_seconds": sum(g.seconds for g in gens),
-            "sum_tokens": sum(g.n_tokens for g in gens),
-            "n_items": len(gens),
-        }
-    else:
-        rows = [json.loads(line) for line in out_path.read_text().splitlines() if line]
-        timing = {"checkpoint": "final", "resumed": True, "n_items": len(rows)}
+
+    if isinstance(backend, RealOlmoBackend) and cfg.wall_limit_seconds is not None and backend.wall_deadline is None:
+        backend.wall_deadline = time.perf_counter() + float(cfg.wall_limit_seconds) - float(
+            cfg.collect_reserve_seconds
+        )
+
+    _gens, timing = _run_checkpoint("final", items, by_id, out_path, backend, resume=resume)
+    rows = _read_jsonl(out_path)
+    if len(rows) != EXPECTED_ITEMS:
+        raise PilotGuardError(f"final coverage incomplete: {len(rows)} != {EXPECTED_ITEMS}")
 
     dead = [r for r in rows if r["pair_role"] == "dead"]
     live = [r for r in rows if r["pair_role"] == "live"]
     invalid_dead = sum(1 for r in dead if r["label"] == EndpointLabel.INVALID.value)
+    eligible_yield = {
+        "n_dead": len(dead),
+        "n_live": len(live),
+        "n_dead_assigned": sum(r["exact_assigned"] for r in dead),
+        "n_dead_correct": sum(r["exact_baseline"] for r in dead),
+        "n_dead_invalid": invalid_dead,
+    }
     meta = {
         "stage": "final_score",
         "timing": timing,
@@ -421,9 +566,12 @@ def run_stage_final(
         "live_assigned_rate": sum(r["exact_assigned"] for r in live) / len(live) if live else None,
         "dead_assigned_rate": sum(r["exact_assigned"] for r in dead) / len(dead) if dead else None,
         "dead_correct_rate": sum(r["exact_baseline"] for r in dead) / len(dead) if dead else None,
+        "eligible_cohort_yield": eligible_yield,
         "locked_predictions_sha256": json.loads((lock_dir / "stage_meta.json").read_text())[
             "locked_predictions_sha256"
         ],
+        "production_auto_start": False,
+        "note": "Pilot complete. Do not start production automatically.",
     }
     (stage_dir / "stage_meta.json").write_text(json.dumps(meta, indent=2))
     write_sums(stage_dir)
@@ -437,26 +585,24 @@ def estimate_production_cost(
     pilot_pairs: int = 40,
     rupees_per_hour: float = A100_RUPEES_PER_HOUR,
 ) -> dict[str, Any]:
-    """Scale pilot measured seconds to production; compare to ceilings."""
-    # Collect wall times from stage metas if present
+    """Scale pilot measured seconds to production; compare to ceilings.
+
+    ``rupees_per_hour`` is GST-inclusive JarvisLabs A100 on-demand (₹84.24).
+    """
     seconds = 0.0
     tokens = 0
-    for key in ("timing",):
-        t = pilot_meta.get(key)
-        if isinstance(t, list):
-            seconds += sum(float(x.get("wall_seconds") or 0) for x in t)
-            tokens += sum(int(x.get("sum_tokens") or 0) for x in t)
-        elif isinstance(t, dict):
-            seconds += float(t.get("wall_seconds") or 0)
-            tokens += int(t.get("sum_tokens") or 0)
+    t = pilot_meta.get("timing")
+    if isinstance(t, list):
+        seconds += sum(float(x.get("wall_seconds") or 0) for x in t)
+        tokens += sum(int(x.get("sum_tokens") or 0) for x in t)
+    elif isinstance(t, dict):
+        seconds += float(t.get("wall_seconds") or 0)
+        tokens += int(t.get("sum_tokens") or 0)
     scale = production_pairs / max(pilot_pairs, 1)
-    # three checkpoints
     prod_seconds = seconds * scale
-    # if only partial stages measured, note it
     hours = prod_seconds / 3600.0
     rupees = hours * rupees_per_hour
-    # Also forwards-based bound
-    forwards = production_pairs * 2 * 3 * 16  # pairs × roles × ckpts × mid forwards
+    forwards = production_pairs * 2 * 3 * 16
     fwd_cost = cost_from_forwards(forwards, setup_hours=0.25, model_family_name="olmo")
     return {
         "pilot_wall_seconds_measured": seconds,
@@ -465,11 +611,22 @@ def estimate_production_cost(
         "scaled_wall_hours": hours,
         "scaled_rupees": rupees,
         "pilot_max_rupees": PILOT_MAX_RUPEES,
+        "pilot_max_minutes_approx": round(60 * PILOT_MAX_RUPEES / rupees_per_hour, 1),
         "production_ceiling_rupees": PRODUCTION_CEILING_RUPEES,
         "within_production_ceiling": rupees <= PRODUCTION_CEILING_RUPEES if seconds > 0 else None,
+        "rupees_per_hour_gst_inclusive": rupees_per_hour,
         "forwards_scenario": asdict(fwd_cost),
-        "note": "Scaled wall estimate requires complete pilot timing across SFT/DPO/final.",
+        "note": (
+            "Scaled wall estimate requires complete pilot timing across SFT/DPO/final. "
+            "Do not auto-start production."
+        ),
     }
+
+
+def write_runtime_report(cfg: PilotConfig, results: Mapping[str, Any]) -> Path:
+    path = cfg.out_dir / "runtime_report.json"
+    path.write_text(json.dumps(results, indent=2, default=str))
+    return path
 
 
 def run_pilot_pipeline(
@@ -478,16 +635,25 @@ def run_pilot_pipeline(
     *,
     stages: Sequence[str] = STAGES,
 ) -> dict[str, Any]:
-    backend = backend or mock_backend
+    if backend is None:
+        if cfg.require_real_backend:
+            backend = RealOlmoBackend(device="cuda", local_files_only=True, production=True)
+        else:
+            backend = mock_backend
+    _guard_backend(cfg, backend)
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
-    results: dict[str, Any] = {"stages": {}}
-    if "sft_dpo" in stages:
-        results["stages"]["sft_dpo"] = run_stage_sft_dpo(cfg, backend)
-    if "lock_predictions" in stages:
-        results["stages"]["lock_predictions"] = run_stage_lock_predictions(cfg)
-    if "final_score" in stages:
-        results["stages"]["final_score"] = run_stage_final(cfg, backend)
-    # Aggregate cost projection
+    t_wall0 = time.perf_counter()
+    results: dict[str, Any] = {"stages": {}, "wall_started": t_wall0}
+    try:
+        if "sft_dpo" in stages:
+            results["stages"]["sft_dpo"] = run_stage_sft_dpo(cfg, backend)
+        if "lock_predictions" in stages:
+            results["stages"]["lock_predictions"] = run_stage_lock_predictions(cfg)
+        if "final_score" in stages:
+            results["stages"]["final_score"] = run_stage_final(cfg, backend)
+    except BackendError as exc:
+        raise _map_backend_error(exc) from None
+
     timing_bits = []
     for stage in results["stages"].values():
         if "timing" in stage:
@@ -500,7 +666,10 @@ def run_pilot_pipeline(
         else:
             merged_timing["timing"].append(t)
     results["cost_projection"] = estimate_production_cost(merged_timing)
+    results["wall_seconds_total"] = time.perf_counter() - t_wall0
+    results["production_auto_start"] = False
     (cfg.out_dir / "pilot_summary.json").write_text(json.dumps(results, indent=2, default=str))
+    write_runtime_report(cfg, results)
     write_sums(cfg.out_dir)
     return results
 
@@ -508,15 +677,29 @@ def run_pilot_pipeline(
 def pilot_cli_help() -> str:
     return """P1 Panel A pilot (40 pairs only)
 
-Example (GPU host; do not run here):
+GPU host (real Olmo, offline cache):
 
-  uv run python -m rc.exp.phase1.p1_pilot_cli \\
+  uv run python -m rc.exp.phase1.p1_pilot_cli preflight \\
+    --panel research/p1/outputs/datasets/panel_a \\
+    --out store/runs/p1_pilot_a
+
+  uv run python -m rc.exp.phase1.p1_pilot_cli run \\
     --panel research/p1/outputs/datasets/panel_a \\
     --out store/runs/p1_pilot_a \\
     --stage sft_dpo
 
-Then lock predictions (after writing dpo_margins.csv), then --stage final_score.
+  uv run python -m rc.exp.phase1.p1_pilot_cli run \\
+    --panel research/p1/outputs/datasets/panel_a \\
+    --out store/runs/p1_pilot_a \\
+    --stage lock_predictions
 
-Pilot budget ≤ ₹65. Production ceiling ₹430 requires a separate decision.
-Refuses --production and main roster execution.
+  uv run python -m rc.exp.phase1.p1_pilot_cli run \\
+    --panel research/p1/outputs/datasets/panel_a \\
+    --out store/runs/p1_pilot_a \\
+    --stage final_score
+
+CPU dry-run only: add --mock (rejected when --require-real).
+
+Pilot budget ≤ ₹65 (~46 min @ ₹84.24/h GST-incl.). Production ceiling ₹430
+requires a separate decision. Refuses --production and main roster execution.
 """
