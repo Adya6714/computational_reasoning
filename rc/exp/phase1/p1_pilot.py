@@ -84,6 +84,13 @@ class PilotConfig:
     # Absolute unix timestamps for the whole session (startup→collection). Prefer these.
     session_deadline_unix: float | None = None
     inference_deadline_unix: float | None = None
+    # Roster mode: pilot entrypoints keep mode="pilot". Production uses a separate CLI
+    # that sets mode="production" with expected_items=2000 — pilot guards stay intact.
+    mode: str = "pilot"
+    expected_pairs: int = EXPECTED_PAIRS
+    expected_items: int = EXPECTED_ITEMS
+    summary_name: str = SUMMARY_NAME
+    runtime_name: str = RUNTIME_NAME
 
 
 def write_global_deadline(
@@ -170,8 +177,13 @@ def perf_deadline_from_unix(deadline_unix: float | None) -> float | None:
     return time.perf_counter() + remaining
 
 
-def load_prior_summary(out_dir: Path) -> dict[str, Any]:
-    path = Path(out_dir) / SUMMARY_NAME
+def load_prior_summary(out_dir: Path, *, summary_name: str = SUMMARY_NAME) -> dict[str, Any]:
+    path = Path(out_dir) / summary_name
+    if not path.exists():
+        # Fall back to the other mode's summary name for resume diagnostics only.
+        alt = "production_summary.json" if summary_name == SUMMARY_NAME else SUMMARY_NAME
+        alt_path = Path(out_dir) / alt
+        path = alt_path if alt_path.exists() else path
     if not path.exists():
         return {"stages": {}}
     try:
@@ -219,15 +231,23 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def load_pilot_items(panel_dir: Path) -> list[dict[str, Any]]:
+def load_pilot_items(
+    panel_dir: Path,
+    *,
+    expected_items: int | None = None,
+    expected_pairs: int | None = None,
+) -> list[dict[str, Any]]:
+    # Resolve module globals at call time so tests can monkeypatch EXPECTED_*.
+    exp_items = EXPECTED_ITEMS if expected_items is None else int(expected_items)
+    exp_pairs = EXPECTED_PAIRS if expected_pairs is None else int(expected_pairs)
     path = panel_dir / "pilot" / "items.jsonl.zst"
     if not path.exists():
         raise PilotGuardError(f"missing pilot items: {path}")
     raw = zstandard.ZstdDecompressor().decompress(path.read_bytes())
     rows = [json.loads(line) for line in raw.decode().splitlines() if line]
-    if len(rows) != EXPECTED_ITEMS:
+    if len(rows) != exp_items:
         raise PilotGuardError(
-            f"pilot must contain {EXPECTED_PAIRS} LIVE/DEAD pairs ({EXPECTED_ITEMS} rows); "
+            f"pilot must contain {exp_pairs} LIVE/DEAD pairs ({exp_items} rows); "
             f"got {len(rows) // 2} pairs / {len(rows)} rows"
         )
     ids = [r["item"]["item_id"] for r in rows]
@@ -238,6 +258,8 @@ def load_pilot_items(panel_dir: Path) -> list[dict[str, Any]]:
 
 def assert_pilot_only(cfg: PilotConfig) -> dict[str, str]:
     """Hard-stop production execution through the pilot entrypoint."""
+    if cfg.mode != "pilot":
+        raise PilotGuardError(f"assert_pilot_only called with mode={cfg.mode!r}")
     if cfg.allow_production:
         raise PilotGuardError("pilot entrypoint refuses allow_production=True")
     main = cfg.panel_dir / "main" / "items.jsonl.zst"
@@ -253,6 +275,34 @@ def assert_pilot_only(cfg: PilotConfig) -> dict[str, str]:
     if cfg.dataset_sha256 and digests["pilot_items"] != cfg.dataset_sha256:
         raise PilotGuardError("pilot dataset SHA256 mismatch vs locked config")
     return digests
+
+
+def _expected_counts(cfg: PilotConfig) -> tuple[int, int]:
+    """Return (pairs, items). Pilot mode reads module globals (monkeypatch-friendly)."""
+    if cfg.mode == "production":
+        return int(cfg.expected_pairs), int(cfg.expected_items)
+    return EXPECTED_PAIRS, EXPECTED_ITEMS
+
+
+def _assert_dataset(cfg: PilotConfig) -> dict[str, str]:
+    if cfg.mode == "production":
+        from rc.exp.phase1.p1_production import assert_production_dataset
+
+        return assert_production_dataset(cfg)
+    return assert_pilot_only(cfg)
+
+
+def _load_items(cfg: PilotConfig) -> list[dict[str, Any]]:
+    pairs, items = _expected_counts(cfg)
+    if cfg.mode == "production":
+        from rc.exp.phase1.p1_production import load_main_items
+
+        return load_main_items(
+            cfg.panel_dir,
+            expected_items=items,
+            expected_pairs=pairs,
+        )
+    return load_pilot_items(cfg.panel_dir, expected_items=items, expected_pairs=pairs)
 
 
 def write_sums(directory: Path) -> Path:
@@ -468,8 +518,8 @@ def run_stage_sft_dpo(
     bind_deadlines(cfg)
     assert_inference_deadline(cfg, starting="sft_dpo")
     _guard_backend(cfg, backend)
-    digests = assert_pilot_only(cfg)
-    items = load_pilot_items(cfg.panel_dir)
+    digests = _assert_dataset(cfg)
+    items = _load_items(cfg)
     by_id = {r["item"]["item_id"]: r for r in items}
     stage_dir = cfg.out_dir / "stage_sft_dpo"
     stage_dir.mkdir(parents=True, exist_ok=True)
@@ -515,7 +565,8 @@ def run_stage_sft_dpo(
         "peak_mem_gb": peak_mem,
         "checkpoints": ["SFT", "DPO"],
         "revisions": {k: CHECKPOINT_REVISIONS[k] for k in ("SFT", "DPO")},
-        "n_items_per_checkpoint": EXPECTED_ITEMS,
+        "n_items_per_checkpoint": _expected_counts(cfg)[1],
+        "mode": cfg.mode,
         "dpo_margins_sha256": sha256_file(margin_path) if margin_path.exists() else None,
         "dataset_fingerprints": digests,
     }
@@ -530,7 +581,7 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
     # Lock is CPU-only and may run inside the collect reserve window.
     if cfg.session_deadline_unix is not None and time.time() > float(cfg.session_deadline_unix):
         raise PilotGuardError("session deadline exceeded before lock_predictions; partial outputs preserved")
-    assert_pilot_only(cfg)
+    _assert_dataset(cfg)
     stage_prev = cfg.out_dir / "stage_sft_dpo"
     problems = verify_sums(stage_prev)
     if problems:
@@ -542,9 +593,10 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
 
     dpo_rows = _read_jsonl(dpo_path)
     sft_rows = _read_jsonl(sft_path)
-    if len(dpo_rows) != EXPECTED_ITEMS or len(sft_rows) != EXPECTED_ITEMS:
+    want = _expected_counts(cfg)[1]
+    if len(dpo_rows) != want or len(sft_rows) != want:
         raise PilotGuardError(
-            f"SFT/DPO coverage incomplete: SFT={len(sft_rows)} DPO={len(dpo_rows)} want {EXPECTED_ITEMS}"
+            f"SFT/DPO coverage incomplete: SFT={len(sft_rows)} DPO={len(dpo_rows)} want {want}"
         )
 
     sft_follow = {
@@ -589,7 +641,7 @@ def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
 
     models = {k: FrozenPredictor.from_dict(k, payload["models"][k]) for k in payload["models"]}
 
-    items = load_pilot_items(cfg.panel_dir)
+    items = _load_items(cfg)
     by_pair_dead = {r["pair_id"]: r for r in items if r["pair_role"] == "dead"}
     feature_rows = []
     missing_margin = []
@@ -669,7 +721,7 @@ def run_stage_final(
     bind_deadlines(cfg)
     assert_inference_deadline(cfg, starting="final_score")
     _guard_backend(cfg, backend)
-    assert_pilot_only(cfg)
+    _assert_dataset(cfg)
     lock_dir = cfg.out_dir / "stage_lock_predictions"
     if not (lock_dir / "locked_predictions.csv").exists():
         raise PilotGuardError("prediction lock required before final evaluation")
@@ -679,7 +731,7 @@ def run_stage_final(
     if problems:
         raise PilotGuardError(f"lock stage integrity failure: {problems}")
 
-    items = load_pilot_items(cfg.panel_dir)
+    items = _load_items(cfg)
     by_id = {r["item"]["item_id"]: r for r in items}
     stage_dir = cfg.out_dir / "stage_final"
     stage_dir.mkdir(parents=True, exist_ok=True)
@@ -694,8 +746,9 @@ def run_stage_final(
         write_sums(stage_dir)
         raise
     rows = _read_jsonl(out_path)
-    if len(rows) != EXPECTED_ITEMS:
-        raise PilotGuardError(f"final coverage incomplete: {len(rows)} != {EXPECTED_ITEMS}")
+    want = _expected_counts(cfg)[1]
+    if len(rows) != want:
+        raise PilotGuardError(f"final coverage incomplete: {len(rows)} != {want}")
 
     dead = [r for r in rows if r["pair_role"] == "dead"]
     live = [r for r in rows if r["pair_role"] == "live"]
@@ -707,6 +760,11 @@ def run_stage_final(
         "n_dead_correct": sum(r["exact_baseline"] for r in dead),
         "n_dead_invalid": invalid_dead,
     }
+    done_note = (
+        "Production Panel A complete. Pilot remains excluded from production analyses."
+        if cfg.mode == "production"
+        else "Pilot complete. Do not start production automatically."
+    )
     meta = {
         "stage": "final_score",
         "timing": timing,
@@ -721,7 +779,8 @@ def run_stage_final(
             "locked_predictions_sha256"
         ],
         "production_auto_start": False,
-        "note": "Pilot complete. Do not start production automatically.",
+        "mode": cfg.mode,
+        "note": done_note,
     }
     (stage_dir / "stage_meta.json").write_text(json.dumps(meta, indent=2))
     write_sums(stage_dir)
@@ -820,14 +879,14 @@ def estimate_production_cost(
 
 
 def write_runtime_report(cfg: PilotConfig, results: Mapping[str, Any]) -> Path:
-    path = cfg.out_dir / RUNTIME_NAME
+    path = cfg.out_dir / cfg.runtime_name
     path.write_text(json.dumps(results, indent=2, default=str))
     return path
 
 
 def accumulate_and_write_reports(cfg: PilotConfig, results: dict[str, Any]) -> dict[str, Any]:
-    """Merge this invocation into durable pilot_summary / runtime_report (no clobber)."""
-    prior = load_prior_summary(cfg.out_dir)
+    """Merge this invocation into durable summary / runtime_report (no clobber)."""
+    prior = load_prior_summary(cfg.out_dir, summary_name=cfg.summary_name)
     merged_stages = dict(prior.get("stages") or {})
     merged_stages.update(results.get("stages") or {})
     results["stages"] = merged_stages
@@ -840,10 +899,11 @@ def accumulate_and_write_reports(cfg: PilotConfig, results: dict[str, Any]) -> d
         results["seconds_to_inference_deadline"] = float(deadline["inference_deadline_unix"]) - time.time()
         results["seconds_to_session_deadline"] = float(deadline["session_deadline_unix"]) - time.time()
     results["production_auto_start"] = False
+    results["mode"] = cfg.mode
     # Preserve earliest wall_started_unix if present
     if "wall_started_unix" not in results and prior.get("wall_started_unix") is not None:
         results["wall_started_unix"] = prior["wall_started_unix"]
-    (cfg.out_dir / SUMMARY_NAME).write_text(json.dumps(results, indent=2, default=str))
+    (cfg.out_dir / cfg.summary_name).write_text(json.dumps(results, indent=2, default=str))
     write_runtime_report(cfg, results)
     write_sums(cfg.out_dir)
     return results

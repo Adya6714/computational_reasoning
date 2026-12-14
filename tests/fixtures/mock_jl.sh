@@ -162,25 +162,25 @@ PY
       rm -rf "$stage"
       mkdir -p "$stage/stage_sft_dpo" "$stage/stage_lock_predictions" "$stage/stage_final" "$stage/STATE" "$stage/logs"
       echo '{}' > "$stage/pilot_summary.json"
+      echo '{}' > "$stage/production_summary.json"
       echo '{}' > "$stage/runtime_report.json"
       echo 'pair_id,margin' > "$stage/dpo_margins.csv"
       echo 'x' > "$stage/stage_sft_dpo/SFT.jsonl"
       echo 'x' > "$stage/stage_sft_dpo/DPO.jsonl"
       echo 'pair_id,family_id' > "$stage/stage_lock_predictions/locked_predictions.csv"
       echo 'x' > "$stage/stage_final/final.jsonl"
-      if [[ -f "$DIR/corrupt_archive" ]]; then
-        echo "not-a-gzip" > "$DIR/remote/p1_pilot_results.tar.gz"
-      else
-        tar -czf "$DIR/remote/p1_pilot_results.tar.gz" -C "$stage" .
-      fi
-      (
-        cd "$DIR/remote"
-        shasum -a 256 p1_pilot_results.tar.gz | awk '{print $1"  p1_pilot_results.tar.gz"}' > p1_pilot_results.tar.gz.sha256
-      )
-      if [[ -f "$DIR/corrupt_archive" ]]; then
-        # Keep checksum pointing at different bytes to fail verify
-        echo "0000000000000000000000000000000000000000000000000000000000000000  p1_pilot_results.tar.gz" > "$DIR/remote/p1_pilot_results.tar.gz.sha256"
-      fi
+      for aname in p1_pilot_results.tar.gz p1_panel_a_results.tar.gz; do
+        if [[ -f "$DIR/corrupt_archive" ]]; then
+          echo "not-a-gzip" > "$DIR/remote/$aname"
+          echo "0000000000000000000000000000000000000000000000000000000000000000  $aname" > "$DIR/remote/$aname.sha256"
+        else
+          tar -czf "$DIR/remote/$aname" -C "$stage" .
+          (
+            cd "$DIR/remote"
+            shasum -a 256 "$aname" > "$aname.sha256"
+          )
+        fi
+      done
       wc -c < "$DIR/remote/p1_pilot_results.tar.gz"
       exit 0
     fi

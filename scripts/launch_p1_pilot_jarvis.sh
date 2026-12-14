@@ -467,7 +467,8 @@ build_remote_archive() {
       find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
     )
     tar -czf \$TMP/\$NAME -C \$STAGE .
-    ( cd \$TMP && shasum -a 256 \$NAME | awk '{print \$1\"  \$NAME\"}' > \$NAME.sha256 )
+    # shasum writes "hash  filename"; avoid awk+\$NAME (prior bug wrote literal \$NAME).
+    ( cd \$TMP && shasum -a 256 "\$NAME" > "\$NAME.sha256" )
     # Also emit byte size for local disk check
     wc -c < \$TMP/\$NAME
   "
@@ -485,10 +486,14 @@ name = sys.argv[1]
 sums = Path(name + ".sha256")
 assert sums.is_file(), sums
 line = sums.read_text().strip().splitlines()[0]
-digest, fname = line.split()
-assert fname == name or fname.endswith(name), (fname, name)
+parts = line.split()
+assert len(parts) >= 1, line
+digest = parts[0]
+fname = parts[-1] if len(parts) > 1 else ""
 got = hashlib.sha256(Path(name).read_bytes()).hexdigest()
 assert got == digest, (got, digest)
+if fname not in (name, "./" + name) and not str(fname).endswith(name):
+    print(f"WARN: checksum filename {fname!r} != {name!r}; digest matched")
 print("sha256 OK", name)
 PY
     # gzip integrity
