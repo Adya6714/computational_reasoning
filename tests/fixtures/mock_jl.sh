@@ -14,10 +14,12 @@ echo "$cmd $*" > "$DIR/calls/${ts}_${cmd}.txt"
 case "$cmd" in
   resume)
     id="$1"
+    date +%s > "$DIR/resume_called_at"
     # Optional ID change
     if [[ -f "$DIR/resume_new_id" ]]; then
       new="$(cat "$DIR/resume_new_id")"
       echo "{\"machine_id\": $new, \"status\": \"Running\", \"gpu_type\": \"A100\"}"
+      echo "WARNING: Instance ID changed: $id → $new" >&2
       echo "$new" > "$DIR/current_id"
     else
       echo "{\"machine_id\": $id, \"status\": \"Running\", \"gpu_type\": \"A100\"}"
@@ -27,6 +29,7 @@ case "$cmd" in
   pause)
     id="$1"
     echo "paused $id" > "$DIR/paused"
+    echo "pause $id -y" >> "$DIR/calls/pause.log"
     echo "{\"success\": true, \"machine_id\": $id}"
     ;;
   list)

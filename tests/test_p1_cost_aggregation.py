@@ -72,6 +72,58 @@ def test_load_not_scaled_by_pair_factor():
     assert est["components_production_seconds"]["margin_scoring"] == pytest.approx(20.0 * 25)
 
 
+def test_expired_deadline_blocks_generation_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Expired inference deadline must refuse before any model load / generation."""
+    import csv
+
+    import zstandard
+
+    from rc.exp.phase1.p1_backend import RealOlmoBackend
+    from rc.exp.phase1.tiny import make_live_dead_pair
+
+    panel = tmp_path / "panel_a"
+    pilot_dir = panel / "pilot"
+    pilot_dir.mkdir(parents=True)
+    rows = []
+    for i in range(2):
+        pair = make_live_dead_pair(pair_id=f"p{i}", v=5 + i, baseline=1, family_id=f"f{i}")
+        rows.append(pair["live"])
+        rows.append(pair["dead"])
+    (pilot_dir / "items.jsonl.zst").write_bytes(
+        zstandard.ZstdCompressor().compress("".join(json.dumps(r) + "\n" for r in rows).encode())
+    )
+    with (pilot_dir / "roster.csv").open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["pair_id"])
+        w.writeheader()
+        for i in range(2):
+            w.writerow({"pair_id": f"p{i}"})
+
+    monkeypatch.setattr(pilot, "EXPECTED_PAIRS", 2)
+    monkeypatch.setattr(pilot, "EXPECTED_ITEMS", 4)
+
+    out = tmp_path / "run"
+    out.mkdir()
+    # Expired clock: inference deadline already passed.
+    pilot.write_global_deadline(out, started_unix=time.time() - 10_000)
+
+    loads: list[str] = []
+
+    def tracking_loader(model_name: str, *, device: str = "cpu", local_files_only: bool = True):
+        loads.append(model_name)
+        raise AssertionError(f"loader must not run after deadline; got {model_name}")
+
+    backend = RealOlmoBackend(
+        device="cpu",
+        loader=tracking_loader,
+        production=True,
+        extract_margins_on_dpo=False,
+    )
+    cfg = pilot.PilotConfig(panel_dir=panel, out_dir=out, require_real_backend=True)
+    with pytest.raises(pilot.PilotGuardError, match="inference deadline"):
+        pilot.run_stage_sft_dpo(cfg, backend)
+    assert loads == [], "generation/model load must never start after deadline expiry"
+
+
 def test_summary_accumulates_across_invocations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # Minimal panel of 2 pairs
     import csv

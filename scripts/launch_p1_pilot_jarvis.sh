@@ -2,9 +2,10 @@
 # P1 Panel A GPU pilot launcher (Mac -> JarvisLabs via `jl`).
 # Does NOT auto-start production. Does NOT execute GPU work on the Mac.
 #
-# Modes: start | watch | status | fetch-results | preserve-failure | preflight
+# Modes: start-and-watch | start | watch | status | fetch-results | preserve-failure | preflight
 #
-#   export PINNED_IMPL_COMMIT=<sha>   # required for start/preflight
+#   export PINNED_IMPL_COMMIT=<sha>   # required for start / start-and-watch / preflight
+#   ./scripts/launch_p1_pilot_jarvis.sh start-and-watch
 #   ./scripts/launch_p1_pilot_jarvis.sh start
 #   ./scripts/launch_p1_pilot_jarvis.sh watch
 #   ./scripts/launch_p1_pilot_jarvis.sh status
@@ -41,6 +42,8 @@ ARCHIVE_NAME="p1_pilot_results.tar.gz"
 DIAG_NAME="p1_pilot_diagnostic.tar.gz"
 REMOTE_RUN_SCRIPT="scripts/p1_pilot_remote_run.sh"
 MIN_FREE_MARGIN_BYTES=$((50 * 1024 * 1024))  # 50 MiB headroom beyond archive
+DOWNLOAD_RETRIES="${DOWNLOAD_RETRIES:-3}"
+SESSION_STARTED_FILE="${SESSION_STARTED_FILE:-$STATE_LOCAL/session_started_unix.txt}"
 
 # Frozen science hashes (P1-replication ledger) - verified by content, not name match.
 HASH_PREREG="094e10c961bb1135fd17b52a1ab4a21cb3265567e1985dc1732a99227dce20c3"
@@ -98,27 +101,49 @@ jl_download() {
   jl_cmd download "$id" "$src" "$dest"
 }
 
+# ---------- session billing clock (before resume; never reset mid-run) ----------
+begin_session_clock() {
+  # Capture billing start once for this local session dir. Do not overwrite.
+  mkdir -p "$STATE_LOCAL"
+  if [[ -f "$SESSION_STARTED_FILE" ]]; then
+    echo "reusing session clock $(cat "$SESSION_STARTED_FILE") from $SESSION_STARTED_FILE"
+    return 0
+  fi
+  local started
+  started="$(date +%s)"
+  echo "$started" > "$SESSION_STARTED_FILE"
+  echo "billing start unix=$started (BEFORE resume) -> $SESSION_STARTED_FILE"
+}
+
+force_new_session_clock() {
+  mkdir -p "$STATE_LOCAL"
+  rm -f "$SESSION_STARTED_FILE" "$STATE_LOCAL/global_deadline.json"
+  begin_session_clock
+}
+
 # ---------- resume / readiness ----------
 resume_instance() {
   load_instance_id
+  # Billing clock must already exist (captured before this call).
+  [[ -f "$SESSION_STARTED_FILE" ]] || die "session clock missing; call begin_session_clock before resume"
   echo "Resuming instance $INSTANCE_ID ($GPU_LABEL)..."
-  local json out new_id
+  local out new_id
   set +e
+  # Installed CLI: jl resume <id> -g A100 -y --json  (also accepts --gpu/--yes)
   out="$(jl_cmd resume "$INSTANCE_ID" -g "$GPU_SKU" -y --json 2>&1)"
   local rc=$?
   set -e
   if [[ $rc -ne 0 ]]; then
-    # Already running is OK - detect via list.
-    echo "resume returned rc=$rc; checking list..."
+    # Already running is OK - detect via list --json.
+    echo "resume returned rc=$rc; checking list --json..."
     out="$(jl_cmd list --json 2>&1)" || die "jl list failed: $out"
   fi
-  # Prefer JSON machine_id when present.
+  # Prefer JSON machine_id; also parse CLI warning "Instance ID changed: X → Y".
   new_id="$(python3 - "$INSTANCE_ID" "$out" <<'PY'
 import json, re, sys
 old = str(sys.argv[1])
 raw = sys.argv[2]
 new = old
-# Try JSON object/list
 try:
     data = json.loads(raw)
 except Exception:
@@ -128,9 +153,7 @@ if isinstance(data, dict):
     if mid is not None:
         new = str(mid)
 elif isinstance(data, list):
-    # keep old unless we find a running A100 that replaced it
     pass
-# Text warning: "Instance ID changed: X -> Y"
 m = re.search(r"Instance ID changed:\s*(\d+)\s*(?:->|\u2192)\s*(\d+)", raw)
 if m:
     new = m.group(2)
@@ -287,30 +310,44 @@ PY
 write_remote_deadline() {
   load_instance_id
   local started budget
-  started="$(date +%s)"
+  [[ -f "$SESSION_STARTED_FILE" ]] || die "missing $SESSION_STARTED_FILE (capture billing start before resume)"
+  started="$(tr -d '[:space:]' < "$SESSION_STARTED_FILE")"
+  [[ -n "$started" ]] || die "empty session start timestamp"
   budget="$(python3 -c "print(int(round(3600*float('$BUDGET_RUPEES')/float('$RUPEES_PER_HOUR'))))")"
-  # Write deadline locally then upload (avoids quoting).
   mkdir -p "$STATE_LOCAL"
+  # Write-or-reuse: never change started_unix once written for this session clock.
   python3 - "$STATE_LOCAL/global_deadline.json" "$started" "$budget" "$COLLECT_RESERVE_SEC" "$BUDGET_RUPEES" "$RUPEES_PER_HOUR" <<'PY'
 import json, sys
-path, started, budget, reserve, rupees, rate = sys.argv[1:7]
-started = float(started); budget = float(budget); reserve = float(reserve)
+from pathlib import Path
+path = Path(sys.argv[1])
+started = float(sys.argv[2])
+budget = float(sys.argv[3])
+reserve = float(sys.argv[4])
+rupees = float(sys.argv[5])
+rate = float(sys.argv[6])
+if path.is_file():
+    d = json.loads(path.read_text())
+    if abs(float(d["started_unix"]) - started) < 0.5:
+        print(f"reusing {path} started_unix={started}")
+        raise SystemExit(0)
+    raise SystemExit(
+        f"refusing to reset deadline: file started_unix={d['started_unix']} != clock {started}"
+    )
 session = started + budget
 payload = {
-  "started_unix": started,
-  "session_deadline_unix": session,
-  "inference_deadline_unix": session - reserve,
-  "session_budget_seconds": budget,
-  "collect_reserve_seconds": reserve,
-  "budget_rupees": float(rupees),
-  "rupees_per_hour_gst_inclusive": float(rate),
+    "started_unix": started,
+    "session_deadline_unix": session,
+    "inference_deadline_unix": session - reserve,
+    "session_budget_seconds": budget,
+    "collect_reserve_seconds": reserve,
+    "budget_rupees": rupees,
+    "rupees_per_hour_gst_inclusive": rate,
 }
-open(path, "w").write(json.dumps(payload, indent=2) + "\n")
-print(path, payload["inference_deadline_unix"])
+path.write_text(json.dumps(payload, indent=2) + "\n")
+print(path, "inference_deadline_unix", payload["inference_deadline_unix"])
 PY
   jl_exec "$INSTANCE_ID" bash -lc "mkdir -p '$JL_OUT'"
   jl_upload "$INSTANCE_ID" "$STATE_LOCAL/global_deadline.json" "$JL_OUT/global_deadline.json"
-  echo "$started" > "$STATE_LOCAL/session_started_unix.txt"
 }
 
 tmux_running() {
@@ -472,74 +509,48 @@ required_any = [
 with tarfile.open(sys.argv[1], "r:gz") as tf:
     names = set(tf.getnames())
 missing = [r for r in required_any if r not in names and "./"+r not in names]
-# Soft requirement: at least summary + one stage for diagnostic archives
-if missing and "FAILED" not in sys.argv[1]:
-    # For success archive require all
-    pass
 print("members", len(names))
 if missing:
-    print("MISSING_OPTIONAL_OR_REQUIRED", missing)
-    # Hard-fail if core summary missing
-    core = {"pilot_summary.json", "./pilot_summary.json"}
-    if not (core & names):
-        raise SystemExit("archive missing pilot_summary.json")
+    print("MISSING_REQUIRED", missing)
+    raise SystemExit("archive missing required scientific members: " + ",".join(missing))
 PY
   )
 }
 
-cmd_fetch_results() {
-  load_instance_id
-  mkdir -p "$LOCAL_FETCH_DIR"
-  echo "Building remote scientific archive..."
-  local size
-  set +e
-  size="$(build_remote_archive "$ARCHIVE_NAME" | tail -n 1 | tr -d '[:space:]')"
-  local brc=$?
-  set -e
-  if [[ $brc -ne 0 || -z "$size" ]]; then
-    echo "ALERT: scientific archive build failed; fetching diagnostic archive before pause."
-    cmd_fetch_diagnostic_and_pause
-    die "scientific archive build failed"
-  fi
-  # Local free space vs archive size
-  python3 - "$size" "$MIN_FREE_MARGIN_BYTES" <<'PY' || die "insufficient local free disk for archive"
-import shutil, sys
-need = int(sys.argv[1]) + int(sys.argv[2])
-free = shutil.disk_usage(".").free
-print(f"archive_bytes={sys.argv[1]} free_bytes={free}")
-if free < need:
-    raise SystemExit(f"need {need} bytes free, have {free}")
+required_scientific_members_ok() {
+  local archive="$1"
+  python3 - "$archive" <<'PY'
+import sys, tarfile
+required = [
+  "stage_sft_dpo/SFT.jsonl",
+  "stage_sft_dpo/DPO.jsonl",
+  "dpo_margins.csv",
+  "stage_lock_predictions/locked_predictions.csv",
+  "stage_final/final.jsonl",
+  "pilot_summary.json",
+  "runtime_report.json",
+]
+with tarfile.open(sys.argv[1], "r:gz") as tf:
+    names = set(tf.getnames())
+missing = [r for r in required if r not in names and "./" + r not in names]
+if missing:
+    print("MISSING", missing)
+    raise SystemExit(1)
+print("required scientific members OK")
 PY
-
-  echo "Downloading archive ($size bytes)..."
-  set +e
-  jl_download "$INSTANCE_ID" "$JL_TMP/$ARCHIVE_NAME" "$LOCAL_FETCH_DIR/$ARCHIVE_NAME"
-  jl_download "$INSTANCE_ID" "$JL_TMP/$ARCHIVE_NAME.sha256" "$LOCAL_FETCH_DIR/$ARCHIVE_NAME.sha256"
-  local drc=$?
-  set -e
-  if [[ $drc -ne 0 || ! -f "$LOCAL_FETCH_DIR/$ARCHIVE_NAME" ]]; then
-    echo "ALERT: download interrupted/failed; fetching diagnostic archive before pause."
-    cmd_fetch_diagnostic_and_pause
-    die "download failed"
-  fi
-
-  set +e
-  verify_local_archive "$LOCAL_FETCH_DIR" "$ARCHIVE_NAME"
-  local vrc=$?
-  set -e
-  if [[ $vrc -ne 0 ]]; then
-    echo "ALERT: archive verification FAILED. Fetching diagnostic archive; remote outputs preserved until pause."
-    cmd_fetch_diagnostic_and_pause
-    die "archive verification failed - inspect $LOCAL_FETCH_DIR"
-  fi
-
-  echo "Archive verified at $LOCAL_FETCH_DIR/$ARCHIVE_NAME"
-  pause_instance
-  echo "AUTOMATIC PAUSE executed (jl pause $INSTANCE_ID -y) after verified download."
-  echo "Production must NOT be started by this launcher."
 }
 
-cmd_fetch_diagnostic_and_pause() {
+download_scientific_archive_once() {
+  jl_download "$INSTANCE_ID" "$JL_TMP/$ARCHIVE_NAME" "$LOCAL_FETCH_DIR/$ARCHIVE_NAME"
+  jl_download "$INSTANCE_ID" "$JL_TMP/$ARCHIVE_NAME.sha256" "$LOCAL_FETCH_DIR/$ARCHIVE_NAME.sha256"
+  [[ -f "$LOCAL_FETCH_DIR/$ARCHIVE_NAME" ]] || return 1
+  verify_local_archive "$LOCAL_FETCH_DIR" "$ARCHIVE_NAME" || return 1
+  required_scientific_members_ok "$LOCAL_FETCH_DIR/$ARCHIVE_NAME" || return 1
+  return 0
+}
+
+cmd_fetch_diagnostic() {
+  # Diagnostic only - NEVER pauses. Scientific outputs stay on the remote host.
   load_instance_id
   mkdir -p "$LOCAL_FETCH_DIR/diagnostic"
   set +e
@@ -562,7 +573,65 @@ cmd_fetch_diagnostic_and_pause() {
       echo "ALERT: diagnostic archive also failed verification"
   fi
   set -e
-  pause_instance || echo "ALERT: pause failed - check instance $INSTANCE_ID manually"
+  echo "ALERT: diagnostic archive fetched only; remote scientific outputs PRESERVED (no automatic pause)."
+}
+
+alert_preserve_no_pause() {
+  local reason="$1"
+  echo "ALERT: $reason"
+  echo "ALERT: refusing automatic jl pause - remote outputs preserved on instance $INSTANCE_ID"
+  echo "ALERT: inspect $LOCAL_FETCH_DIR ; use: $0 preserve-failure"
+  echo "ALERT: after manual recovery: $0 fetch-results"
+}
+
+cmd_fetch_results() {
+  load_instance_id
+  mkdir -p "$LOCAL_FETCH_DIR"
+  echo "Building remote scientific archive..."
+  local size attempt
+  set +e
+  size="$(build_remote_archive "$ARCHIVE_NAME" | tail -n 1 | tr -d '[:space:]')"
+  local brc=$?
+  set -e
+  if [[ $brc -ne 0 || -z "$size" ]]; then
+    cmd_fetch_diagnostic
+    alert_preserve_no_pause "scientific archive build failed"
+    die "scientific archive build failed (no pause)"
+  fi
+  python3 - "$size" "$MIN_FREE_MARGIN_BYTES" <<'PY' || die "insufficient local free disk for archive"
+import shutil, sys
+need = int(sys.argv[1]) + int(sys.argv[2])
+free = shutil.disk_usage(".").free
+print(f"archive_bytes={sys.argv[1]} free_bytes={free}")
+if free < need:
+    raise SystemExit(f"need {need} bytes free, have {free}")
+PY
+
+  echo "Downloading archive ($size bytes), up to $DOWNLOAD_RETRIES attempts..."
+  local ok=0
+  for attempt in $(seq 1 "$DOWNLOAD_RETRIES"); do
+    echo "download/verify attempt $attempt/$DOWNLOAD_RETRIES"
+    set +e
+    download_scientific_archive_once
+    local drc=$?
+    set -e
+    if [[ $drc -eq 0 ]]; then
+      ok=1
+      break
+    fi
+    echo "ALERT: attempt $attempt failed"
+    sleep 2
+  done
+  if [[ $ok -ne 1 ]]; then
+    cmd_fetch_diagnostic
+    alert_preserve_no_pause "scientific archive download/verification failed after $DOWNLOAD_RETRIES attempts"
+    die "archive verification failed - remote outputs preserved (no pause)"
+  fi
+
+  echo "Archive verified at $LOCAL_FETCH_DIR/$ARCHIVE_NAME (required scientific members present)"
+  pause_instance
+  echo "AUTOMATIC PAUSE executed (jl pause $INSTANCE_ID -y) after verified scientific download."
+  echo "Production must NOT be started by this launcher."
 }
 
 cmd_preserve_failure() {
@@ -578,20 +647,30 @@ cmd_preserve_failure() {
   "
 }
 
+run_remote_preflight() {
+  load_instance_id
+  jl_exec "$INSTANCE_ID" bash -lc "
+    set -euo pipefail
+    export HF_HOME='${JL_HF_CACHE%/hub}' TRANSFORMERS_CACHE='$JL_HF_CACHE' TMPDIR='$JL_TMP' RC_P1_REQUIRE_REAL=1
+    cd '$JL_REPO'
+    mkdir -p '$JL_OUT/STATE'
+    '$JL_PYTHON' -m rc.exp.phase1.p1_pilot_cli preflight \
+      --panel '$JL_PANEL_REL' --out '$JL_OUT' --predictor-dir '$JL_PRED_REL'
+    date -u +%Y-%m-%dT%H:%M:%SZ > '$JL_OUT/STATE/preflight.done'
+  "
+}
+
 cmd_preflight() {
+  force_new_session_clock
   resume_instance
   deploy_and_verify
   upload_inputs_and_runner
   write_remote_deadline
-  jl_exec "$INSTANCE_ID" bash -lc "
-    export HF_HOME='${JL_HF_CACHE%/hub}' TRANSFORMERS_CACHE='$JL_HF_CACHE' TMPDIR='$JL_TMP' RC_P1_REQUIRE_REAL=1
-    cd '$JL_REPO'
-    '$JL_PYTHON' -m rc.exp.phase1.p1_pilot_cli preflight \
-      --panel '$JL_PANEL_REL' --out '$JL_OUT' --predictor-dir '$JL_PRED_REL'
-  "
+  run_remote_preflight
 }
 
 cmd_start() {
+  force_new_session_clock
   resume_instance
   deploy_and_verify
   upload_inputs_and_runner
@@ -604,6 +683,48 @@ cmd_start() {
   echo "  $0 status"
 }
 
+cmd_watch_until_terminal() {
+  # Continuous watcher; returns 0=READY, 2=FAILED. Does not relaunch.
+  load_instance_id
+  echo "Watcher (no relaunch). instance=$INSTANCE_ID interval=${WATCH_INTERVAL_SEC}s"
+  while true; do
+    set +e
+    print_watch_line
+    local rc=$?
+    set -e
+    if [[ $rc -eq 0 || $rc -eq 2 ]]; then
+      return "$rc"
+    fi
+    sleep "$WATCH_INTERVAL_SEC"
+  done
+}
+
+cmd_start_and_watch() {
+  # Fully unattended: clock -> resume -> deploy -> preflight -> pilot -> watch -> fetch -> pause
+  require_pinned_commit
+  force_new_session_clock
+  resume_instance
+  deploy_and_verify
+  upload_inputs_and_runner
+  write_remote_deadline
+  run_remote_preflight
+  start_remote_tmux
+  set +e
+  cmd_watch_until_terminal
+  local wrc=$?
+  set -e
+  if [[ $wrc -eq 2 ]]; then
+    cmd_preserve_failure || true
+    cmd_fetch_diagnostic || true
+    alert_preserve_no_pause "pilot FAILED on remote"
+    die "start-and-watch aborted on remote FAILED (no automatic pause)"
+  fi
+  if [[ $wrc -ne 0 ]]; then
+    die "watcher exited unexpectedly rc=$wrc"
+  fi
+  cmd_fetch_results
+}
+
 usage() {
   cat <<EOF
 P1 JarvisLabs pilot launcher (jl-based; no production auto-start)
@@ -611,10 +732,11 @@ P1 JarvisLabs pilot launcher (jl-based; no production auto-start)
   export PINNED_IMPL_COMMIT=<implementation sha>
   # optional: INSTANCE_ID=609998 (default), JL_BIN=jl
 
+  $0 start-and-watch    # unattended: resume..pilot..watch..verify..jl pause
   $0 start              # resume A100, deploy commit, upload inputs, tmux pilot
-  $0 watch              # 30s IST watcher (no relaunch)
+  $0 watch              # 30s IST watcher (no relaunch; exits on READY/FAILED)
   $0 status             # instance + stage snapshot
-  $0 fetch-results      # tar.gz archive, verify, jl pause -y
+  $0 fetch-results      # tar.gz archive, verify, jl pause -y (only if verified)
   $0 preserve-failure   # copy remote out/logs aside
   $0 preflight          # resume + deploy + remote preflight only
 
@@ -625,6 +747,7 @@ EOF
 main() {
   local cmd="${1:-}"
   case "$cmd" in
+    start-and-watch) cmd_start_and_watch ;;
     start) cmd_start ;;
     watch) cmd_watch ;;
     status) cmd_status ;;

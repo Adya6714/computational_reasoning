@@ -42,13 +42,17 @@ fail() {
 
 mark "RUNNING"
 
-mark "preflight"
-if ! "$PYTHON" -m rc.exp.phase1.p1_pilot_cli preflight \
-  --panel "$PANEL" --out "$OUT" --predictor-dir "$PRED" \
-  2>&1 | tee "$LOG/preflight.log"; then
-  fail "preflight failed"
+if [[ -f "$STATE/preflight.done" ]]; then
+  echo "skipping preflight (already done)" | tee -a "$LOG/runner.log"
+else
+  mark "preflight"
+  if ! "$PYTHON" -m rc.exp.phase1.p1_pilot_cli preflight \
+    --panel "$PANEL" --out "$OUT" --predictor-dir "$PRED" \
+    2>&1 | tee "$LOG/preflight.log"; then
+    fail "preflight failed"
+  fi
+  mark "preflight.done"
 fi
-mark "preflight.done"
 
 # Refuse new inference if global inference deadline already passed.
 "$PYTHON" - "$OUT" <<'PY' || fail "inference deadline already exceeded before sft_dpo"

@@ -59,14 +59,17 @@ uv run python -m rc.exp.phase1.p1_pilot_cli run \
 Mac orchestrator via `jl` (do not execute generation on the Mac):
 
 ```bash
-export PINNED_IMPL_COMMIT=<implementation sha after push>
-# default INSTANCE_ID=609998 (paused); persisted under store/runs/p1_pilot_jl/
+# Fully unattended (resume → deploy → preflight → pilot → watch → verify → jl pause):
+PINNED_IMPL_COMMIT=<implementation sha> ./scripts/launch_p1_pilot_jarvis.sh start-and-watch
 
-./scripts/launch_p1_pilot_jarvis.sh start
+# Or stepwise:
+PINNED_IMPL_COMMIT=<implementation sha> ./scripts/launch_p1_pilot_jarvis.sh start
 ./scripts/launch_p1_pilot_jarvis.sh watch
 ./scripts/launch_p1_pilot_jarvis.sh status
-./scripts/launch_p1_pilot_jarvis.sh fetch-results   # verifies tar.gz then jl pause -y
+./scripts/launch_p1_pilot_jarvis.sh fetch-results   # verifies tar.gz; pauses only if verified
 ```
+
+Default INSTANCE_ID=609998; persisted under `store/runs/p1_pilot_jl/`. Billing clock is captured before `jl resume` and never reset mid-run. Failed scientific downloads do not auto-pause.
 
 ## Required environment
 

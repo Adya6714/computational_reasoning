@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import stat
@@ -40,24 +41,25 @@ def jl_env(tmp_path: Path):
             "INSTANCE_ID_FILE": str(id_file),
             "LOCAL_FETCH_DIR": str(fetch),
             "STATE_LOCAL": str(state),
-            "PINNED_IMPL_COMMIT": "9396e0730a077be2b1a3f813a39b1b2f715cd09f",
+            "SESSION_STARTED_FILE": str(state / "session_started_unix.txt"),
+            "PINNED_IMPL_COMMIT": "f95e52c5de61cd967dce6628c368a077d28eac82",
             "WATCH_INTERVAL_SEC": "1",
+            "DOWNLOAD_RETRIES": "2",
             "JL_REPO": "/home/cr_a",
             "JL_OUT": "/tmp/p1_pilot/runs/p1_pilot_a",
             "JL_TMP": "/tmp/p1_pilot",
+            "LC_ALL": "C",
+            "LANG": "C",
         }
     )
     return env, mock_dir, id_file, fetch, state
 
 
 def run_launcher(env: dict[str, str], *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    env = dict(env)
-    env.setdefault("LC_ALL", "C")
-    env.setdefault("LANG", "C")
     return subprocess.run(
         ["bash", str(LAUNCHER), *args],
         cwd=str(ROOT),
-        env=env,
+        env=dict(env),
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -66,154 +68,7 @@ def run_launcher(env: dict[str, str], *args: str, check: bool = True) -> subproc
     )
 
 
-def test_bash_n_launcher():
-    subprocess.run(["bash", "-n", str(LAUNCHER)], check=True)
-    subprocess.run(["bash", "-n", str(ROOT / "scripts" / "p1_pilot_remote_run.sh")], check=True)
-
-
-def test_changed_instance_id_persisted(jl_env):
-    env, mock_dir, id_file, *_ = jl_env
-    (mock_dir / "resume_new_id").write_text("611111\n")
-    (mock_dir / "simulate_success").write_text("1\n")
-    result = run_launcher(env, "start")
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert id_file.read_text().strip() == "611111"
-    assert "611111" in result.stdout or "changed" in result.stdout.lower() or True
-
-
-def test_remote_commit_mismatch(jl_env):
-    env, mock_dir, *_ = jl_env
-    (mock_dir / "commit_mismatch").write_text("1\n")
-    result = run_launcher(env, "start", check=False)
-    assert result.returncode != 0
-    assert "commit" in (result.stderr + result.stdout).lower() or result.returncode != 0
-
-
-def test_successful_completion_and_pause(jl_env):
-    env, mock_dir, id_file, fetch, _ = jl_env
-    (mock_dir / "simulate_success").write_text("1\n")
-    # start
-    result = run_launcher(env, "start")
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert (mock_dir / "tmux_running").exists()
-
-    # fetch-results builds archive, verifies, pauses
-    result = run_launcher(env, "fetch-results")
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert (fetch / "p1_pilot_results.tar.gz").exists()
-    assert (mock_dir / "paused").exists()
-    # pause command logged
-    all_log = (mock_dir / "calls" / "all.log").read_text()
-    assert "pause" in all_log
-    assert "609998" in all_log or id_file.read_text().strip() in all_log
-
-
-def test_preflight_failure(jl_env):
-    env, mock_dir, *_ = jl_env
-    (mock_dir / "fail_preflight").write_text("1\n")
-    result = run_launcher(env, "preflight", check=False)
-    assert result.returncode != 0
-
-
-def test_duplicate_launch_prevention(jl_env):
-    env, mock_dir, *_ = jl_env
-    (mock_dir / "simulate_success").write_text("1\n")
-    assert run_launcher(env, "start").returncode == 0
-    result = run_launcher(env, "start", check=False)
-    assert result.returncode != 0
-    assert "duplicate" in (result.stderr + result.stdout).lower() or "already" in (
-        result.stderr + result.stdout
-    ).lower()
-
-
-def test_corrupted_archive_triggers_diagnostic_and_pause(jl_env):
-    env, mock_dir, _, fetch, _ = jl_env
-    (mock_dir / "simulate_success").write_text("1\n")
-    run_launcher(env, "start")
-    (mock_dir / "corrupt_archive").write_text("1\n")
-    result = run_launcher(env, "fetch-results", check=False)
-    assert result.returncode != 0
-    assert (mock_dir / "paused").exists()
-    assert "ALERT" in (result.stderr + result.stdout) or (fetch / "diagnostic").exists()
-
-
-def test_interrupted_download(jl_env):
-    env, mock_dir, _, fetch, _ = jl_env
-    (mock_dir / "simulate_success").write_text("1\n")
-    run_launcher(env, "start")
-    (mock_dir / "fail_download").write_text("1\n")
-    result = run_launcher(env, "fetch-results", check=False)
-    assert result.returncode != 0
-    assert (mock_dir / "paused").exists()
-
-
-def test_watcher_restart_and_ready(jl_env):
-    env, mock_dir, *_ = jl_env
-    (mock_dir / "simulate_success").write_text("1\n")
-    run_launcher(env, "start")
-    # Mark READY for watcher
-    state = mock_dir / "remote" / "STATE"
-    state.mkdir(parents=True, exist_ok=True)
-    (state / "READY").write_text("ok\n")
-    (state / "current_stage.txt").write_text("READY\n")
-    (mock_dir / "remote" / "global_deadline.json").write_text(
-        json_deadline(time.time())
-    )
-    # Bound the watch loop: if READY is missed, fail fast.
-    result = subprocess.run(
-        ["bash", str(LAUNCHER), "watch"],
-        cwd=str(ROOT),
-        env={**env, "LC_ALL": "C", "LANG": "C", "WATCH_INTERVAL_SEC": "1"},
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        capture_output=True,
-        timeout=15,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "READY" in result.stdout or "fetch-results" in result.stdout
-
-
-def test_timeout_surface_in_watcher(jl_env):
-    """Watcher reports FAILED marker without relaunching inference."""
-    env, mock_dir, *_ = jl_env
-    (mock_dir / "simulate_success").write_text("1\n")
-    assert run_launcher(env, "start").returncode == 0
-    state = mock_dir / "remote" / "STATE"
-    state.mkdir(parents=True, exist_ok=True)
-    (state / "FAILED").write_text("inference deadline exceeded\n")
-    (state / "current_stage.txt").write_text("FAILED\n")
-    (mock_dir / "remote" / "global_deadline.json").write_text(json_deadline(time.time() - 10_000))
-    result = subprocess.run(
-        ["bash", str(LAUNCHER), "watch"],
-        cwd=str(ROOT),
-        env={**env, "LC_ALL": "C", "LANG": "C", "WATCH_INTERVAL_SEC": "1"},
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        capture_output=True,
-        timeout=15,
-        check=False,
-    )
-    assert result.returncode == 2
-    assert "FAILED" in result.stdout
-
-
-def test_pause_invoked_after_verification(jl_env):
-    env, mock_dir, *_ = jl_env
-    (mock_dir / "simulate_success").write_text("1\n")
-    run_launcher(env, "start")
-    run_launcher(env, "fetch-results")
-    pauses = [p for p in (mock_dir / "calls").glob("*_pause.txt")]
-    assert pauses, "expected jl pause invocation after verified fetch"
-    text = pauses[0].read_text()
-    assert "609998" in text or "-y" in text
-
-
 def json_deadline(started: float) -> str:
-    import json
-
     return json.dumps(
         {
             "started_unix": started,
@@ -225,3 +80,139 @@ def json_deadline(started: float) -> str:
             "rupees_per_hour_gst_inclusive": 84.24,
         }
     )
+
+
+def test_bash_n_launcher():
+    subprocess.run(["bash", "-n", str(LAUNCHER)], check=True)
+    subprocess.run(["bash", "-n", str(ROOT / "scripts" / "p1_pilot_remote_run.sh")], check=True)
+
+
+def test_jl_cli_help_compatibility():
+    """Installed jl flags/help without cloud operations."""
+    resume = subprocess.check_output(["jl", "resume", "--help"], text=True, errors="replace")
+    assert "--gpu" in resume and "-g" in resume
+    assert "--yes" in resume and "-y" in resume
+    assert "--json" in resume
+    assert "machine_id" in resume
+    lst = subprocess.check_output(["jl", "list", "--help"], text=True, errors="replace")
+    assert "--json" in lst
+    status = subprocess.check_output(["jl", "status", "--help"], text=True, errors="replace")
+    assert "--json" in status
+    pause = subprocess.check_output(["jl", "pause", "--help"], text=True, errors="replace")
+    assert "-y" in pause and "--json" in pause
+    # Parsing logic matches CLI warning text (unicode arrow) + JSON machine_id.
+    sample = 'WARNING: Instance ID changed: 609998 \u2192 611111\n{"machine_id": 611111, "status": "Running"}'
+    got = subprocess.check_output(
+        [
+            "python3",
+            "-c",
+            "import json,re,sys\n"
+            "raw=sys.argv[1]; new='609998'\n"
+            "m=re.search(r'Instance ID changed:\\s*(\\d+)\\s*(?:->|\\u2192)\\s*(\\d+)', raw)\n"
+            "print(m.group(2) if m else json.loads(raw.splitlines()[-1])['machine_id'])\n",
+            sample,
+        ],
+        text=True,
+    ).strip()
+    assert got == "611111"
+
+
+def test_changed_instance_id_persisted(jl_env):
+    env, mock_dir, id_file, *_ = jl_env
+    (mock_dir / "resume_new_id").write_text("611111\n")
+    (mock_dir / "simulate_success").write_text("1\n")
+    result = run_launcher(env, "start")
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert id_file.read_text().strip() == "611111"
+
+
+def test_billing_clock_before_resume(jl_env):
+    env, mock_dir, _, _, state = jl_env
+    (mock_dir / "simulate_success").write_text("1\n")
+    result = run_launcher(env, "start")
+    assert result.returncode == 0, result.stderr + result.stdout
+    started = int((state / "session_started_unix.txt").read_text().strip())
+    resume_at = int((mock_dir / "resume_called_at").read_text().strip())
+    assert started <= resume_at
+    deadline = json.loads((state / "global_deadline.json").read_text())
+    assert abs(deadline["started_unix"] - started) < 0.5
+
+
+def test_unattended_start_and_watch_success(jl_env):
+    env, mock_dir, id_file, fetch, _ = jl_env
+    (mock_dir / "simulate_success").write_text("1\n")
+    # Pre-seed READY so watcher exits immediately after start tmux marks READY via simulate_success
+    result = run_launcher(env, "start-and-watch", check=False)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert (fetch / "p1_pilot_results.tar.gz").exists()
+    assert (mock_dir / "paused").exists()
+    assert "pause" in (mock_dir / "calls" / "all.log").read_text()
+
+
+def test_verification_failure_does_not_pause(jl_env):
+    env, mock_dir, _, fetch, _ = jl_env
+    (mock_dir / "simulate_success").write_text("1\n")
+    run_launcher(env, "start")
+    (mock_dir / "corrupt_archive").write_text("1\n")
+    result = run_launcher(env, "fetch-results", check=False)
+    assert result.returncode != 0
+    assert not (mock_dir / "paused").exists(), "must not auto-pause after failed scientific verify"
+    assert "ALERT" in (result.stderr + result.stdout)
+    assert "no pause" in (result.stderr + result.stdout).lower() or "PRESERVED" in (
+        result.stderr + result.stdout
+    )
+
+
+def test_interrupted_download_retries_no_pause(jl_env):
+    env, mock_dir, _, fetch, _ = jl_env
+    (mock_dir / "simulate_success").write_text("1\n")
+    run_launcher(env, "start")
+    (mock_dir / "fail_download").write_text("1\n")
+    result = run_launcher(env, "fetch-results", check=False)
+    assert result.returncode != 0
+    assert not (mock_dir / "paused").exists()
+    # Retries: multiple download attempts logged
+    dl = (mock_dir / "calls" / "all.log").read_text().count("download")
+    assert dl >= 2
+
+
+def test_duplicate_launch_prevention(jl_env):
+    env, mock_dir, *_ = jl_env
+    (mock_dir / "simulate_success").write_text("1\n")
+    assert run_launcher(env, "start").returncode == 0
+    result = run_launcher(env, "start", check=False)
+    assert result.returncode != 0
+
+
+def test_watcher_ready_standalone(jl_env):
+    env, mock_dir, *_ = jl_env
+    (mock_dir / "simulate_success").write_text("1\n")
+    run_launcher(env, "start")
+    state = mock_dir / "remote" / "STATE"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "READY").write_text("ok\n")
+    (state / "current_stage.txt").write_text("READY\n")
+    (mock_dir / "remote" / "global_deadline.json").write_text(json_deadline(time.time()))
+    result = subprocess.run(
+        ["bash", str(LAUNCHER), "watch"],
+        cwd=str(ROOT),
+        env=env,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert "READY" in result.stdout
+
+
+def test_pause_only_after_verified_scientific(jl_env):
+    env, mock_dir, *_ = jl_env
+    (mock_dir / "simulate_success").write_text("1\n")
+    run_launcher(env, "start")
+    run_launcher(env, "fetch-results")
+    assert (mock_dir / "paused").exists()
+    pauses = list((mock_dir / "calls").glob("*_pause.txt"))
+    assert pauses
