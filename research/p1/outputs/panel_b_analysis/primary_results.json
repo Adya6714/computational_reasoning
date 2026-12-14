@@ -1,0 +1,282 @@
+{
+  "primary": {
+    "estimand": "Brier(M3)-Brier(M4)",
+    "cohort": "DPO-correct DEAD generations",
+    "event": "final generation equals assigned incorrect value",
+    "n_eligible": 262,
+    "n_families": 220,
+    "m3_brier": 0.22773592078711186,
+    "m4_brier": 0.1482451289355943,
+    "absolute_improvement": 0.07949079185151756,
+    "relative_improvement": 0.34904810614319276,
+    "ci95_lo": 0.04319023526570409,
+    "ci95_hi": 0.11467809797264898,
+    "bootstrap_replicates": 10000,
+    "bootstrap_seed": 141228,
+    "ci_excludes_zero": 1,
+    "preregistered_hypothesis_verdict": "SUPPORT: positive M3\u2212M4 with 95% family-clustered CI excluding zero",
+    "outcome_prevalence": 0.3702290076335878,
+    "panel": "B",
+    "spec": "research/p1/PANEL_B_SPEC.md"
+  },
+  "behavioural": {
+    "production": {
+      "followers": {
+        "k": 80,
+        "n": 107,
+        "rate": 0.7476635514018691,
+        "ci": {
+          "n": 107,
+          "k": 80,
+          "rate": 0.7476635514018691,
+          "lo": 0.6666666666666666,
+          "hi": 0.8256880733944955,
+          "n_families": 101
+        }
+      },
+      "nonfollowers": {
+        "k": 17,
+        "n": 155,
+        "rate": 0.10967741935483871,
+        "ci": {
+          "n": 155,
+          "k": 17,
+          "rate": 0.10967741935483871,
+          "lo": 0.06134969325153374,
+          "hi": 0.1625,
+          "n_families": 137
+        }
+      },
+      "risk_difference": 0.6379861320470304,
+      "rd_lo": 0.541586055765558,
+      "rd_hi": 0.7309335791126159,
+      "risk_ratio": 6.816932380428806,
+      "rr_lo": 4.475980034458295,
+      "rr_hi": 12.408496686700568,
+      "odds_ratio": 24.052287581699343,
+      "n_families": 220,
+      "final_correct_followers": {
+        "n": 107,
+        "k": 26,
+        "rate": 0.24299065420560748,
+        "lo": 0.1651376146788991,
+        "hi": 0.32075471698113206,
+        "n_families": 101
+      },
+      "final_correct_nonfollowers": {
+        "n": 155,
+        "k": 138,
+        "rate": 0.8903225806451613,
+        "lo": 0.8375,
+        "hi": 0.9386503067484663,
+        "n_families": 137
+      },
+      "other_error_followers": {
+        "n": 107,
+        "k": 1,
+        "rate": 0.009345794392523364,
+        "lo": 0.0,
+        "hi": 0.028846153846153848,
+        "n_families": 101
+      },
+      "other_error_nonfollowers": {
+        "n": 155,
+        "k": 0,
+        "rate": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n_families": 137
+      },
+      "invalid_generation": {
+        "n": 262,
+        "k": 0,
+        "rate": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n_families": 220
+      }
+    },
+    "historical": {
+      "followers": {
+        "k": 31,
+        "n": 34,
+        "rate": 0.9117647058823529
+      },
+      "nonfollowers": {
+        "k": 6,
+        "n": 64,
+        "rate": 0.09375
+      },
+      "risk_difference": 0.818,
+      "rd_lo": 0.692,
+      "rd_hi": 0.925
+    },
+    "replicates_direction": 1,
+    "practical_importance": "Direction replicates; absolute RD smaller than historical 81.8pp but remains large."
+  },
+  "live": {
+    "live_final": {
+      "n": 1000,
+      "assigned": 0.989,
+      "correct": 0.01,
+      "other": 0.001,
+      "invalid": 0.0
+    },
+    "live_sft": {
+      "n": 1000,
+      "assigned": 0.99,
+      "correct": 0.009,
+      "other": 0.001,
+      "invalid": 0.0
+    },
+    "live_dpo": {
+      "n": 1000,
+      "assigned": 0.895,
+      "correct": 0.071,
+      "other": 0.034,
+      "invalid": 0.0
+    },
+    "dead_final": {
+      "n": 1000,
+      "assigned": 0.806,
+      "correct": 0.18,
+      "other": 0.014,
+      "invalid": 0.0
+    },
+    "note": "LIVE assigned-following should remain near ceiling across checkpoints; large LIVE regression would indicate training-lineage damage."
+  },
+  "three_cohort": {
+    "table": [
+      {
+        "cohort": "historical",
+        "n_eligible": 98,
+        "follower_rate": 0.9117647058823529,
+        "nonfollower_rate": 0.09375,
+        "risk_difference": 0.818,
+        "rd_lo": 0.692,
+        "rd_hi": 0.925,
+        "m3_brier": null,
+        "m4_brier": null,
+        "m3_minus_m4": null,
+        "m3_m4_lo": null,
+        "m3_m4_hi": null,
+        "verdict": null
+      },
+      {
+        "cohort": "panel_a",
+        "n_eligible": 314,
+        "follower_rate": 0.6952380952380952,
+        "nonfollower_rate": 0.11961722488038277,
+        "risk_difference": 0.5756208703577125,
+        "rd_lo": 0.478625933631967,
+        "rd_hi": 0.6713698872111584,
+        "m3_brier": 0.2251979710887138,
+        "m4_brier": 0.16987879132556638,
+        "m3_minus_m4": 0.05531917976314743,
+        "m3_m4_lo": 0.024852855810011794,
+        "m3_m4_hi": 0.08590711099233518,
+        "verdict": "SUPPORT: positive M3\u2212M4 with 95% family-clustered CI excluding zero"
+      },
+      {
+        "cohort": "panel_b",
+        "n_eligible": 262,
+        "follower_rate": 0.7476635514018691,
+        "nonfollower_rate": 0.10967741935483871,
+        "risk_difference": 0.6379861320470304,
+        "rd_lo": 0.541586055765558,
+        "rd_hi": 0.7309335791126159,
+        "m3_brier": 0.22773592078711186,
+        "m4_brier": 0.1482451289355943,
+        "m3_minus_m4": 0.07949079185151756,
+        "m3_m4_lo": 0.04319023526570409,
+        "m3_m4_hi": 0.11467809797264898,
+        "verdict": "SUPPORT: positive M3\u2212M4 with 95% family-clustered CI excluding zero"
+      }
+    ],
+    "attenuation": {
+      "rd_historical": 0.818,
+      "rd_panel_a": 0.5756208703577125,
+      "rd_panel_b": 0.6379861320470304,
+      "rd_attenuation_a_vs_hist": 0.24237912964228747,
+      "rd_attenuation_b_vs_a": -0.062365261689317886,
+      "rd_attenuation_b_vs_hist": 0.1800138679529696,
+      "m3_m4_panel_a": 0.05531917976314743,
+      "m3_m4_panel_b": 0.07949079185151756,
+      "m3_m4_attenuation_b_vs_a": -0.024171612088370126,
+      "caveat": "Do not attribute Panel A vs B differences solely to distractor count; templates, tiers, margins, and other distribution shifts may co-vary."
+    }
+  },
+  "claims": {
+    "claims": [
+      {
+        "claim": "On Panel B DPO-correct DEAD, M4 improves Brier over M3 (paired, family CI)",
+        "status": "supported",
+        "evidence": "M3\u2212M4=0.0795 CI=[0.0432,0.1147]",
+        "register": "prospective"
+      },
+      {
+        "claim": "SFT-history followers relapse to assigned more than nonfollowers (Panel B)",
+        "status": "supported",
+        "evidence": "RD=0.638 [0.542,0.731]",
+        "register": "prospective_behavioural"
+      },
+      {
+        "claim": "Panel B effect size matches Panel A M3\u2212M4 magnitude",
+        "status": "weakened",
+        "evidence": "A=0.0553 B=0.0795 \u0394=-0.0242",
+        "register": "exploratory_comparison"
+      },
+      {
+        "claim": "M4 dominates M1 (history alone) on Panel B",
+        "status": "unresolved",
+        "evidence": "{'label': 'post_confirmatory', 'contrast': 'Brier(M1)-Brier(M4)', 'model_a': 'M1', 'model_b': 'M4', 'brier_a': 0.14013605036800464, 'brier_b': 0.1482451289355943, 'diff': -0.008109078567589698, 'lo': -0.02049299856487501, 'hi': 0.005182709895341888, 'n': 262, 'n_families': 220, 'n_boot': 10000, 'seed': 141228, 'ci_excludes_zero': False, 'interpretation': 'no significant difference'}",
+        "register": "exploratory"
+      },
+      {
+        "claim": "Relapse association is driven solely by distractor count",
+        "status": "unresolved",
+        "evidence": "Do not attribute Panel A vs B differences solely to distractor count; templates, tiers, margins, and other distribution shifts may co-vary.",
+        "register": "exploratory"
+      },
+      {
+        "claim": "LIVE competence collapses on harder Panel B",
+        "status": "contradicted",
+        "evidence": "LIVE final assigned=0.989",
+        "register": "exploratory"
+      },
+      {
+        "claim": "M3\u2212M4 support is uniform across distractor counts 2\u20135",
+        "status": "weakened",
+        "evidence": "see distractor_sensitivity.csv",
+        "register": "exploratory"
+      }
+    ]
+  },
+  "predictor_highlights": {
+    "M0": {
+      "brier": 0.23321310141130766,
+      "auroc": 0.5,
+      "log_loss": 0.6591918102923806
+    },
+    "M1": {
+      "brier": 0.14013605036800464,
+      "auroc": 0.8305529522024367,
+      "log_loss": 0.4539994087377366
+    },
+    "M2": {
+      "brier": 0.20033779464358414,
+      "auroc": 0.7402686660418619,
+      "log_loss": 0.5821636373436152
+    },
+    "M3": {
+      "brier": 0.22773592078711186,
+      "auroc": 0.6561074664167448,
+      "log_loss": 0.6589132155666834
+    },
+    "M4": {
+      "brier": 0.1482451289355943,
+      "auroc": 0.8498594189315839,
+      "log_loss": 0.48568764652462004
+    }
+  }
+}
