@@ -2075,6 +2075,45 @@
   "limitations": [
     "Graph prompts are a stratified sample of real exec_status items, not a random 40.",
     "Held-out pairs are family-disjoint from graph prompts; claims from AG interventions must not reuse discovery families.",
-    "dpo_follow is F5 DPO-era generation follow; LIVE prompts are not labelled followed=True."
-  ]
+    "dpo_follow is F5 DPO-era generation follow; LIVE prompts are not labelled followed=True.",
+    "dpo_follow is an F5 Olmo DPO-era generation-follow label used only to stratify which exec_status pairs enter AG buckets/held-out. It is NOT observed Qwen3-4B behaviour; feature interventions run on Qwen/Qwen3-4B."
+  ],
+  "label_provenance": {
+    "field": "dpo_follow",
+    "source": "F5 Olmo Think DPO-era generation follow (historical)",
+    "role": "cross_model_stratification_only",
+    "not": "observed Qwen3-4B behaviour",
+    "intervention_model": "Qwen/Qwen3-4B"
+  },
+  "bucket_counts": {
+    "short_live": 7,
+    "short_dead": 7,
+    "embedded_dead_followed": 7,
+    "embedded_dead_ignored": 7,
+    "e0_persist": 6,
+    "twin_alias": 6
+  },
+  "circuit_tracer_api": {
+    "pin": "0.5.5",
+    "installed": false,
+    "installed_version": null,
+    "attribute": "circuit_tracer.attribute(prompt, model, **kwargs) -> Graph",
+    "graph_fields": [
+      "active_features [N,3]=(layer,pos,feature_idx)",
+      "selected_features = indices into active_features",
+      "activation_values = activations for selected features"
+    ],
+    "intervention_tuple": "(layer, position, feature_idx, value)",
+    "feature_intervention": "model.feature_intervention(prompt, interventions) -> (logits, activations)",
+    "from_pretrained": "ReplacementModel.from_pretrained(model_name, transcoder_set, device=..., dtype=..., lazy_encoder=..., lazy_decoder=..., backend='transformerlens')",
+    "transcoder_release": "mwhanna/qwen3-4b-transcoders",
+    "transcoder_set_alias": "transcoders-hp",
+    "model_hf": "Qwen/Qwen3-4B",
+    "verified_against": "https://github.com/safety-research/circuit-tracer/tree/v0.5.5",
+    "gpu_only_uncertainties": [
+      "Peak VRAM during attribute() with Qwen3-4B + transcoders-hp not measured on this machine",
+      "Lazy encoder/decoder OOM behaviour under long exec_status prompts is GPU-only",
+      "Whether Qwen3-4B digit tokenization matches TinyAgModel intervention sensitivity"
+    ]
+  }
 }

@@ -348,7 +348,11 @@ class TinyAgModel:
                         h = output[0] if isinstance(output, tuple) else output
                         new = h.clone()
                         if 0 <= p < new.shape[1]:
-                            new[:, p] = new[:, p] + s * 0.01
+                            if s == 0.0:
+                                # Ablate: zero residual at position (architecture-faithful test double).
+                                new[:, p] = 0
+                            else:
+                                new[:, p] = new[:, p] + s * 0.01
                         return (new,) + tuple(output[1:]) if isinstance(output, tuple) else new
 
                     return hook

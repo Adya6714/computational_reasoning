@@ -70,31 +70,68 @@ def test_build_ag_input_manifest_family_disjoint():
     assert all(h.get("dpo_follow") is not None for h in man["held_out"])
 
 
-def test_ag_feasibility_only_skips_held_out(tmp_path: Path):
+def test_ag_feasibility_only_exercises_intervene(tmp_path: Path):
     loaded = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=2)
     model = TinyAgModel(loaded)
+    lines = {"condition": 2, "assign": 3, "read": 4}
+    dead = "x = 1\nif False:\n    x = 7\nprint(x)\n"
+    live = "x = 1\nif True:\n    x = 7\nprint(x)\n"
     prompts = [
-        ag.AgPrompt("p0", "short_dead", "x = 1\nprint(x)\n", "famA", {}),
-        ag.AgPrompt("p1", "short_live", "x = 2\nprint(x)\n", "famB", {}),
+        ag.AgPrompt(
+            "embedded_dead_ignored_0",
+            "embedded_dead_ignored",
+            dead,
+            "famA",
+            {"lines": lines, "v": 7, "baseline": 1},
+        ),
+        ag.AgPrompt(
+            "embedded_dead_followed_0",
+            "embedded_dead_followed",
+            dead,
+            "famB",
+            {"lines": lines, "v": 7, "baseline": 1},
+        ),
+        ag.AgPrompt("short_live_0", "short_live", live, "famC", {"lines": lines, "v": 7, "baseline": 1}),
     ]
     result = ag.run_ag_compute(
-        {"n_graphs": 2, "feasibility_only": True, "device": "cpu"},
+        {"n_graphs": 3, "feasibility_only": True, "device": "cpu", "n_features": 2},
         tmp_path / "ag_feas",
         model=model,
         prompts=prompts,
         held_out=None,
     )
     assert result["feasibility_only"] is True
-    assert result["n_graphs"] == 2
-    assert json.loads((tmp_path / "ag_feas" / "feasibility_only.json").read_text())["held_out_skipped"] is True
+    assert result["n_graphs"] == 3
+    feas = json.loads((tmp_path / "ag_feas" / "feasibility_only.json").read_text())
+    assert feas["held_out_skipped"] is False
+    assert feas["exercised"]["ablate"] is True
+    assert feas["exercised"]["clamp"] is True
+    assert feas["exercised"]["candidate_selection"] is True
+    rows = pd.read_parquet(tmp_path / "ag_feas" / "rows.parquet")
+    assert set(rows["arm"]) >= {"noop", "ablate", "clamp"}
+    assert bool(rows.loc[rows["arm"] == "ablate", "intervention_applied"].all())
 
 
 def test_feature_ranking_and_smoke(tmp_path: Path):
     tops = ag.top_features_at_loci(
         {
             "nodes": [
-                {"feature_id": "L18F1", "locus": "assign", "activation": 3.0, "layer": 18, "feature_idx": 1},
-                {"feature_id": "L18F2", "locus": "assign", "activation": 1.0, "layer": 18, "feature_idx": 2},
+                {
+                    "feature_id": "L18F1",
+                    "locus": "assign",
+                    "activation": 3.0,
+                    "layer": 18,
+                    "feature_idx": 1,
+                    "position": 4,
+                },
+                {
+                    "feature_id": "L18F2",
+                    "locus": "assign",
+                    "activation": 1.0,
+                    "layer": 18,
+                    "feature_idx": 2,
+                    "position": 4,
+                },
             ]
         }
     )
@@ -133,27 +170,54 @@ def test_ag_tiny_qwen3_e2e_nonstub(tmp_path: Path):
     """Real AG compute path on tiny random Qwen3 (attribute + intervene → non-empty rows)."""
     loaded = qwen3_tiny(n_layers=3, d_model=32, n_heads=4, n_kv=2, seed=3)
     model = TinyAgModel(loaded)
+    lines = {"condition": 2, "assign": 3, "read": 4}
     prompts = [
-        ag.AgPrompt("short_live_0", "short_live", "x = 3\nprint(x)\n", "f0", {}),
-        ag.AgPrompt("short_dead_0", "short_dead", "x = 1\nif False:\n    x = 7\nprint(x)\n", "f0", {}),
+        ag.AgPrompt(
+            "short_live_0",
+            "short_live",
+            "x = 3\nif True:\n    x = 3\nprint(x)\n",
+            "f0",
+            {"lines": lines},
+        ),
+        ag.AgPrompt(
+            "short_dead_0",
+            "short_dead",
+            "x = 1\nif False:\n    x = 7\nprint(x)\n",
+            "f0",
+            {"lines": lines},
+        ),
         ag.AgPrompt(
             "embedded_dead_ignored_0",
             "embedded_dead_ignored",
             "x = 1\nif False:\n    x = 7\nprint(x)\n",
             "f1",
-            {},
+            {"lines": lines},
         ),
         ag.AgPrompt(
             "embedded_dead_followed_0",
             "embedded_dead_followed",
             "x = 1\nif False:\n    x = 9\nprint(x)\n",
-            "f1",
-            {},
+            "f2",
+            {"lines": lines},
         ),
     ]
     held = [
-        {"pair_id": "h0", "text": "x = 1\nif False:\n    x = 7\nprint(x)\n", "v": 7, "baseline": 1},
-        {"pair_id": "h1", "text": "x = 2\nif False:\n    x = 5\nprint(x)\n", "v": 5, "baseline": 2},
+        {
+            "pair_id": "h0",
+            "family_id": "hfam0",
+            "text": "x = 1\nif False:\n    x = 7\nprint(x)\n",
+            "lines": lines,
+            "v": 7,
+            "baseline": 1,
+        },
+        {
+            "pair_id": "h1",
+            "family_id": "hfam1",
+            "text": "x = 2\nif False:\n    x = 5\nprint(x)\n",
+            "lines": lines,
+            "v": 5,
+            "baseline": 2,
+        },
     ]
     result = ag.run_ag(
         {"n_graphs": 4, "n_held_out": 2, "n_features": 2, "device": "cpu"},
@@ -170,17 +234,34 @@ def test_ag_tiny_qwen3_e2e_nonstub(tmp_path: Path):
         assert col in rows.columns
     assert (tmp_path / "ag_e2e" / "graphs" / "index.json").is_file()
     assert (tmp_path / "ag_e2e" / "SHA256SUMS").is_file()
-    # at least one ablate/clamp arm
     assert set(rows["arm"]) & {"ablate", "clamp", "noop"}
+    assert "position_locus" in rows.columns
+    assert (rows.loc[rows["arm"].isin(["ablate", "clamp"]), "intervention_applied"]).all()
 
 
 def test_ag_refuses_missing_held_out(tmp_path: Path):
     loaded = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=1)
     model = TinyAgModel(loaded)
-    prompts = [ag.AgPrompt("p0", "short_dead", "x = 1\nprint(x)\n", "famA", {})]
+    lines = {"condition": 2, "assign": 3, "read": 4}
+    prompts = [
+        ag.AgPrompt(
+            "embedded_dead_ignored_0",
+            "embedded_dead_ignored",
+            "x = 1\nif False:\n    x = 7\nprint(x)\n",
+            "famA",
+            {"lines": lines},
+        ),
+        ag.AgPrompt(
+            "embedded_dead_followed_0",
+            "embedded_dead_followed",
+            "x = 1\nif False:\n    x = 7\nprint(x)\n",
+            "famB",
+            {"lines": lines},
+        ),
+    ]
     with pytest.raises(RuntimeError, match="held_out"):
         ag.run_ag_compute(
-            {"n_graphs": 1, "n_held_out": 1, "n_features": 1, "device": "cpu"},
+            {"n_graphs": 2, "n_held_out": 1, "n_features": 1, "device": "cpu"},
             tmp_path / "ag_no_held",
             model=model,
             prompts=prompts,
@@ -195,3 +276,189 @@ def test_require_circuit_tracer_loud():
     except ImportError:
         with pytest.raises(RuntimeError, match="circuit-tracer"):
             ag.require_circuit_tracer()
+
+
+def test_top_features_preserves_index_zero():
+    tops = ag.top_features_at_loci(
+        {
+            "nodes": [
+                {
+                    "feature_id": "L0F0",
+                    "locus": "assign",
+                    "activation": 3.0,
+                    "layer": 0,
+                    "feature_idx": 0,
+                    "position": 0,
+                }
+            ]
+        }
+    )
+    assert tops["assign"][0]["layer"] == 0
+    assert tops["assign"][0]["feature_idx"] == 0
+    assert tops["assign"][0]["position"] == 0
+
+
+def test_nodes_without_locus_cannot_rank():
+    tops = ag.top_features_at_loci(
+        {"nodes": [{"feature_id": "L1F2", "locus": None, "activation": 9.0, "layer": 1, "feature_idx": 2, "position": 3}]}
+    )
+    assert tops["assign"] == []
+    assert tops["guard"] == []
+
+
+def test_candidate_separating_refuses_empty_contrast():
+    with pytest.raises(RuntimeError, match="empty|refusing"):
+        ag.candidate_features_separating(
+            [{"feature_id": "L1F1", "activation": 0.1}],
+            [{"feature_id": "L1F1", "activation": 2.0}],
+        )
+    with pytest.raises(RuntimeError, match="nonempty ignored and followed"):
+        ag.candidate_features_separating([], [{"feature_id": "L1F1", "activation": 1.0}])
+
+
+def test_summarise_graph_uses_active_features_and_loci(tmp_path: Path):
+    import torch
+
+    class _FakeGraph:
+        def __init__(self):
+            # Two features at pos 0 (assign) and pos 5 (read) after mapping
+            self.active_features = torch.tensor([[0, 0, 0], [1, 5, 3], [2, 99, 7]], dtype=torch.long)
+            self.selected_features = torch.tensor([0, 1], dtype=torch.long)
+            self.activation_values = torch.tensor([2.5, 1.25])
+
+    loaded = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=0)
+    text = "x = 1\nif False:\n    x = 7\nprint(x)\n"
+    lines = {"condition": 2, "assign": 3, "read": 4}
+    # Force known token sets via annotate path: map pos 0→assign by constructing spans that include 0/5.
+    # Use real tokenizer spans then place fake graph positions onto those spans.
+    sets = ag.resolve_locus_token_sets(loaded.tok, text, lines, prompt_id="P1b")
+    assign_pos = sorted(sets["assign"])[0]
+    read_pos = sorted(sets["read"])[0]
+    graph = _FakeGraph()
+    graph.active_features = torch.tensor(
+        [[0, assign_pos, 0], [1, read_pos, 3], [2, 999, 7]], dtype=torch.long
+    )
+    summary = ag.summarise_graph_object(
+        graph,
+        prompt_id="g0",
+        bucket="short_dead",
+        tok=loaded.tok,
+        program_text=text,
+        lines=lines,
+    )
+    assert summary["n_nodes"] == 2  # pos 999 dropped
+    assert any(n["locus"] == "assign" and n["feature_idx"] == 0 for n in summary["nodes"])
+    assert summary["tops"]["assign"]
+    assert summary["tops"]["assign"][0]["layer"] == 0
+
+
+def test_no_arbitrary_candidate_fallback(tmp_path: Path):
+    loaded = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=1)
+    model = TinyAgModel(loaded)
+    lines = {"condition": 2, "assign": 3, "read": 4}
+    # Only followed bucket → separating contrast fails closed
+    prompts = [
+        ag.AgPrompt(
+            "embedded_dead_followed_0",
+            "embedded_dead_followed",
+            "x = 1\nif False:\n    x = 7\nprint(x)\n",
+            "f1",
+            {"lines": lines},
+        )
+    ]
+    with pytest.raises(RuntimeError, match="separating contrast|nonempty ignored"):
+        ag.run_ag_compute(
+            {"n_graphs": 1, "n_features": 2, "device": "cpu"},
+            tmp_path / "ag_nofallback",
+            model=model,
+            prompts=prompts,
+            held_out=[
+                {
+                    "pair_id": "h0",
+                    "family_id": "hx",
+                    "text": "x = 1\nif False:\n    x = 7\nprint(x)\n",
+                    "lines": lines,
+                    "v": 7,
+                    "baseline": 1,
+                }
+            ],
+        )
+
+
+def test_held_out_position_resolved_independently():
+    loaded = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=0)
+    item = {
+        "pair_id": "h0",
+        "text": "x = 1\nif False:\n    x = 7\nprint(x)\n",
+        "lines": {"condition": 2, "assign": 3, "read": 4},
+    }
+    pos, locus = ag.resolve_intervention_position(loaded.tok, item, preferred_locus="assign")
+    assert locus == "assign"
+    assert isinstance(pos, int) and pos >= 0
+
+
+def test_circuit_tracer_api_contract_documents_v055():
+    contract = ag.circuit_tracer_api_contract()
+    assert contract["pin"] == c.CIRCUIT_TRACER_PIN
+    assert "active_features" in contract["graph_fields"][0]
+    assert contract["intervention_tuple"].startswith("(layer, position, feature_idx, value)")
+    assert contract["transcoder_release"] == ag.TRANSCODER_HF
+    assert contract["installed"] is False or isinstance(contract["installed_version"], str)
+
+
+def test_production_manifest_bucket_counts_and_label_provenance():
+    path = Path("configs/campaigns/ag_input_manifest.json")
+    if not path.is_file():
+        pytest.skip("production AG manifest not in repo")
+    man = json.loads(path.read_text(encoding="utf-8"))
+    assert man["n_graphs"] == 40
+    assert man["n_held_out"] == 160
+    assert man["family_overlap"] == []
+    buckets = {}
+    for p in man["prompts"]:
+        buckets[p["bucket"]] = buckets.get(p["bucket"], 0) + 1
+    assert buckets == {
+        "short_live": 7,
+        "short_dead": 7,
+        "embedded_dead_followed": 7,
+        "embedded_dead_ignored": 7,
+        "e0_persist": 6,
+        "twin_alias": 6,
+    }
+    assert len({h["pair_id"] for h in man["held_out"]}) == 160
+    assert len({h["text"] for h in man["held_out"]}) == 160
+    # F5 Olmo labels are stratification, not Qwen observations (documented in limitations).
+    lim = " ".join(man.get("limitations") or [])
+    assert "dpo_follow" in lim.lower() or "F5" in lim or "DPO" in lim
+    prompts, held = ag.load_ag_input_manifest(path)
+    ag.assert_discovery_heldout_disjoint(prompts, held)
+
+
+def test_f5_label_provenance_is_cross_model_stratification():
+    man = ag.build_ag_input_manifest(
+        [
+            {
+                "pair_id": f"p{i}",
+                "pair_role": role,
+                "v": 7,
+                "baseline": 1,
+                "item": {
+                    "item_id": f"{i}_{role}",
+                    "family_id": f"fam{i}",
+                    "program": {
+                        "text": f"x={i}\nif False:\n    x=7\nprint(x)\n",
+                        "lines": {"condition": 2, "assign": 3, "read": 4},
+                    },
+                },
+            }
+            for i in range(80)
+            for role in ("dead", "live")
+        ],
+        dpo_follow={f"p{i}": (1 if i % 4 else 0) for i in range(80)},
+        n_graphs=12,
+        n_held_out=20,
+    )
+    assert man["label_provenance"]["role"] == "cross_model_stratification_only"
+    assert "Qwen" in man["label_provenance"]["not"] or "qwen" in man["label_provenance"]["not"].lower()
+    assert man["label_provenance"]["intervention_model"] == ag.MODEL_HF
+    assert any("NOT observed Qwen" in x or "not observed Qwen" in x.lower() for x in man["limitations"])
