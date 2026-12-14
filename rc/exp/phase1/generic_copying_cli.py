@@ -11,8 +11,8 @@ from typing import Annotated, Optional
 import typer
 
 from rc.exp.phase1 import generic_copying as gc
-from rc.exp.phase1.p1_pilot import write_global_deadline
 from rc.exp.phase1.common import A100_RUPEES_PER_HOUR
+from rc.exp.phase1.p1_pilot import write_global_deadline
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -128,13 +128,15 @@ def run(
     state.mkdir(parents=True, exist_ok=True)
     (state / "current_stage.txt").write_text("RUNNING\n")
 
-    session_budget = int(round(3600.0 * budget_rupees / A100_RUPEES_PER_HOUR))
+    # Prefer launcher-exported rate (A30 ₹38.88 or A100 ₹84.24); do not invent installs.
+    rate = float(os.environ.get("RUPEES_PER_HOUR") or A100_RUPEES_PER_HOUR)
+    session_budget = int(round(3600.0 * budget_rupees / rate))
     write_global_deadline(
         out,
         session_budget_seconds=session_budget,
         collect_reserve_seconds=300,
         budget_rupees=budget_rupees,
-        rupees_per_hour=A100_RUPEES_PER_HOUR,
+        rupees_per_hour=rate,
     )
 
     cfg = {

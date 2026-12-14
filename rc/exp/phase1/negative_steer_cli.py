@@ -140,13 +140,14 @@ def run(
     state.mkdir(parents=True, exist_ok=True)
     (state / "current_stage.txt").write_text("RUNNING\n")
 
-    session_budget = int(round(3600.0 * budget_rupees / A100_RUPEES_PER_HOUR))
+    rate = float(os.environ.get("RUPEES_PER_HOUR") or A100_RUPEES_PER_HOUR)
+    session_budget = int(round(3600.0 * budget_rupees / rate))
     write_global_deadline(
         out,
         session_budget_seconds=session_budget,
         collect_reserve_seconds=300,
         budget_rupees=budget_rupees,
-        rupees_per_hour=A100_RUPEES_PER_HOUR,
+        rupees_per_hour=rate,
     )
 
     cfg = {

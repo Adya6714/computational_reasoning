@@ -4,6 +4,12 @@ set -euo pipefail
 
 REPO="${P1_REPO:-/home/cr_a}"
 PYTHON="${P1_PYTHON:-/home/cr_a/.venv/bin/python}"
+if [[ ! -x "$PYTHON" ]]; then
+  echo "error: project python missing or not executable: $PYTHON" >&2
+  exit 1
+fi
+# Never fall back to system python3 for project imports.
+
 OUT="${P1_OUT:-/tmp/generic_copying/runs/generic_copying}"
 TMP="${P1_TMP:-/tmp/generic_copying}"
 HF_CACHE="${P1_HF_CACHE:-/home/.cache/huggingface/hub}"
@@ -21,7 +27,7 @@ export RC_P1_REQUIRE_REAL=1
 
 if [[ -f "$OUT/global_deadline.json" ]]; then
   export RC_P1_SESSION_STARTED_UNIX
-  RC_P1_SESSION_STARTED_UNIX="$(python3 -c "import json; print(json.load(open('$OUT/global_deadline.json'))['started_unix'])")"
+  RC_P1_SESSION_STARTED_UNIX="$("$PYTHON" -c "import json; print(json.load(open('$OUT/global_deadline.json'))['started_unix'])")"
 fi
 
 mark() {
@@ -39,6 +45,28 @@ fail() {
 }
 
 mark "RUNNING"
+
+# Dependency preflight under the project interpreter (fail before model load).
+mark "deps"
+if ! "$PYTHON" - <<'PY'
+import importlib, sys
+print("interpreter", sys.executable)
+required = ["zstandard", "typer", "pandas", "pyarrow", "numpy", "yaml", "torch", "transformers"]
+missing = []
+for name in required:
+    try:
+        importlib.import_module(name)
+    except Exception as exc:  # noqa: BLE001
+        missing.append(f"{name}: {exc}")
+if missing:
+    raise SystemExit("dependency preflight failed: " + "; ".join(missing))
+print("dependency preflight OK")
+PY
+then
+  fail "dependency preflight failed under $PYTHON"
+fi
+mark "deps.done"
+
 
 if [[ -f "$STATE/preflight.done" ]]; then
   echo "skipping preflight (already done)" | tee -a "$LOG/runner.log"

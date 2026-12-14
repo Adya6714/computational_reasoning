@@ -16,10 +16,10 @@ cd "$ROOT"
 
 # ---- knobs (env overrides) ----
 JL_BIN="${JL_BIN:-jl}"
-INSTANCE_ID="${INSTANCE_ID:-609998}"
+INSTANCE_ID="${INSTANCE_ID:-611148}"
 INSTANCE_ID_FILE="${INSTANCE_ID_FILE:-$ROOT/store/runs/generic_copying_jl/instance_id.txt}"
-GPU_SKU="${GPU_SKU:-A100}"
-GPU_LABEL="${GPU_LABEL:-A100 40GB}"
+GPU_SKU="${GPU_SKU:-A30}"
+GPU_LABEL="${GPU_LABEL:-A30 24GB}"
 JL_REPO="${JL_REPO:-/home/cr_a}"
 JL_PYTHON="${JL_PYTHON:-/home/cr_a/.venv/bin/python}"
 JL_HF_CACHE="${JL_HF_CACHE:-/home/.cache/huggingface/hub}"
@@ -34,7 +34,7 @@ LOCAL_FETCH_DIR="${LOCAL_FETCH_DIR:-$ROOT/store/runs/generic_copying_fetch}"
 STATE_LOCAL="${STATE_LOCAL:-$ROOT/store/runs/generic_copying_jl}"
 WATCH_INTERVAL_SEC="${WATCH_INTERVAL_SEC:-30}"
 BUDGET_RUPEES="${BUDGET_RUPEES:-40}"
-RUPEES_PER_HOUR="${RUPEES_PER_HOUR:-84.24}"
+RUPEES_PER_HOUR="${RUPEES_PER_HOUR:-38.88}"
 COLLECT_RESERVE_SEC="${COLLECT_RESERVE_SEC:-300}"
 ARCHIVE_NAME="generic_copying_results.tar.gz"
 DIAG_NAME="generic_copying_diagnostic.tar.gz"
@@ -228,7 +228,8 @@ require_pinned_commit() {
 deploy_and_verify() {
   require_pinned_commit
   load_instance_id
-  echo "Deploying $PINNED_IMPL_COMMIT on $INSTANCE_ID..."
+  echo "Deploying $PINNED_IMPL_COMMIT on $INSTANCE_ID (python=$JL_PYTHON)..."
+  set +e
   jl_exec "$INSTANCE_ID" bash -lc "
     set -euo pipefail
     cd '$JL_REPO'
@@ -236,22 +237,89 @@ deploy_and_verify() {
     git checkout --detach '$PINNED_IMPL_COMMIT'
     test \"\$(git rev-parse HEAD)\" = '$PINNED_IMPL_COMMIT'
   "
+  local deploy_rc=$?
+  set -e
+  if [[ $deploy_rc -ne 0 ]]; then
+    handle_deploy_failure "git checkout/deploy of $PINNED_IMPL_COMMIT failed"
+  fi
 
-  # Mech experiment: verify pinned commit + Qwen config revision + CLI import.
+  # Project interpreter + dependency preflight + Qwen pin + CLI import (never system python3).
+  set +e
   jl_exec "$INSTANCE_ID" bash -lc "
     set -euo pipefail
     cd '$JL_REPO'
+    test -x '$JL_PYTHON' || { echo 'missing project python: $JL_PYTHON' >&2; exit 1; }
     test \"\$(git rev-parse HEAD)\" = '$PINNED_IMPL_COMMIT'
-    python3 - <<'PY'
+    '$JL_PYTHON' - <<'PY'
+import importlib
+import sys
 from pathlib import Path
+
+print('interpreter', sys.executable)
+exe = Path(sys.executable).resolve()
+want = Path('$JL_PYTHON').resolve()
+assert exe == want or str(exe).endswith('/.venv/bin/python'), (exe, want)
+
 cfg = Path('configs/models/qwen3-4b.yaml').read_text()
 assert '1cfa9a7208912126459214e8b04321603b3df60c' in cfg
-import importlib
+
+required = [
+    'zstandard',
+    'typer',
+    'pandas',
+    'pyarrow',
+    'numpy',
+    'yaml',
+    'torch',
+    'transformers',
+]
+missing = []
+for name in required:
+    try:
+        importlib.import_module(name)
+    except Exception as exc:  # noqa: BLE001
+        missing.append(f'{name}: {exc}')
+if missing:
+    raise SystemExit('dependency preflight failed: ' + '; '.join(missing))
+
 importlib.import_module('rc.exp.phase1.generic_copying_cli')
-print('mech deploy checks OK: qwen revision pin + CLI import')
+print('mech deploy checks OK: project venv + deps + qwen pin + CLI import')
 PY
     echo HEAD_OK \$(git rev-parse HEAD)
+    echo PYTHON_OK '$JL_PYTHON'
   "
+  local verify_rc=$?
+  set -e
+  if [[ $verify_rc -ne 0 ]]; then
+    handle_deploy_failure "deploy validation / dependency preflight failed under $JL_PYTHON"
+  fi
+}
+
+remote_has_scientific_outputs() {
+  load_instance_id
+  jl_exec "$INSTANCE_ID" bash -lc "
+    set -euo pipefail
+    OUT='$JL_OUT'
+    test -f \$OUT/rows.parquet && test -f \$OUT/summary.json
+  " >/dev/null 2>&1
+}
+
+handle_deploy_failure() {
+  local reason="$1"
+  echo "ALERT: deploy/validation failed before inference: $reason"
+  set +e
+  if remote_has_scientific_outputs; then
+    echo "ALERT: scientific outputs already present — preserving (no automatic pause)."
+    cmd_fetch_diagnostic || true
+    alert_preserve_no_pause "deploy failed but scientific outputs exist"
+    set -e
+    die "deploy failed with existing scientific outputs (no pause): $reason"
+  fi
+  cmd_fetch_diagnostic || true
+  pause_instance
+  set -e
+  echo "AUTOMATIC PAUSE executed after deploy failure with no scientific outputs."
+  die "start aborted: $reason; GPU paused"
 }
 
 upload_inputs_and_runner() {
@@ -326,7 +394,7 @@ start_remote_tmux() {
     chmod +x '$JL_REPO/$REMOTE_RUN_SCRIPT'
     export P1_REPO='$JL_REPO' P1_PYTHON='$JL_PYTHON' P1_OUT='$JL_OUT' P1_TMP='$JL_TMP'
     export P1_PANEL='$JL_PANEL_REL' P1_PRED='$JL_PRED_REL' P1_HF_CACHE='$JL_HF_CACHE'
-    export BUDGET_RUPEES='$BUDGET_RUPEES'
+    export BUDGET_RUPEES='$BUDGET_RUPEES' RUPEES_PER_HOUR='$RUPEES_PER_HOUR' P1_PYTHON='$JL_PYTHON'
     tmux new-session -d -s '$TMUX_SESSION' \"$JL_REPO/$REMOTE_RUN_SCRIPT\"
   "
   echo "started tmux session $TMUX_SESSION on instance $INSTANCE_ID"
@@ -346,7 +414,7 @@ remote_state_snapshot() {
     echo READY=\$(test -f \$STATE/READY && echo yes || echo no)
     echo FAILED=\$(test -f \$STATE/FAILED && echo yes || echo no)
     if test -f '$JL_OUT/global_deadline.json'; then
-      python3 -c \"import json,time; d=json.load(open('$JL_OUT/global_deadline.json')); print('DEADLINE_INF', int(d['inference_deadline_unix']-time.time())); print('DEADLINE_SESS', int(d['session_deadline_unix']-time.time())); print('ELAPSED', int(time.time()-d['started_unix']))\"
+      '$JL_PYTHON' -c \"import json,time; d=json.load(open('$JL_OUT/global_deadline.json')); print('DEADLINE_INF', int(d['inference_deadline_unix']-time.time())); print('DEADLINE_SESS', int(d['session_deadline_unix']-time.time())); print('ELAPSED', int(time.time()-d['started_unix']))\"
     fi
   " 2>/dev/null || echo "CURRENT:unreachable"
 }
@@ -399,37 +467,44 @@ cmd_status() {
 build_remote_archive() {
   local name="$1"
   load_instance_id
+  # Fail closed if required scientific members are missing (avoids empty/log-only archives
+  # that previously forced manual tar recovery after successful compute).
   jl_exec "$INSTANCE_ID" bash -lc "
     set -euo pipefail
     OUT='$JL_OUT'
     TMP='$JL_TMP'
     NAME='$name'
+    for req in rows.parquet summary.json plan.json runtime_report.json; do
+      test -f \$OUT/\$req || { echo \"missing required scientific member: \$req\" >&2; exit 1; }
+    done
+    # Ensure a scientific SHA256SUMS exists (exclude volatile STATE markers).
+    (
+      cd \$OUT
+      find . -type f ! -name SHA256SUMS ! -path './STATE/*' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+    )
     STAGE=\$TMP/archive_stage
     rm -rf \$STAGE
     mkdir -p \$STAGE
-    # Scientific results only
-    for rel in rows.parquet summary.json plan.json items.json split_manifest.json \
-               direction_sign_audits.json runtime_report.json global_deadline.json \
-               preflight_report.json STATE SHA256SUMS; do
-      if [[ -e \$OUT/\$rel ]]; then
-        cp -a \$OUT/\$rel \$STAGE/
-      fi
-    done
+    # Copy full OUT tree (scientific + STATE + sums); strip weights/caches if any.
+    cp -a \$OUT/. \$STAGE/
     if [[ -d '$JL_TMP/logs' ]]; then
       mkdir -p \$STAGE/logs
       cp -a '$JL_TMP/logs'/. \$STAGE/logs/ || true
     fi
-    # Exclude weights / regenerable caches if any slipped in
     find \$STAGE -type f \( -name '*.safetensors' -o -name 'pytorch_model.bin' \) -delete
     find \$STAGE -type d \( -name hf -o -name cache -o -name transformers \) -prune -exec rm -rf {} + 2>/dev/null || true
+    # Rebuild archive-level sums excluding STATE (READY rewrite must not invalidate science).
     (
       cd \$STAGE
       find . -type f ! -name SHA256SUMS ! -path './STATE/*' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
     )
     tar -czf \$TMP/\$NAME -C \$STAGE .
-    # shasum writes "hash  filename"; avoid awk+\$NAME (prior bug wrote literal \$NAME).
-    ( cd \$TMP && shasum -a 256 "\$NAME" > "\$NAME.sha256" )
-    # Also emit byte size for local disk check
+    # Relative filename in checksum (prior awk bug wrote literal \$NAME).
+    ( cd \$TMP && shasum -a 256 \"\$NAME\" > \"\$NAME.sha256\" )
+    # Remote self-verify before download
+    ( cd \$TMP && shasum -a 256 -c \"\$NAME.sha256\" >/dev/null )
+    gzip -t \$TMP/\$NAME
+    test \$(wc -c < \$TMP/\$NAME) -gt 1000
     wc -c < \$TMP/\$NAME
   "
 }
@@ -615,7 +690,7 @@ run_remote_preflight() {
     export HF_HOME='${JL_HF_CACHE%/hub}' TRANSFORMERS_CACHE='$JL_HF_CACHE' TMPDIR='$JL_TMP' RC_P1_REQUIRE_REAL=1
     cd '$JL_REPO'
     mkdir -p '$JL_OUT/STATE'
-    export BUDGET_RUPEES='$BUDGET_RUPEES'
+    export BUDGET_RUPEES='$BUDGET_RUPEES' RUPEES_PER_HOUR='$RUPEES_PER_HOUR' P1_PYTHON='$JL_PYTHON'
     '$JL_PYTHON' -m rc.exp.phase1.generic_copying_cli preflight \
       --out '$JL_OUT' \
       --budget-rupees '$BUDGET_RUPEES'
@@ -750,10 +825,10 @@ usage() {
 Generic copying control JarvisLabs launcher (jl-based; PI must invoke start)
 
   export PINNED_IMPL_COMMIT=<implementation sha>
-  # optional: INSTANCE_ID=609998 (default), JL_BIN=jl
+  # optional: INSTANCE_ID=611148 (default A30), JL_BIN=jl, GPU_SKU=A30
 
   $0 start-and-watch    # unattended: resume..pilot..watch..verify..jl pause
-  $0 start              # resume A100, deploy commit, upload inputs, tmux pilot
+  $0 start              # resume A30, deploy commit, upload inputs, tmux pilot
   $0 watch              # 30s IST watcher (no relaunch; exits on READY/FAILED)
   $0 status             # instance + stage snapshot
   $0 fetch-results      # tar.gz archive, verify, jl pause -y (only if verified)
