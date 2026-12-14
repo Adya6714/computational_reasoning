@@ -279,7 +279,7 @@ def assert_pilot_only(cfg: PilotConfig) -> dict[str, str]:
 
 def _expected_counts(cfg: PilotConfig) -> tuple[int, int]:
     """Return (pairs, items). Pilot mode reads module globals (monkeypatch-friendly)."""
-    if cfg.mode == "production":
+    if cfg.mode in {"production", "production_b"}:
         return int(cfg.expected_pairs), int(cfg.expected_items)
     return EXPECTED_PAIRS, EXPECTED_ITEMS
 
@@ -289,12 +289,16 @@ def _assert_dataset(cfg: PilotConfig) -> dict[str, str]:
         from rc.exp.phase1.p1_production import assert_production_dataset
 
         return assert_production_dataset(cfg)
+    if cfg.mode == "production_b":
+        from rc.exp.phase1.p1_panel_b import assert_panel_b_dataset
+
+        return assert_panel_b_dataset(cfg)
     return assert_pilot_only(cfg)
 
 
 def _load_items(cfg: PilotConfig) -> list[dict[str, Any]]:
     pairs, items = _expected_counts(cfg)
-    if cfg.mode == "production":
+    if cfg.mode in {"production", "production_b"}:
         from rc.exp.phase1.p1_production import load_main_items
 
         return load_main_items(
@@ -305,11 +309,18 @@ def _load_items(cfg: PilotConfig) -> list[dict[str, Any]]:
     return load_pilot_items(cfg.panel_dir, expected_items=items, expected_pairs=pairs)
 
 
+# Mutable orchestrator markers — excluded from scientific SHA256SUMS so READY rewrite
+# of STATE/current_stage.txt does not invalidate otherwise-correct archives.
+_MUTABLE_SUM_PREFIXES = ("STATE/",)
+
+
 def write_sums(directory: Path) -> Path:
     lines = []
     for path in sorted(directory.rglob("*")):
         if path.is_file() and path.name != "SHA256SUMS":
             rel = path.relative_to(directory).as_posix()
+            if any(rel.startswith(p) for p in _MUTABLE_SUM_PREFIXES):
+                continue
             lines.append(f"{sha256_file(path)}  {rel}")
     out = directory / "SHA256SUMS"
     out.write_text("\n".join(lines) + ("\n" if lines else ""))
@@ -325,7 +336,10 @@ def verify_sums(directory: Path) -> list[str]:
         if not line.strip():
             continue
         digest, rel = line.split(maxsplit=1)
-        path = directory / rel.strip()
+        rel = rel.strip()
+        if any(rel.startswith(p) for p in _MUTABLE_SUM_PREFIXES):
+            continue  # legacy archives may list STATE; ignore mutable markers
+        path = directory / rel
         if not path.exists():
             problems.append(f"missing {rel}")
             continue
@@ -760,11 +774,15 @@ def run_stage_final(
         "n_dead_correct": sum(r["exact_baseline"] for r in dead),
         "n_dead_invalid": invalid_dead,
     }
-    done_note = (
-        "Production Panel A complete. Pilot remains excluded from production analyses."
-        if cfg.mode == "production"
-        else "Pilot complete. Do not start production automatically."
-    )
+    if cfg.mode == "production":
+        done_note = "Production Panel A complete. Pilot remains excluded from production analyses."
+    elif cfg.mode == "production_b":
+        done_note = (
+            "Production Panel B complete. Report separately from Panel A; never pool. "
+            "Pilot remains excluded from production analyses."
+        )
+    else:
+        done_note = "Pilot complete. Do not start production automatically."
     meta = {
         "stage": "final_score",
         "timing": timing,

@@ -466,7 +466,7 @@ build_remote_archive() {
     find \$STAGE -type d \( -name hf -o -name cache -o -name transformers \) -prune -exec rm -rf {} + 2>/dev/null || true
     (
       cd \$STAGE
-      find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      find . -type f ! -name SHA256SUMS ! -path './STATE/*' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
     )
     tar -czf \$TMP/\$NAME -C \$STAGE .
     # shasum writes "hash  filename"; avoid awk+\$NAME (prior bug wrote literal \$NAME).
