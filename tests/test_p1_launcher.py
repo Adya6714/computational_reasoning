@@ -216,3 +216,32 @@ def test_pause_only_after_verified_scientific(jl_env):
     assert (mock_dir / "paused").exists()
     pauses = list((mock_dir / "calls").glob("*_pause.txt"))
     assert pauses
+
+
+def test_early_preflight_failure_fetches_report_and_pauses(jl_env):
+    """SFT snapshot IncompleteSnapshotError before inference: download report + jl pause."""
+    env, mock_dir, _, fetch, _ = jl_env
+    (mock_dir / "fail_preflight").write_text("1\n")
+    result = run_launcher(env, "start-and-watch", check=False)
+    assert result.returncode != 0, result.stdout + result.stderr
+    out = result.stderr + result.stdout
+    assert "preflight failed before inference" in out.lower() or "early preflight" in out.lower()
+    assert (mock_dir / "paused").exists(), "must auto-pause when preflight fails before inference"
+    report = fetch / "preflight" / "preflight_report.json"
+    assert report.is_file(), "compact preflight_report.json must be downloaded"
+    payload = json.loads(report.read_text())
+    assert payload["ok"] is False
+    names = {c["name"] for c in payload["checks"] if not c.get("ok", True)}
+    assert "snapshot:SFT" in names
+    # Must not have started the pilot tmux session
+    assert not (mock_dir / "tmux_running").exists()
+    assert "tmux new-session" not in (mock_dir / "calls" / "all.log").read_text()
+
+
+def test_preflight_cmd_pauses_on_failure(jl_env):
+    env, mock_dir, _, fetch, _ = jl_env
+    (mock_dir / "fail_preflight").write_text("1\n")
+    result = run_launcher(env, "preflight", check=False)
+    assert result.returncode != 0
+    assert (mock_dir / "paused").exists()
+    assert (fetch / "preflight" / "preflight_report.json").is_file()

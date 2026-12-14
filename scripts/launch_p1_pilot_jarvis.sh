@@ -660,13 +660,63 @@ run_remote_preflight() {
   "
 }
 
+cmd_fetch_preflight_report() {
+  # Compact diagnostic: preflight_report.json only (no weights / full archive).
+  load_instance_id
+  local dest_dir="$LOCAL_FETCH_DIR/preflight"
+  mkdir -p "$dest_dir"
+  set +e
+  jl_download "$INSTANCE_ID" "$JL_OUT/preflight_report.json" "$dest_dir/preflight_report.json"
+  local dl_rc=$?
+  set -e
+  if [[ $dl_rc -ne 0 || ! -f "$dest_dir/preflight_report.json" ]]; then
+    echo "WARN: could not download preflight_report.json (rc=$dl_rc)" >&2
+    return 1
+  fi
+  python3 - "$dest_dir/preflight_report.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    data = json.load(f)
+if not isinstance(data, dict) or "ok" not in data or "checks" not in data:
+    raise SystemExit(f"preflight report schema invalid: {path}")
+failed = [c for c in data.get("checks") or [] if isinstance(c, dict) and not c.get("ok", True) and c.get("required", True)]
+print(f"preflight_report ok={data.get('ok')} required_failures={len(failed)} path={path}")
+for c in failed[:12]:
+    print(f"  FAIL {c.get('name')}: {c.get('detail')}")
+if data.get("ok") is True:
+    raise SystemExit("downloaded preflight report claims ok=true after remote preflight failure")
+PY
+}
+
+handle_early_preflight_failure() {
+  # Preflight failed before any inference: fetch compact report, verify it, pause GPU.
+  echo "ALERT: preflight failed before inference started (no generation yet)."
+  set +e
+  cmd_fetch_preflight_report
+  local fetch_rc=$?
+  set -e
+  if [[ $fetch_rc -ne 0 ]]; then
+    echo "WARN: compact preflight report fetch/verify failed; still pausing GPU." >&2
+  fi
+  pause_instance
+  echo "AUTOMATIC PAUSE executed after early preflight failure (jl pause $INSTANCE_ID -y)."
+  die "start aborted: remote preflight failed before inference; GPU paused"
+}
+
 cmd_preflight() {
   force_new_session_clock
   resume_instance
   deploy_and_verify
   upload_inputs_and_runner
   write_remote_deadline
+  set +e
   run_remote_preflight
+  local pf_rc=$?
+  set -e
+  if [[ $pf_rc -ne 0 ]]; then
+    handle_early_preflight_failure
+  fi
 }
 
 cmd_start() {
@@ -707,7 +757,14 @@ cmd_start_and_watch() {
   deploy_and_verify
   upload_inputs_and_runner
   write_remote_deadline
+  set +e
   run_remote_preflight
+  local pf_rc=$?
+  set -e
+  if [[ $pf_rc -ne 0 ]]; then
+    # No inference started yet — safe to pause after compact report fetch.
+    handle_early_preflight_failure
+  fi
   start_remote_tmux
   set +e
   cmd_watch_until_terminal

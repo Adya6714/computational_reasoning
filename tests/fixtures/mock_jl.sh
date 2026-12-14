@@ -54,6 +54,30 @@ case "$cmd" in
       exit 1
     fi
     if [[ -f "$DIR/fail_preflight" ]] && echo "$remote_cmd" | grep -q preflight; then
+      mkdir -p "$DIR/remote"
+      python3 - <<'PY'
+import json, os
+from pathlib import Path
+dest = Path(os.environ["MOCK_JL_DIR"]) / "remote" / "preflight_report.json"
+payload = {
+    "ok": False,
+    "checks": [
+        {
+            "name": "snapshot:SFT",
+            "ok": False,
+            "required": True,
+            "detail": "Cached snapshot incomplete: merges.txt and vocab.json missing.",
+        },
+        {"name": "snapshot:DPO", "ok": True, "required": True, "detail": "ok"},
+        {"name": "snapshot:final", "ok": True, "required": True, "detail": "ok"},
+        {"name": "cuda_available", "ok": True, "required": True, "detail": "ok"},
+        {"name": "vram", "ok": True, "required": True, "detail": "ok"},
+    ],
+    "env": {"offline": True},
+}
+dest.write_text(json.dumps(payload), encoding="utf-8")
+print(f"wrote {dest}")
+PY
       echo "preflight failed" >&2
       exit 1
     fi

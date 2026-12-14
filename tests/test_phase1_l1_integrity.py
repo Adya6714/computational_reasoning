@@ -166,6 +166,10 @@ def test_snapshot_verify_requires_config(tmp_path: Path):
     (tmp_path / "config.json").write_text("{}", encoding="utf-8")
     (tmp_path / "tokenizer_config.json").write_text("{}", encoding="utf-8")
     (tmp_path / "model.safetensors").write_bytes(b"x")
+    # tokenizer_config alone is insufficient; need tokenizer.json or vocab+merges.
+    with pytest.raises(snapshot_resolve.SnapshotResolveError, match="tokenizer.json"):
+        snapshot_resolve.verify_inference_root(tmp_path)
+    (tmp_path / "tokenizer.json").write_text("{}", encoding="utf-8")
     snapshot_resolve.verify_inference_root(tmp_path)
 
 
