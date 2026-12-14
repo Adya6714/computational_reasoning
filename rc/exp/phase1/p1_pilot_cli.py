@@ -17,6 +17,7 @@ from rc.exp.phase1.p1_pilot import (
     mock_backend,
     pilot_cli_help,
     run_pilot_pipeline,
+    write_global_deadline,
 )
 from rc.exp.phase1.p1_preflight import run_preflight
 
@@ -119,9 +120,19 @@ def run_cmd(
         typer.echo(f"unknown stage {stage}", err=True)
         raise typer.Exit(code=2)
 
+    # wall_limit_minutes here is the *inference* budget (session − collect reserve).
     wall = DEFAULT_WALL_LIMIT_SECONDS
     if wall_limit_minutes is not None:
         wall = float(wall_limit_minutes) * 60.0
+
+    # Optional absolute session start from the Mac launcher (covers resume/preflight).
+    started_env = os.environ.get("RC_P1_SESSION_STARTED_UNIX", "").strip()
+    if started_env:
+        write_global_deadline(
+            out,
+            started_unix=float(started_env),
+            session_budget_seconds=wall + 5 * 60,
+        )
 
     cfg = PilotConfig(
         panel_dir=panel,

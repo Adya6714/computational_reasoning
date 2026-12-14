@@ -56,15 +56,16 @@ uv run python -m rc.exp.phase1.p1_pilot_cli run \
 `--production` is refused. Main roster is never loaded by the pilot entrypoint.
 `--mock` is refused when `RC_P1_REQUIRE_REAL=1` or `--require-real`.
 
-Mac orchestrator (do not execute generation on the Mac):
+Mac orchestrator via `jl` (do not execute generation on the Mac):
 
 ```bash
-export JL_HOST=user@jarvis
 export PINNED_IMPL_COMMIT=<implementation sha after push>
-./scripts/launch_p1_pilot_jarvis.sh preflight
-./scripts/launch_p1_pilot_jarvis.sh run-pilot
+# default INSTANCE_ID=609998 (paused); persisted under store/runs/p1_pilot_jl/
+
+./scripts/launch_p1_pilot_jarvis.sh start
 ./scripts/launch_p1_pilot_jarvis.sh watch
-./scripts/launch_p1_pilot_jarvis.sh fetch-results
+./scripts/launch_p1_pilot_jarvis.sh status
+./scripts/launch_p1_pilot_jarvis.sh fetch-results   # verifies tar.gz then jl pause -y
 ```
 
 ## Required environment

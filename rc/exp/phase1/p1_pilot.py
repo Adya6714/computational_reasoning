@@ -40,9 +40,10 @@ from rc.exp.phase1.p1_backend import (
 
 PILOT_MAX_RUPEES = 65.0
 PRODUCTION_CEILING_RUPEES = 430.0
-# ₹65 / ₹84.24 ≈ 0.771 h ≈ 46.3 minutes billable; reserve ~5 min for collect/verify.
-DEFAULT_WALL_LIMIT_SECONDS = 41 * 60
+# ₹65 / ₹84.24 ≈ 0.771 h ≈ 46.3 minutes billable; reserve ≥5 min for collect/verify.
+SESSION_BUDGET_SECONDS = int(round(3600.0 * PILOT_MAX_RUPEES / A100_RUPEES_PER_HOUR))  # ~2776s ≈ 46.3 min
 COLLECT_RESERVE_SECONDS = 5 * 60
+DEFAULT_WALL_LIMIT_SECONDS = SESSION_BUDGET_SECONDS - COLLECT_RESERVE_SECONDS  # inference budget
 CHECKPOINTS = ("SFT", "DPO", "final")
 CHECKPOINT_REVISIONS = {
     "SFT": "olmo3-7b-think-sft",
@@ -52,6 +53,9 @@ CHECKPOINT_REVISIONS = {
 STAGES = ("sft_dpo", "lock_predictions", "final_score")
 EXPECTED_ITEMS = 80
 EXPECTED_PAIRS = 40
+DEADLINE_NAME = "global_deadline.json"
+SUMMARY_NAME = "pilot_summary.json"
+RUNTIME_NAME = "runtime_report.json"
 
 
 class PilotGuardError(RuntimeError):
@@ -77,6 +81,138 @@ class PilotConfig:
     wall_limit_seconds: float | None = DEFAULT_WALL_LIMIT_SECONDS
     collect_reserve_seconds: float = COLLECT_RESERVE_SECONDS
     resume: bool = True
+    # Absolute unix timestamps for the whole session (startup→collection). Prefer these.
+    session_deadline_unix: float | None = None
+    inference_deadline_unix: float | None = None
+
+
+def write_global_deadline(
+    out_dir: Path,
+    *,
+    started_unix: float | None = None,
+    session_budget_seconds: float = SESSION_BUDGET_SECONDS,
+    collect_reserve_seconds: float = COLLECT_RESERVE_SECONDS,
+    rupees_per_hour: float = A100_RUPEES_PER_HOUR,
+    budget_rupees: float = PILOT_MAX_RUPEES,
+) -> dict[str, Any]:
+    """Persist a single absolute deadline covering the whole pilot session.
+
+    Does not overwrite an existing deadline file (cross-stage continuity).
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / DEADLINE_NAME
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    started = float(started_unix if started_unix is not None else time.time())
+    session_deadline = started + float(session_budget_seconds)
+    inference_deadline = session_deadline - float(collect_reserve_seconds)
+    payload = {
+        "started_unix": started,
+        "session_deadline_unix": session_deadline,
+        "inference_deadline_unix": inference_deadline,
+        "session_budget_seconds": float(session_budget_seconds),
+        "collect_reserve_seconds": float(collect_reserve_seconds),
+        "budget_rupees": float(budget_rupees),
+        "rupees_per_hour_gst_inclusive": float(rupees_per_hour),
+    }
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return payload
+
+
+def load_global_deadline(out_dir: Path) -> dict[str, Any] | None:
+    path = Path(out_dir) / DEADLINE_NAME
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def bind_deadlines(cfg: PilotConfig) -> PilotConfig:
+    """Attach absolute deadlines from disk (or create once) onto ``cfg``."""
+    payload = load_global_deadline(cfg.out_dir)
+    if payload is None:
+        # First stage in this out_dir: open the session clock.
+        budget = (
+            float(cfg.wall_limit_seconds) + float(cfg.collect_reserve_seconds)
+            if cfg.wall_limit_seconds is not None
+            else float(SESSION_BUDGET_SECONDS)
+        )
+        payload = write_global_deadline(
+            cfg.out_dir,
+            session_budget_seconds=budget,
+            collect_reserve_seconds=float(cfg.collect_reserve_seconds),
+            rupees_per_hour=float(cfg.a100_rupees_per_hour),
+            budget_rupees=float(cfg.pilot_max_rupees),
+        )
+    cfg.session_deadline_unix = float(payload["session_deadline_unix"])
+    cfg.inference_deadline_unix = float(payload["inference_deadline_unix"])
+    return cfg
+
+
+def assert_inference_deadline(cfg: PilotConfig, *, starting: str) -> None:
+    """Refuse to start more inference after the global inference deadline."""
+    if cfg.inference_deadline_unix is None:
+        return
+    now = time.time()
+    if now > float(cfg.inference_deadline_unix):
+        raise PilotGuardError(
+            f"global inference deadline exceeded before {starting}; "
+            f"partial outputs preserved under {cfg.out_dir}"
+        )
+
+
+def perf_deadline_from_unix(deadline_unix: float | None) -> float | None:
+    if deadline_unix is None:
+        return None
+    remaining = float(deadline_unix) - time.time()
+    return time.perf_counter() + remaining
+
+
+def load_prior_summary(out_dir: Path) -> dict[str, Any]:
+    path = Path(out_dir) / SUMMARY_NAME
+    if not path.exists():
+        return {"stages": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {"stages": {}}
+    if not isinstance(data.get("stages"), dict):
+        data["stages"] = {}
+    return data
+
+
+def collect_checkpoint_timings(out_dir: Path, stages: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Gather per-checkpoint timing dicts from stage metas (disk + in-memory)."""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _absorb(timing: Any) -> None:
+        rows = timing if isinstance(timing, list) else [timing]
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            ck = str(row.get("checkpoint") or "")
+            key = ck or json.dumps(row, sort_keys=True)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(dict(row))
+
+    stages = stages or {}
+    for meta in stages.values():
+        if isinstance(meta, Mapping) and "timing" in meta:
+            _absorb(meta["timing"])
+
+    for rel in ("stage_sft_dpo/stage_meta.json", "stage_final/stage_meta.json"):
+        path = Path(out_dir) / rel
+        if not path.exists():
+            continue
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        if "timing" in meta:
+            _absorb(meta["timing"])
+    return out
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -329,6 +465,8 @@ def run_stage_sft_dpo(
     resume: bool | None = None,
 ) -> dict[str, Any]:
     resume = cfg.resume if resume is None else resume
+    bind_deadlines(cfg)
+    assert_inference_deadline(cfg, starting="sft_dpo")
     _guard_backend(cfg, backend)
     digests = assert_pilot_only(cfg)
     items = load_pilot_items(cfg.panel_dir)
@@ -337,16 +475,20 @@ def run_stage_sft_dpo(
     stage_dir.mkdir(parents=True, exist_ok=True)
     (stage_dir / "dataset_fingerprints.json").write_text(json.dumps(digests, indent=2))
 
-    if isinstance(backend, RealOlmoBackend) and cfg.wall_limit_seconds is not None:
-        backend.wall_deadline = time.perf_counter() + float(cfg.wall_limit_seconds) - float(
-            cfg.collect_reserve_seconds
-        )
+    if isinstance(backend, RealOlmoBackend):
+        backend.wall_deadline = perf_deadline_from_unix(cfg.inference_deadline_unix)
 
     timing = []
     peak_mem = []
     for ckpt in ("SFT", "DPO"):
+        assert_inference_deadline(cfg, starting=f"{ckpt} checkpoint")
         out_path = stage_dir / f"{ckpt}.jsonl"
-        _gens, tmeta = _run_checkpoint(ckpt, items, by_id, out_path, backend, resume=resume)
+        try:
+            _gens, tmeta = _run_checkpoint(ckpt, items, by_id, out_path, backend, resume=resume)
+        except PilotGuardError:
+            # Preserve whatever partial JSONL already landed.
+            write_sums(stage_dir)
+            raise
         timing.append(tmeta)
         peak_mem.append(tmeta.get("peak_mem_gb"))
         if ckpt == "DPO" and isinstance(backend, RealOlmoBackend) and backend.last_margins:
@@ -384,6 +526,10 @@ def run_stage_sft_dpo(
 
 def run_stage_lock_predictions(cfg: PilotConfig) -> dict[str, Any]:
     """Build locked M0–M4 predictions for DPO-correct DEAD pilot items (no final labels)."""
+    bind_deadlines(cfg)
+    # Lock is CPU-only and may run inside the collect reserve window.
+    if cfg.session_deadline_unix is not None and time.time() > float(cfg.session_deadline_unix):
+        raise PilotGuardError("session deadline exceeded before lock_predictions; partial outputs preserved")
     assert_pilot_only(cfg)
     stage_prev = cfg.out_dir / "stage_sft_dpo"
     problems = verify_sums(stage_prev)
@@ -520,6 +666,8 @@ def run_stage_final(
     resume: bool | None = None,
 ) -> dict[str, Any]:
     resume = cfg.resume if resume is None else resume
+    bind_deadlines(cfg)
+    assert_inference_deadline(cfg, starting="final_score")
     _guard_backend(cfg, backend)
     assert_pilot_only(cfg)
     lock_dir = cfg.out_dir / "stage_lock_predictions"
@@ -537,12 +685,14 @@ def run_stage_final(
     stage_dir.mkdir(parents=True, exist_ok=True)
     out_path = stage_dir / "final.jsonl"
 
-    if isinstance(backend, RealOlmoBackend) and cfg.wall_limit_seconds is not None and backend.wall_deadline is None:
-        backend.wall_deadline = time.perf_counter() + float(cfg.wall_limit_seconds) - float(
-            cfg.collect_reserve_seconds
-        )
+    if isinstance(backend, RealOlmoBackend):
+        backend.wall_deadline = perf_deadline_from_unix(cfg.inference_deadline_unix)
 
-    _gens, timing = _run_checkpoint("final", items, by_id, out_path, backend, resume=resume)
+    try:
+        _gens, timing = _run_checkpoint("final", items, by_id, out_path, backend, resume=resume)
+    except PilotGuardError:
+        write_sums(stage_dir)
+        raise
     rows = _read_jsonl(out_path)
     if len(rows) != EXPECTED_ITEMS:
         raise PilotGuardError(f"final coverage incomplete: {len(rows)} != {EXPECTED_ITEMS}")
@@ -584,49 +734,119 @@ def estimate_production_cost(
     production_pairs: int = 1000,
     pilot_pairs: int = 40,
     rupees_per_hour: float = A100_RUPEES_PER_HOUR,
+    setup_hours: float = 0.25,
 ) -> dict[str, Any]:
     """Scale pilot measured seconds to production; compare to ceilings.
 
-    ``rupees_per_hour`` is GST-inclusive JarvisLabs A100 on-demand (₹84.24).
+    Pair-proportional work (generate, teacher-forced scoring/margins) scales by
+    ``production_pairs / pilot_pairs``. Checkpoint load/release overhead scales
+    with the number of checkpoints only — never multiplied by the pair scale
+    factor (do not treat three loads as 75 loads when going 40→1000).
     """
-    seconds = 0.0
-    tokens = 0
     t = pilot_meta.get("timing")
+    rows: list[Mapping[str, Any]]
     if isinstance(t, list):
-        seconds += sum(float(x.get("wall_seconds") or 0) for x in t)
-        tokens += sum(int(x.get("sum_tokens") or 0) for x in t)
-    elif isinstance(t, dict):
-        seconds += float(t.get("wall_seconds") or 0)
-        tokens += int(t.get("sum_tokens") or 0)
+        rows = [x for x in t if isinstance(x, Mapping)]
+    elif isinstance(t, Mapping):
+        rows = [t]
+    else:
+        rows = []
+
+    load_s = sum(float(x.get("load_seconds") or 0) for x in rows)
+    release_s = sum(float(x.get("release_seconds") or 0) for x in rows)
+    generate_s = sum(float(x.get("generate_seconds") or 0) for x in rows)
+    margin_s = sum(float(x.get("margin_seconds") or 0) for x in rows)
+    wall_s = sum(float(x.get("wall_seconds") or 0) for x in rows)
+    tokens = sum(int(x.get("sum_tokens") or 0) for x in rows)
+
+    # When detailed fields are missing (mock), attribute residual wall to generate.
+    detailed = load_s + release_s + generate_s + margin_s
+    if detailed <= 0 and wall_s > 0:
+        generate_s = wall_s
+        detailed = wall_s
+    residual = max(0.0, wall_s - detailed)
+
     scale = production_pairs / max(pilot_pairs, 1)
-    prod_seconds = seconds * scale
+    scaled_generate = generate_s * scale
+    scaled_margin = margin_s * scale
+    scaled_residual = residual * scale
+    # Load/release: same three checkpoints in production → do NOT × scale.
+    prod_seconds = (
+        load_s
+        + release_s
+        + scaled_generate
+        + scaled_margin
+        + scaled_residual
+        + setup_hours * 3600.0
+    )
     hours = prod_seconds / 3600.0
     rupees = hours * rupees_per_hour
     forwards = production_pairs * 2 * 3 * 16
-    fwd_cost = cost_from_forwards(forwards, setup_hours=0.25, model_family_name="olmo")
+    fwd_cost = cost_from_forwards(forwards, setup_hours=setup_hours, model_family_name="olmo")
     return {
-        "pilot_wall_seconds_measured": seconds,
+        "pilot_wall_seconds_measured": wall_s,
         "pilot_tokens": tokens,
+        "components_pilot_seconds": {
+            "load": load_s,
+            "release": release_s,
+            "generate": generate_s,
+            "margin_scoring": margin_s,
+            "residual_wall": residual,
+        },
+        "components_production_seconds": {
+            "load": load_s,
+            "release": release_s,
+            "generate": scaled_generate,
+            "margin_scoring": scaled_margin,
+            "residual_wall": scaled_residual,
+            "setup": setup_hours * 3600.0,
+        },
+        "pair_scale": scale,
+        "load_scaled_by_pairs": False,
         "production_pairs": production_pairs,
         "scaled_wall_hours": hours,
         "scaled_rupees": rupees,
         "pilot_max_rupees": PILOT_MAX_RUPEES,
         "pilot_max_minutes_approx": round(60 * PILOT_MAX_RUPEES / rupees_per_hour, 1),
         "production_ceiling_rupees": PRODUCTION_CEILING_RUPEES,
-        "within_production_ceiling": rupees <= PRODUCTION_CEILING_RUPEES if seconds > 0 else None,
+        "within_production_ceiling": rupees <= PRODUCTION_CEILING_RUPEES if wall_s > 0 else None,
         "rupees_per_hour_gst_inclusive": rupees_per_hour,
         "forwards_scenario": asdict(fwd_cost),
         "note": (
-            "Scaled wall estimate requires complete pilot timing across SFT/DPO/final. "
-            "Do not auto-start production."
+            "Generate/margin scale with pairs; checkpoint load/release counted once per "
+            "checkpoint. Do not auto-start production."
         ),
     }
 
 
 def write_runtime_report(cfg: PilotConfig, results: Mapping[str, Any]) -> Path:
-    path = cfg.out_dir / "runtime_report.json"
+    path = cfg.out_dir / RUNTIME_NAME
     path.write_text(json.dumps(results, indent=2, default=str))
     return path
+
+
+def accumulate_and_write_reports(cfg: PilotConfig, results: dict[str, Any]) -> dict[str, Any]:
+    """Merge this invocation into durable pilot_summary / runtime_report (no clobber)."""
+    prior = load_prior_summary(cfg.out_dir)
+    merged_stages = dict(prior.get("stages") or {})
+    merged_stages.update(results.get("stages") or {})
+    results["stages"] = merged_stages
+    timings = collect_checkpoint_timings(cfg.out_dir, merged_stages)
+    results["timing_all_checkpoints"] = timings
+    results["cost_projection"] = estimate_production_cost({"timing": timings})
+    deadline = load_global_deadline(cfg.out_dir)
+    if deadline:
+        results["global_deadline"] = deadline
+        results["seconds_to_inference_deadline"] = float(deadline["inference_deadline_unix"]) - time.time()
+        results["seconds_to_session_deadline"] = float(deadline["session_deadline_unix"]) - time.time()
+    results["production_auto_start"] = False
+    # Preserve earliest wall_started_unix if present
+    if "wall_started_unix" not in results and prior.get("wall_started_unix") is not None:
+        results["wall_started_unix"] = prior["wall_started_unix"]
+    (cfg.out_dir / SUMMARY_NAME).write_text(json.dumps(results, indent=2, default=str))
+    write_runtime_report(cfg, results)
+    write_sums(cfg.out_dir)
+    return results
 
 
 def run_pilot_pipeline(
@@ -642,8 +862,13 @@ def run_pilot_pipeline(
             backend = mock_backend
     _guard_backend(cfg, backend)
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
+    bind_deadlines(cfg)
     t_wall0 = time.perf_counter()
-    results: dict[str, Any] = {"stages": {}, "wall_started": t_wall0}
+    results: dict[str, Any] = {
+        "stages": {},
+        "wall_started": t_wall0,
+        "wall_started_unix": time.time(),
+    }
     try:
         if "sft_dpo" in stages:
             results["stages"]["sft_dpo"] = run_stage_sft_dpo(cfg, backend)
@@ -652,26 +877,17 @@ def run_pilot_pipeline(
         if "final_score" in stages:
             results["stages"]["final_score"] = run_stage_final(cfg, backend)
     except BackendError as exc:
+        # Still persist whatever stages completed before the failure.
+        results["error"] = str(exc)
+        accumulate_and_write_reports(cfg, results)
         raise _map_backend_error(exc) from None
+    except PilotGuardError as exc:
+        results["error"] = str(exc)
+        accumulate_and_write_reports(cfg, results)
+        raise
 
-    timing_bits = []
-    for stage in results["stages"].values():
-        if "timing" in stage:
-            timing_bits.append({"timing": stage["timing"]})
-    merged_timing: dict[str, Any] = {"timing": []}
-    for bit in timing_bits:
-        t = bit["timing"]
-        if isinstance(t, list):
-            merged_timing["timing"].extend(t)
-        else:
-            merged_timing["timing"].append(t)
-    results["cost_projection"] = estimate_production_cost(merged_timing)
-    results["wall_seconds_total"] = time.perf_counter() - t_wall0
-    results["production_auto_start"] = False
-    (cfg.out_dir / "pilot_summary.json").write_text(json.dumps(results, indent=2, default=str))
-    write_runtime_report(cfg, results)
-    write_sums(cfg.out_dir)
-    return results
+    results["wall_seconds_this_invocation"] = time.perf_counter() - t_wall0
+    return accumulate_and_write_reports(cfg, results)
 
 
 def pilot_cli_help() -> str:
