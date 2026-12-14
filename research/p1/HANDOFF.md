@@ -6,7 +6,7 @@ Branch: `work/phase1` tracking `origin/rc-v1.1`. No new branch created. No GPU r
 
 - Branch: `work/phase1` tracking `origin/rc-v1.1` (no new branch).
 - Base before this work: `869c067`.
-- Commit SHA: `9804057a2ce897118e4e5c854bda91a4f097e104`.
+- Tip on `origin/rc-v1.1`: `690073a7f0a42b166040b97ab7dc71819c75cee4` (implementation `9804057`; handoff SHA note `690073a`).
 
 ## 2. Tests and lint
 
