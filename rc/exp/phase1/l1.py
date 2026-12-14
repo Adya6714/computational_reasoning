@@ -2,6 +2,11 @@
 
 D5-style readout → fetch_heads.json. Then donor activations cached to disk, donor freed,
 recipient loaded, assignment residual + fetch-head outputs patched. 320 pairs.
+
+SFT→DPO may use a controlled common DPO ``chat_template`` (``sft_dpo_common_template``)
+so donor/recipient share one rendered prompt while checkpoint weights stay native.
+That is a common-prompt comparison — keep native-template analyses separate; do not
+silently rewrite preregistration text.
 Must not import torch at module top level; must never import rc.grading.
 """
 
@@ -111,6 +116,9 @@ def estimate(*, n_pairs: int = N_PAIRS, n_layers: int = 32, n_patch_layers: int 
             f"forwards≈{forwards}",
             f"patch_layers=every 2nd → {patch_L}/{n_layers} layers (config: patch_layers)",
             "never hold two 7B models; disk-cache donor activations",
+            "resume: reusable DPO→RLVR/DPO→final donor caches skip donor recompute; "
+            "SFT→DPO still needs SFT donor cache under common_template",
+            "per-transition parquet resume avoids redoing completed transitions",
         ],
     )
 
@@ -339,60 +347,72 @@ def cache_donor_activations(
     heads: Sequence[tuple[int, int]],
     stage: str = "",
     recip_tok=None,
+    chat_template: str | None = None,
+    alignment_mode: str = "native",
+    template_audit: Mapping[str, Any] | None = None,
 ) -> Path:
     """Write per-item assign resid + head-z to disk. Returns cache_dir."""
     import numpy as np
 
     from rc.exp import exec_status as mech
     from rc.exp import exec_status_repr as repr_mod
+    from rc.exp.phase1 import tokenizer_align as talign
     from rc.run.prompts import encode, render
 
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     if recip_tok is not None:
-        from rc.exp.phase1 import tokenizer_align as talign
-
-        talign.assert_tokenizers_content_compatible(loaded.tok, recip_tok, error_cls=pipe.L1PipelineError)
+        audit = talign.assert_tokenizers_content_compatible(
+            loaded.tok,
+            recip_tok,
+            error_cls=pipe.L1PipelineError,
+            mode=alignment_mode,
+            common_template=chat_template,
+        )
+        template_audit = {**(template_audit or {}), **audit}
         for unit in units:
-            if talign.item_alignment_fingerprint(loaded.tok, unit) != talign.item_alignment_fingerprint(
-                recip_tok, unit
-            ):
+            if talign.item_alignment_fingerprint(
+                loaded.tok, unit, chat_template=chat_template
+            ) != talign.item_alignment_fingerprint(recip_tok, unit, chat_template=chat_template):
                 raise pipe.L1PipelineError(
                     f"donor/recipient alignment mismatch before cache write for {unit.item_id}"
                 )
     head_layers = sorted({L for L, _ in heads if L < loaded.n_layers})
     resid_layers = [int(L) for L in layers if int(L) < loaded.n_layers]
-    for unit in units:
-        text = render(loaded.tok, unit.program.text, prompt_id=unit.prompt_id)
-        ids = list(encode(loaded.tok, text))
-        assign = list(repr_mod.span_positions(loaded.tok, unit, "assign"))
-        if not assign:
-            raise pipe.L1PipelineError(
-                f"empty assign span for donor cache item={unit.item_id}; refusing position fallback"
+    with talign.temporary_chat_template(loaded.tok, chat_template):
+        for unit in units:
+            text = render(
+                loaded.tok, unit.program.text, prompt_id=unit.prompt_id, chat_template=chat_template
             )
-        answer = [len(ids) - 1]
-        resid = {}
-        if resid_layers:
-            captured = mech.capture_sites(loaded, ids, resid_layers, sites=("resid",))
-            for layer in resid_layers:
-                vals = captured[("resid", layer)]
-                if hasattr(vals, "dim") and vals.dim() == 3:
-                    vals = vals[0]
-                resid[str(layer)] = vals[assign].float().cpu().numpy()
-        z = {}
-        if head_layers:
-            z_raw = c.capture_attn_z(loaded, ids, head_layers)
-            for L, tensor in z_raw.items():
-                t = tensor[0] if hasattr(tensor, "dim") and tensor.dim() == 3 else tensor
-                z[str(L)] = t[answer].float().cpu().numpy()
-        np.savez_compressed(
-            cache_dir / f"{unit.item_id}.npz",
-            assign=np.asarray(assign),
-            answer=np.asarray(answer),
-            z_layout=np.asarray(["compact_answer"]),
-            **{f"resid_{k}": v for k, v in resid.items()},
-            **{f"z_{k}": v for k, v in z.items()},
-        )
+            ids = list(encode(loaded.tok, text))
+            assign = list(repr_mod.span_positions(loaded.tok, unit, "assign"))
+            if not assign:
+                raise pipe.L1PipelineError(
+                    f"empty assign span for donor cache item={unit.item_id}; refusing position fallback"
+                )
+            answer = [len(ids) - 1]
+            resid = {}
+            if resid_layers:
+                captured = mech.capture_sites(loaded, ids, resid_layers, sites=("resid",))
+                for layer in resid_layers:
+                    vals = captured[("resid", layer)]
+                    if hasattr(vals, "dim") and vals.dim() == 3:
+                        vals = vals[0]
+                    resid[str(layer)] = vals[assign].float().cpu().numpy()
+            z = {}
+            if head_layers:
+                z_raw = c.capture_attn_z(loaded, ids, head_layers)
+                for L, tensor in z_raw.items():
+                    t = tensor[0] if hasattr(tensor, "dim") and tensor.dim() == 3 else tensor
+                    z[str(L)] = t[answer].float().cpu().numpy()
+            np.savez_compressed(
+                cache_dir / f"{unit.item_id}.npz",
+                assign=np.asarray(assign),
+                answer=np.asarray(answer),
+                z_layout=np.asarray(["compact_answer"]),
+                **{f"resid_{k}": v for k, v in resid.items()},
+                **{f"z_{k}": v for k, v in z.items()},
+            )
     pipe.write_donor_cache_manifest(
         cache_dir,
         units=units,
@@ -402,6 +422,9 @@ def cache_donor_activations(
         d_model=int(loaded.d_model),
         tok=loaded.tok,
         stage=stage or str(getattr(loaded.cfg, "name", "")),
+        chat_template=chat_template,
+        alignment_mode=alignment_mode,
+        template_audit=template_audit,
     )
     return cache_dir
 
@@ -415,12 +438,15 @@ def patch_from_cache(
     heads: Sequence[tuple[int, int]],
     donor_clean: Mapping[str, float],
     arm: pipe.ArmName,
+    chat_template: str | None = None,
+    alignment_mode: str = "native",
 ) -> list[dict[str, Any]]:
     import numpy as np
     import torch
 
     from rc.exp import exec_status as mech
     from rc.exp import exec_status_repr as repr_mod
+    from rc.exp.phase1 import tokenizer_align as talign
     from rc.run import hooks
     from rc.run.prompts import encode, render
 
@@ -434,52 +460,99 @@ def patch_from_cache(
         heads=heads,
         d_model=int(loaded.d_model),
         tok=loaded.tok,
+        chat_template=chat_template,
+        mode=alignment_mode,
     )
     rows: list[dict[str, Any]] = []
     resid_layers = [int(L) for L in layers if int(L) < loaded.n_layers]
-    for unit in units:
-        path = cache_dir / f"{unit.item_id}.npz"
-        blob = np.load(path)
-        text = render(loaded.tok, unit.program.text, prompt_id=unit.prompt_id)
-        ids = list(encode(loaded.tok, text))
-        assign = list(repr_mod.span_positions(loaded.tok, unit, "assign"))
-        if not assign:
-            raise pipe.L1PipelineError(
-                f"empty assign span for recipient item={unit.item_id}; refusing position fallback"
+    with talign.temporary_chat_template(loaded.tok, chat_template):
+        for unit in units:
+            path = cache_dir / f"{unit.item_id}.npz"
+            blob = np.load(path)
+            text = render(
+                loaded.tok, unit.program.text, prompt_id=unit.prompt_id, chat_template=chat_template
             )
-        np_assign = [int(x) for x in blob["assign"]]
-        if np_assign != assign:
-            raise pipe.L1PipelineError(
-                f"assign positions donor≠recipient for {unit.item_id}: {np_assign} vs {assign}"
-            )
-        clean = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
-        clean_m = float(clean["log_odds_v_vs_baseline"])
-        if not math.isfinite(clean_m):
-            raise pipe.L1PipelineError(f"nonfinite clean log_odds for {unit.item_id}")
-        donor_m = float(donor_clean[unit.item_id])
-        if not math.isfinite(donor_m):
-            raise pipe.L1PipelineError(f"nonfinite donor_clean for {unit.item_id}")
-        sham_layer = resid_layers[0] if resid_layers else 0
-        with hooks.sham(loaded, "resid", sham_layer, assign):
-            noop = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
-        c.sanity_gate(clean_m, float(noop["log_odds_v_vs_baseline"]), label=f"l1_noop_{unit.item_id}")
-        if arm in ("assign_resid", "random_assign_resid"):
-            for layer in resid_layers:
-                key = f"resid_{layer}"
-                values = torch.as_tensor(blob[key])
-                if int(values.shape[0]) != len(assign):
-                    raise pipe.L1PipelineError(
-                        f"resid cache rows {int(values.shape[0])} != assign positions {len(assign)} "
-                        f"for {unit.item_id} layer={layer} (refusing silent truncation)"
+            ids = list(encode(loaded.tok, text))
+            assign = list(repr_mod.span_positions(loaded.tok, unit, "assign"))
+            if not assign:
+                raise pipe.L1PipelineError(
+                    f"empty assign span for recipient item={unit.item_id}; refusing position fallback"
+                )
+            np_assign = [int(x) for x in blob["assign"]]
+            if np_assign != assign:
+                raise pipe.L1PipelineError(
+                    f"assign positions donor≠recipient for {unit.item_id}: {np_assign} vs {assign}"
+                )
+            clean = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
+            clean_m = float(clean["log_odds_v_vs_baseline"])
+            if not math.isfinite(clean_m):
+                raise pipe.L1PipelineError(f"nonfinite clean log_odds for {unit.item_id}")
+            donor_m = float(donor_clean[unit.item_id])
+            if not math.isfinite(donor_m):
+                raise pipe.L1PipelineError(f"nonfinite donor_clean for {unit.item_id}")
+            sham_layer = resid_layers[0] if resid_layers else 0
+            with hooks.sham(loaded, "resid", sham_layer, assign):
+                noop = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
+            c.sanity_gate(clean_m, float(noop["log_odds_v_vs_baseline"]), label=f"l1_noop_{unit.item_id}")
+            if arm in ("assign_resid", "random_assign_resid"):
+                for layer in resid_layers:
+                    key = f"resid_{layer}"
+                    values = torch.as_tensor(blob[key])
+                    if int(values.shape[0]) != len(assign):
+                        raise pipe.L1PipelineError(
+                            f"resid cache rows {int(values.shape[0])} != assign positions {len(assign)} "
+                            f"for {unit.item_id} layer={layer} (refusing silent truncation)"
+                        )
+                    with hooks.patch_resid(loaded, layer, assign, values):
+                        got = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
+                    patched_m = float(got["log_odds_v_vs_baseline"])
+                    rows.append(
+                        {
+                            "item_id": unit.item_id,
+                            "arm": arm,
+                            "layer": layer,
+                            "clean": clean_m,
+                            "patched": patched_m,
+                            "donor_clean": donor_m,
+                            "restoration": restoration_direction(donor_m, patched_m, clean_m),
+                            "delta": patched_m - clean_m,
+                        }
                     )
-                with hooks.patch_resid(loaded, layer, assign, values):
-                    got = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
-                patched_m = float(got["log_odds_v_vs_baseline"])
+            elif arm in ("fetch_heads_z", "random_heads_z"):
+                answer = [len(ids) - 1]
+                np_answer = [int(x) for x in blob["answer"]]
+                if np_answer != answer:
+                    raise pipe.L1PipelineError(
+                        f"answer positions donor≠recipient for {unit.item_id}: {np_answer} vs {answer}"
+                    )
+                dead_z: dict[int, Any] = {}
+                for L, _H in heads:
+                    key = f"z_{L}"
+                    if key not in blob.files:
+                        raise pipe.L1PipelineError(f"missing z activations {key} for item={unit.item_id}")
+                    dead_z[L] = torch.as_tensor(blob[key])
+                if not dead_z:
+                    raise pipe.L1PipelineError(f"missing z activations for heads patch item={unit.item_id}")
+                applied: list[dict[str, Any]] = []
+                with c.freeze_heads_z(
+                    loaded,
+                    heads,
+                    dead_z,
+                    answer,
+                    source_rows=list(range(len(answer))),
+                    applied=applied,
+                ):
+                    got_h = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
+                if not applied:
+                    raise pipe.L1PipelineError(
+                        f"head patch applied zero sites for {unit.item_id} (compact-z mapping failed)"
+                    )
+                patched_m = float(got_h["log_odds_v_vs_baseline"])
                 rows.append(
                     {
                         "item_id": unit.item_id,
                         "arm": arm,
-                        "layer": layer,
+                        "layer": -1,
                         "clean": clean_m,
                         "patched": patched_m,
                         "donor_clean": donor_m,
@@ -487,50 +560,8 @@ def patch_from_cache(
                         "delta": patched_m - clean_m,
                     }
                 )
-        elif arm in ("fetch_heads_z", "random_heads_z"):
-            answer = [len(ids) - 1]
-            np_answer = [int(x) for x in blob["answer"]]
-            if np_answer != answer:
-                raise pipe.L1PipelineError(
-                    f"answer positions donor≠recipient for {unit.item_id}: {np_answer} vs {answer}"
-                )
-            dead_z: dict[int, Any] = {}
-            for L, _H in heads:
-                key = f"z_{L}"
-                if key not in blob.files:
-                    raise pipe.L1PipelineError(f"missing z activations {key} for item={unit.item_id}")
-                dead_z[L] = torch.as_tensor(blob[key])
-            if not dead_z:
-                raise pipe.L1PipelineError(f"missing z activations for heads patch item={unit.item_id}")
-            applied: list[dict[str, Any]] = []
-            with c.freeze_heads_z(
-                loaded,
-                heads,
-                dead_z,
-                answer,
-                source_rows=list(range(len(answer))),
-                applied=applied,
-            ):
-                got_h = mech.graded_continuations(loaded, ids, unit.v, unit.baseline)
-            if not applied:
-                raise pipe.L1PipelineError(
-                    f"head patch applied zero sites for {unit.item_id} (compact-z mapping failed)"
-                )
-            patched_m = float(got_h["log_odds_v_vs_baseline"])
-            rows.append(
-                {
-                    "item_id": unit.item_id,
-                    "arm": arm,
-                    "layer": -1,
-                    "clean": clean_m,
-                    "patched": patched_m,
-                    "donor_clean": donor_m,
-                    "restoration": restoration_direction(donor_m, patched_m, clean_m),
-                    "delta": patched_m - clean_m,
-                }
-            )
-        else:
-            raise pipe.L1PipelineError(f"unknown patch arm {arm!r}")
+            else:
+                raise pipe.L1PipelineError(f"unknown patch arm {arm!r}")
     pipe.assert_intervention_coverage(
         rows, units, arm, layers=resid_layers if arm in ("assign_resid", "random_assign_resid") else None
     )
@@ -575,6 +606,19 @@ def run_l1_compute(
         return e2.load_model(
             {**dict(cfg), "model": name, "device": device, "local_files_only": True}
         ), True
+
+    from rc.exp.phase1 import l1_transitions as l1t
+    from rc.exp.phase1 import tokenizer_align as talign
+    from rc.run.prompts import encode, render
+
+    # CPU tokenizer preflight for ALL transitions before any GPU model load.
+    preflight = l1t.preflight_all_transitions(
+        patch_pairs,
+        units,
+        cfg=cfg,
+        allow_download=bool(cfg.get("allow_download")),
+    )
+    c.write_json(out / "alignment_preflight.json", preflight)
 
     # --- D5 readout on first available stage (prefer DPO); sequential — one model at a time ---
     readout_stage = "olmo3-7b-think-dpo" if "olmo3-7b-think-dpo" in stages else stages[0]
@@ -659,7 +703,9 @@ def run_l1_compute(
         holder.pop("readout", None)
     loaded = None
 
-    all_rows: list[dict[str, Any]] = [{**r, "arm": "d5"} for r in d5_rows]
+    d5_only = [{**r, "arm": "d5"} for r in d5_rows]
+    c.write_rows_parquet(out / "d5", d5_only, name="rows.parquet")
+    c.write_json(out / "d5" / "status.json", {"arm": "d5", "n_rows": len(d5_only), "status": "ok"})
     cache_root = out / "donor_cache"
     c.write_json(
         out / "patch_layers.json",
@@ -670,92 +716,178 @@ def run_l1_compute(
             "n_patch_layers": len(patch_layers),
         },
     )
+
+    transition_results: list[dict[str, Any]] = []
+    failed: list[str] = []
+    all_rows: list[dict[str, Any]] = list(d5_only)
+    resume = bool(cfg.get("resume_transitions", True))
+
     for src, dst in patch_pairs:
-        # donor — cache then release before recipient
-        donor, owned_d = load_stage(src)
-        holder["donor"] = donor
-        donor_units = units
-        d_layers = [L for L in patch_layers if L < donor.n_layers] or default_patch_layers(donor.n_layers)
-        d_heads = c.scale_heads_to_model(heads, n_layers=donor.n_layers, n_heads=donor.n_heads)
-        donor_clean = {}
-        from rc.run.prompts import encode, render
+        slug = l1t.transition_slug(src, dst)
+        if resume and l1t.transition_complete(out, src, dst):
+            rows = l1t.load_transition_rows(out, src, dst)
+            all_rows.extend(rows)
+            transition_results.append(
+                {"src": src, "dst": dst, "slug": slug, "status": "resumed", "n_rows": len(rows)}
+            )
+            continue
+        mode, common_tmpl = l1t.resolve_common_template_for_pair(cfg, src, dst)
+        try:
+            donor, owned_d = load_stage(src)
+            holder["donor"] = donor
+            donor_units = units
+            d_layers = [L for L in patch_layers if L < donor.n_layers] or default_patch_layers(donor.n_layers)
+            d_heads = c.scale_heads_to_model(heads, n_layers=donor.n_layers, n_heads=donor.n_heads)
+            if loaded_by_stage and dst in loaded_by_stage:
+                recip_tok = loaded_by_stage[dst].tok
+            else:
+                recip_tok = talign.load_tokenizer_only(dst, allow_download=bool(cfg.get("allow_download")))
+            cache_dir = cache_root / f"{src}_to_{dst}"
+            reuse = l1t.audit_donor_cache_reuse(
+                cache_dir,
+                src=src,
+                dst=dst,
+                units=donor_units,
+                layers=d_layers,
+                heads=d_heads,
+                d_model=int(donor.d_model),
+                recip_tok=recip_tok,
+                chat_template=common_tmpl,
+                mode=mode,
+            )
+            c.write_json(l1t.transition_dir(out, src, dst) / "cache_reuse.json", reuse)
+            donor_clean: dict[str, float] = {}
+            with talign.temporary_chat_template(donor.tok, common_tmpl):
+                for u in donor_units:
+                    text = render(
+                        donor.tok, u.program.text, prompt_id=u.prompt_id, chat_template=common_tmpl
+                    )
+                    ids = list(encode(donor.tok, text))
+                    g = mech.graded_continuations(donor, ids, u.v, u.baseline)
+                    donor_clean[u.item_id] = float(g["log_odds_v_vs_baseline"])
+            if not reuse.get("reusable"):
+                cache_donor_activations(
+                    donor,
+                    donor_units,
+                    cache_dir,
+                    layers=d_layers,
+                    heads=d_heads,
+                    stage=src,
+                    recip_tok=recip_tok,
+                    chat_template=common_tmpl,
+                    alignment_mode=mode,
+                )
+            recip_tok = None
+            if owned_d:
+                pipe.release_owned_model(holder, "donor", owned=True)
+            else:
+                holder.pop("donor", None)
+            donor = None
+            recip, owned_r = load_stage(dst)
+            holder["recip"] = recip
+            r_layers = [L for L in d_layers if L < recip.n_layers]
+            r_heads = c.scale_heads_to_model(heads, n_layers=recip.n_layers, n_heads=recip.n_heads)
+            resid_rows = patch_from_cache(
+                recip,
+                donor_units,
+                cache_dir,
+                layers=r_layers,
+                heads=[],
+                donor_clean=donor_clean,
+                arm="assign_resid",
+                chat_template=common_tmpl,
+                alignment_mode=mode,
+            )
+            head_rows = patch_from_cache(
+                recip,
+                donor_units,
+                cache_dir,
+                layers=[],
+                heads=r_heads,
+                donor_clean=donor_clean,
+                arm="fetch_heads_z",
+                chat_template=common_tmpl,
+                alignment_mode=mode,
+            )
+            patch_rows = resid_rows + head_rows
+            for row in patch_rows:
+                row["src"] = src
+                row["dst"] = dst
+                row["alignment_mode"] = mode
+            expect = l1t.expected_intervention_rows(n_units=len(donor_units), n_resid_layers=len(r_layers))
+            if len(patch_rows) != expect and len(r_layers) == len(patch_layers):
+                raise pipe.L1PipelineError(
+                    f"{src}→{dst}: intervention rows {len(patch_rows)} != expected {expect}"
+                )
+            meta = l1t.write_transition_rows(
+                out,
+                src,
+                dst,
+                patch_rows,
+                meta={
+                    "alignment_mode": mode,
+                    "n_resid_layers": len(r_layers),
+                    "n_units": len(donor_units),
+                    "cache_reused": bool(reuse.get("reusable")),
+                },
+            )
+            all_rows.extend(patch_rows)
+            transition_results.append(meta)
+            if owned_r:
+                pipe.release_owned_model(holder, "recip", owned=True)
+            else:
+                holder.pop("recip", None)
+            recip = None
+        except Exception as exc:  # noqa: BLE001 — continue independent transitions
+            failed.append(f"{src}→{dst}: {exc}")
+            c.write_json(
+                l1t.transition_dir(out, src, dst) / "status.json",
+                {"src": src, "dst": dst, "slug": slug, "status": "failed", "error": str(exc)},
+            )
+            for key in ("donor", "recip"):
+                if key in holder:
+                    try:
+                        pipe.release_owned_model(holder, key, owned=True)
+                    except Exception:  # noqa: BLE001
+                        holder.pop(key, None)
 
-        for u in donor_units:
-            text = render(donor.tok, u.program.text, prompt_id=u.prompt_id)
-            ids = list(encode(donor.tok, text))
-            g = mech.graded_continuations(donor, ids, u.v, u.baseline)
-            donor_clean[u.item_id] = float(g["log_odds_v_vs_baseline"])
-        from rc.exp.phase1 import tokenizer_align as talign
-
-        if loaded_by_stage and dst in loaded_by_stage:
-            recip_tok = loaded_by_stage[dst].tok
-        else:
-            recip_tok = talign.load_tokenizer_only(dst, allow_download=bool(cfg.get("allow_download")))
-        cache_dir = cache_donor_activations(
-            donor,
-            donor_units,
-            cache_root / f"{src}_to_{dst}",
-            layers=d_layers,
-            heads=d_heads,
-            stage=src,
-            recip_tok=recip_tok,
-        )
-        recip_tok = None
-        if owned_d:
-            pipe.release_owned_model(holder, "donor", owned=True)
-        else:
-            holder.pop("donor", None)
-        donor = None
-        recip = None
-        recip, owned_r = load_stage(dst)
-        holder["recip"] = recip
-        r_layers = [L for L in d_layers if L < recip.n_layers]
-        r_heads = c.scale_heads_to_model(heads, n_layers=recip.n_layers, n_heads=recip.n_heads)
-        resid_rows = patch_from_cache(
-            recip,
-            donor_units,
-            cache_dir,
-            layers=r_layers,
-            heads=[],
-            donor_clean=donor_clean,
-            arm="assign_resid",
-        )
-        head_rows = patch_from_cache(
-            recip,
-            donor_units,
-            cache_dir,
-            layers=[],
-            heads=r_heads,
-            donor_clean=donor_clean,
-            arm="fetch_heads_z",
-        )
-        patch_rows = resid_rows + head_rows
-        for row in patch_rows:
-            row["src"] = src
-            row["dst"] = dst
-        all_rows.extend(patch_rows)
-        if owned_r:
-            pipe.release_owned_model(holder, "recip", owned=True)
-        else:
-            holder.pop("recip", None)
-        recip = None
-
-    if not all_rows:
-        raise pipe.L1PipelineError(
-            "L1 produced zero intervention/readout rows — refusing synthetic success fallback"
-        )
     path = c.write_rows_parquet(out, all_rows)
-    c.write_json(
-        out / "summary.json",
-        {
-            "n_rows": len(all_rows),
-            "n_fetch_heads": len(tops),
-            "patch_layers": patch_layers,
-            "n_patch_layers": len(patch_layers),
-            "primary_contrast": c.PRIMARY_CONTRASTS["L1"],
-        },
-    )
-    return {"n_rows": len(all_rows), "gpu_seconds": time.time() - t0, "rows_path": str(path), "fetch_heads": tops}
+    summary = {
+        "n_rows": len(all_rows),
+        "n_d5_rows": len(d5_only),
+        "n_intervention_rows": len(all_rows) - len(d5_only),
+        "n_fetch_heads": len(tops),
+        "patch_layers": patch_layers,
+        "n_patch_layers": len(patch_layers),
+        "transitions": transition_results,
+        "failed_transitions": failed,
+        "expected_intervention_rows_per_transition": l1t.expected_intervention_rows(
+            n_units=len(units), n_resid_layers=len(patch_layers)
+        ),
+        "primary_contrast": c.PRIMARY_CONTRASTS["L1"],
+        "sft_dpo_common_template_default": True,
+        "scientific_note": (
+            "SFT→DPO uses controlled common DPO chat_template when enabled; "
+            "native-template comparisons remain separate and must not be pooled."
+        ),
+    }
+    c.write_json(out / "summary.json", summary)
+    if failed:
+        raise pipe.L1PipelineError(
+            "L1 incomplete: failed transitions remain (per-transition parquet preserved where completed): "
+            + " | ".join(failed)
+        )
+    if len(all_rows) <= len(d5_only):
+        raise pipe.L1PipelineError(
+            "L1 produced zero intervention rows — refusing synthetic success fallback"
+        )
+    return {
+        "n_rows": len(all_rows),
+        "gpu_seconds": time.time() - t0,
+        "rows_path": str(path),
+        "fetch_heads": tops,
+        "transitions": transition_results,
+    }
 
 
 def run_l1(
@@ -793,13 +925,19 @@ def run_l1(
     except DirtyTreeError:
         raise
     c.write_json(out / "plan.json", plan)
+    run_cfg_compute = {
+        **dict(cfg),
+        "resume_transitions": bool(resume) or bool(cfg.get("resume_transitions", True)),
+        "sft_dpo_common_template": cfg.get("sft_dpo_common_template", True),
+    }
     result = run_l1_compute(
-        cfg,
+        run_cfg_compute,
         out,
         device=device_s,
         loaded_by_stage=loaded_by_stage,
         units=units,
         n_pairs=n_pairs,
     )
+    # Final SHA256SUMS only after all required transitions pass (run_l1_compute raises otherwise).
     c.finish_step(out, manifest, experiment="L1", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=None, forwards_basis="n_rows_not_equivalent", model_family_name="olmo")
     return {"out": str(out), "plan": plan, "result": result}

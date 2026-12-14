@@ -12,6 +12,8 @@ items: store/exec_status_v3
 label_source: historical
 d5_ranking_population: dead
 d5_discovery_mode: in_sample  # L1: in-sample DEAD ranking. Held-out heads: use L1n3 fetch_heads.json
+# SFT→DPO: controlled common DPO chat_template (native templates differ). Not a prereg change.
+sft_dpo_common_template: true
 # W1 after L1n3 (not before). W1b after W1.
 # W1b eval_cohort is NOT defaulted. Set explicitly after PI approval:
 #   eval_cohort: first_n

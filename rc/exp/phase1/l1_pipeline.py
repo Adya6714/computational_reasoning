@@ -280,10 +280,18 @@ def write_donor_cache_manifest(
     d_model: int,
     tok,
     stage: str,
+    chat_template: str | None = None,
+    alignment_mode: str = "native",
+    template_audit: Mapping[str, Any] | None = None,
 ) -> None:
     from rc.exp.phase1 import tokenizer_align as talign
 
     tok_info = talign.tokenizer_content_fingerprint(tok)
+    eff_fp = (
+        talign._sha256_text(str(chat_template))
+        if chat_template is not None
+        else tok_info["components"].get("chat_template")
+    )
     manifest = {
         "stage": stage,
         "n_items": len(units),
@@ -293,11 +301,19 @@ def write_donor_cache_manifest(
         "heads": [[int(a), int(b)] for a, b in heads],
         "d_model": int(d_model),
         "alignment_schema": talign.ALIGNMENT_SCHEMA,
+        "alignment_mode": alignment_mode,
+        "effective_chat_template_fp": eff_fp,
+        "template_audit": dict(template_audit or {}),
         "tokenizer": {
             "content_fingerprint": tok_info["content_fingerprint"],
+            "core_fingerprint": tok_info["core_fingerprint"],
             "provenance": tok_info["provenance"],
+            "native_chat_template_fp": tok_info["components"].get("chat_template"),
         },
-        "item_alignments": {str(u.item_id): talign.item_alignment_fingerprint(tok, u) for u in units},
+        "item_alignments": {
+            str(u.item_id): talign.item_alignment_fingerprint(tok, u, chat_template=chat_template)
+            for u in units
+        },
     }
     (Path(cache_dir) / "donor_cache_manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -385,6 +401,8 @@ def assert_donor_cache_complete(
     heads: Sequence[tuple[int, int]],
     d_model: int,
     tok,
+    chat_template: str | None = None,
+    mode: str = "native",
 ) -> dict[str, Any]:
     import numpy as np
 
@@ -408,18 +426,43 @@ def assert_donor_cache_complete(
             )
         tok_block = manifest.get("tokenizer") or {}
         donor_content = tok_block.get("content_fingerprint")
-        if not donor_content:
+        donor_core = tok_block.get("core_fingerprint")
+        if not donor_content and not donor_core:
             raise L1PipelineError(
                 "donor cache manifest lacks tokenizer content fingerprint; regenerate donor cache"
             )
-        recip_content = talign.tokenizer_content_fingerprint(tok)["content_fingerprint"]
-        if donor_content != recip_content:
-            raise L1PipelineError(
-                "donor cache tokenizer content fingerprint mismatch vs recipient "
-                "(incompatible vocab/config/special tokens or chat template; fail closed)"
+        recip_info = talign.tokenizer_content_fingerprint(tok)
+        man_mode = str(manifest.get("alignment_mode") or mode or "native")
+        if man_mode == "native" or mode == "native":
+            if donor_content and donor_content != recip_info["content_fingerprint"]:
+                raise L1PipelineError(
+                    "donor cache tokenizer content fingerprint mismatch vs recipient "
+                    "(incompatible vocab/config/special tokens or chat template; fail closed)"
+                )
+        else:
+            # Common-template caches: require core equality + effective template match.
+            if donor_core and donor_core != recip_info["core_fingerprint"]:
+                raise L1PipelineError(
+                    "donor cache tokenizer core fingerprint mismatch vs recipient under common-template mode"
+                )
+            man_eff = manifest.get("effective_chat_template_fp")
+            want_eff = (
+                talign._sha256_text(str(chat_template))
+                if chat_template is not None
+                else recip_info["components"].get("chat_template")
             )
+            if man_eff and want_eff and man_eff != want_eff:
+                raise L1PipelineError(
+                    f"donor cache effective chat_template fingerprint mismatch: "
+                    f"manifest={man_eff} recipient_effective={want_eff}"
+                )
         talign.assert_recipient_alignments(
-            item_alignments, tok, units, cache_dir=cache_dir, error_cls=L1PipelineError
+            item_alignments,
+            tok,
+            units,
+            cache_dir=cache_dir,
+            error_cls=L1PipelineError,
+            chat_template=chat_template,
         )
     missing_files: list[str] = []
     bad_keys: list[str] = []

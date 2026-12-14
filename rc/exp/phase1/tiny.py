@@ -15,12 +15,18 @@ from rc.run.model import Loaded, ModelCfg, wrap
 
 @dataclass
 class TinyTok:
-    """Minimal tokenizer: whitespace/char ids; integers encode as digit chars."""
+    """Minimal tokenizer: whitespace/char ids; integers encode as digit chars.
+
+    ``chat_template`` when set is prepended as a literal marker so SFT vs DPO template
+    differences change prompt token ids (architecture-faithful alignment tests).
+    """
 
     vocab_size: int = 256
     pad_token_id: int = 0
     eos_token_id: int = 1
     bos_token_id: int = 2
+    chat_template: str | None = None
+    name_or_path: str = "tiny-tok"
 
     def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
         del add_special_tokens
@@ -33,6 +39,12 @@ class TinyTok:
             ids = ids.tolist()
         return "".join(chr(int(i)) for i in ids if 32 <= int(i) < 127)
 
+    def get_vocab(self) -> dict[str, int]:
+        return {chr(i): i for i in range(min(128, self.vocab_size))}
+
+    def get_added_vocab(self) -> dict[str, int]:
+        return {}
+
     def __call__(self, text: str, add_special_tokens: bool = False, return_offsets_mapping: bool = False, **_kw):
         ids = self.encode(text, add_special_tokens=add_special_tokens)
         out: dict[str, Any] = {"input_ids": ids}
@@ -43,8 +55,14 @@ class TinyTok:
                 out["offset_mapping"] = [(0, 0)]
         return out
 
-    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=False, **_kw):
-        parts = []
+    def apply_chat_template(
+        self, messages, tokenize=False, add_generation_prompt=False, chat_template=None, **_kw
+    ):
+        tmpl = chat_template if chat_template is not None else self.chat_template
+        parts: list[str] = []
+        if tmpl:
+            # Distinct templates must change rendered bytes (production SFT≠DPO chat_template).
+            parts.append(f"TMPL[{tmpl}]\n")
         for m in messages:
             parts.append(f"{m.get('role', '')}: {m.get('content', '')}\n")
         if add_generation_prompt:

@@ -331,8 +331,35 @@ def l1_cmd(
     dry_run: DryOpt = False,
     resume: ResumeOpt = False,
     device: DeviceOpt = None,
+    preflight: Annotated[
+        bool,
+        typer.Option("--preflight", help="CPU tokenizer alignment matrix only; no GPU."),
+    ] = False,
 ) -> None:
-    result = l1.run_l1(_cfg(config), out, dry_run_only=dry_run, resume=resume, device=device)
+    cfg = _cfg(config)
+    if preflight:
+        from pathlib import Path as P
+
+        from rc.exp.e0_competence import load_records
+        from rc.exp import exec_status_repr as repr_mod
+        from rc.exp.phase1 import l1_transitions as l1t
+
+        items = cfg.get("items") or "store/exec_status_v3"
+        units = repr_mod.units_from_records(load_records(items), set_name="v3")
+        n_pairs = int(cfg.get("n_pairs") or l1.N_PAIRS)
+        units = list(units)[: max(n_pairs * 2, 8)]
+        report = l1t.preflight_all_transitions(
+            list(l1.PATCH_PAIRS),
+            units,
+            cfg={**cfg, "sft_dpo_common_template": cfg.get("sft_dpo_common_template", True)},
+            allow_download=bool(cfg.get("allow_download")),
+        )
+        out = P(out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "alignment_preflight.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        typer.echo(json.dumps(report, indent=2, default=str))
+        return
+    result = l1.run_l1(cfg, out, dry_run_only=dry_run, resume=resume, device=device)
     typer.echo(json.dumps({k: result[k] for k in result if k != "smoke"}, indent=2, default=str))
 
 
