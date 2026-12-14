@@ -105,30 +105,87 @@ def locus_line_tags(lines: Mapping[str, int]) -> dict[str, str]:
     return out
 
 
+def prepare_ag_input(
+    tok: Any,
+    program_text: str,
+    *,
+    prompt_id: str = "P1b",
+    model: Any | None = None,
+) -> dict[str, Any]:
+    """Render + tokenize once for attribution, locus mapping, scoring, and intervention.
+
+    Returns the exact rendered string and token ids used as model input. Detects BOS
+    prepending via ``model.ensure_tokenized`` when available (circuit-tracer ReplacementModel).
+    """
+    from rc.run.prompts import encode, render
+
+    rendered = render(tok, program_text, prompt_id=prompt_id)
+    ids = list(encode(tok, rendered))
+    bos_offset = 0
+    model_ids: list[int] | None = None
+    if model is not None and hasattr(model, "ensure_tokenized"):
+        te = model.ensure_tokenized(rendered)
+        if hasattr(te, "detach"):
+            te = te.detach().cpu()
+        if hasattr(te, "tolist"):
+            flat = te.tolist()
+            model_ids = flat[0] if flat and isinstance(flat[0], list) else list(flat)
+        else:
+            model_ids = [int(x) for x in te]
+        if model_ids is not None and len(model_ids) == len(ids) + 1 and model_ids[1:] == ids:
+            bos_offset = 1
+        elif model_ids is not None and model_ids != ids:
+            raise RuntimeError(
+                "AG prepare_ag_input: model.ensure_tokenized ids disagree with render/encode "
+                f"(len_model={len(model_ids)} len_encode={len(ids)} bos_candidate="
+                f"{len(model_ids) == len(ids) + 1})"
+            )
+    final_ids = ([model_ids[0]] + ids) if bos_offset and model_ids else list(ids)
+    return {
+        "program_text": program_text,
+        "rendered": rendered,
+        "ids": final_ids,
+        "ids_no_bos": ids,
+        "bos_offset": bos_offset,
+        "prompt_id": prompt_id,
+    }
+
+
 def resolve_locus_token_sets(
     tok: Any,
     program_text: str,
     lines: Mapping[str, int],
     *,
     prompt_id: str = "P1b",
+    bos_offset: int = 0,
+    model: Any | None = None,
 ) -> dict[str, set[int]]:
-    """Token-index sets for each semantic locus from actual rendered program spans."""
+    """Token-index sets for each semantic locus in the *actual model input* sequence."""
     from rc.gen.exec_status import line_token_indices
     from rc.gen.schema import Program
 
+    prepared = prepare_ag_input(tok, program_text, prompt_id=prompt_id, model=model)
+    off = int(prepared["bos_offset"] if model is not None else bos_offset)
     prog = Program(text=program_text, lines=dict(lines), query_expr="x", answer=0)
     tags = locus_line_tags(lines)
     out: dict[str, set[int]] = {}
     for locus, tag in tags.items():
         idxs = line_token_indices(tok, prog, int(lines[tag]), prompt_id=prompt_id)
-        out[locus] = {int(i) for i in idxs}
+        out[locus] = {int(i) + off for i in idxs}
+    # Sanity: locus indices must lie in the prepared id sequence.
+    n = len(prepared["ids"])
+    for locus, span in out.items():
+        bad = [i for i in span if not (0 <= i < n)]
+        if bad:
+            raise RuntimeError(f"AG locus {locus!r} positions {bad[:4]} outside model input length {n}")
     return out
 
 
 def locus_for_position(pos: int, locus_sets: Mapping[str, set[int]]) -> str | None:
     p = int(pos)
     for locus in LOCI:
-        if p in locus_sets.get(locus, ()):
+        span = locus_sets.get(locus)
+        if span is not None and p in span:
             return locus
     return None
 
@@ -139,25 +196,71 @@ def resolve_intervention_position(
     *,
     preferred_locus: str = "assign",
     prompt_id: str = "P1b",
+    model: Any | None = None,
 ) -> tuple[int, str]:
-    """Independently resolve an intervention token position for one held-out prompt."""
+    """Independently resolve an intervention token position for one held-out prompt.
+
+    Does **not** silently substitute another locus when ``preferred_locus`` is missing.
+    """
     text = str(item.get("text") or item.get("prompt") or "")
     lines = item.get("lines")
     if lines is None and isinstance(item.get("program"), Mapping):
         lines = (item.get("program") or {}).get("lines")
     if not text or not lines:
+        raise RuntimeError(f"AG held-out {item.get('pair_id')!r} missing text/lines for independent locus resolution")
+    sets = resolve_locus_token_sets(tok, text, dict(lines), prompt_id=prompt_id, model=model)
+    span = sets.get(preferred_locus) or set()
+    if not isinstance(span, set) or not span:
         raise RuntimeError(
-            f"AG held-out {item.get('pair_id')!r} missing text/lines for independent locus resolution"
+            f"AG held-out {item.get('pair_id')!r}: intended locus {preferred_locus!r} "
+            f"has no token span (refusing silent locus substitution); available="
+            f"{[L for L in LOCI if sets.get(L)]}"
         )
-    sets = resolve_locus_token_sets(tok, text, dict(lines), prompt_id=prompt_id)
-    order = (preferred_locus, "assign", "read", "guard", "note")
-    for locus in order:
-        span = sets.get(locus) or set()
-        if span:
-            return sorted(span)[0], locus
+    return sorted(span)[0], preferred_locus
+
+
+def select_feasibility_prompts(
+    prompts: Sequence[AgPrompt],
+) -> list[AgPrompt]:
+    """Deterministic feasibility discovery set from a production (or test) prompt list.
+
+    Selects exactly one ``embedded_dead_followed`` and one ``embedded_dead_ignored``
+    with distinct families, preferring earlier manifest order.
+    """
+    followed = [p for p in prompts if p.bucket == "embedded_dead_followed"]
+    ignored = [p for p in prompts if p.bucket == "embedded_dead_ignored"]
+    if not followed or not ignored:
+        raise RuntimeError(
+            "AG feasibility selection requires both embedded_dead_followed and "
+            f"embedded_dead_ignored in the prompt list (followed={len(followed)} "
+            f"ignored={len(ignored)})"
+        )
+    for f in followed:
+        for g in ignored:
+            if str(f.family_id) != str(g.family_id):
+                # Stable order: ignored then followed (contrast groups explicit).
+                return [g, f]
     raise RuntimeError(
-        f"AG held-out {item.get('pair_id')!r}: no token spans for loci {list(LOCI)}"
+        "AG feasibility selection: no distinct-family pair across embedded_dead_followed vs embedded_dead_ignored"
     )
+
+
+def select_feasibility_held_out(
+    held_out: Sequence[Mapping[str, Any]],
+    discovery: Sequence[AgPrompt],
+) -> list[dict[str, Any]]:
+    """One family-disjoint held-out fixture with lines for locus-resolved intervention."""
+    disc_fams = {str(p.family_id) for p in discovery}
+    for h in held_out:
+        fam = str(h.get("family_id") or "")
+        if fam and fam in disc_fams:
+            continue
+        if not h.get("lines"):
+            continue
+        if h.get("v") is None or h.get("baseline") is None:
+            continue
+        return [dict(h)]
+    raise RuntimeError("AG feasibility: no family-disjoint held-out row with lines/v/baseline")
 
 
 def assert_discovery_heldout_disjoint(
@@ -264,13 +367,13 @@ def gpu_feasibility_command() -> str:
         "#   F5_TRAJECTORIES=... uv run rc phase1 ag --prepare-manifest "
         "--config configs/campaigns/phase1_qwen.yaml --out store/ag\n"
         f"uv pip install 'circuit-tracer=={CIRCUIT_TRACER_PIN}'\n"
-        "python -c \"import circuit_tracer; "
+        'python -c "import circuit_tracer; '
         f"assert circuit_tracer.__version__=='{CIRCUIT_TRACER_PIN}', circuit_tracer.__version__\"\n"
-        "python -c \"from circuit_tracer import attribute, ReplacementModel; "
+        'python -c "from circuit_tracer import attribute, ReplacementModel; '
         "import inspect; print('attribute', inspect.signature(attribute))\"\n"
-        "python -c \"import torch; "
+        'python -c "import torch; '
         "print('cuda', torch.cuda.is_available(), 'vram_gb', "
-        "round(torch.cuda.get_device_properties(0).total_memory/1e9,1) if torch.cuda.is_available() else 0)\"\n"
+        'round(torch.cuda.get_device_properties(0).total_memory/1e9,1) if torch.cuda.is_available() else 0)"\n'
         "nvidia-smi -L || true\n"
         f"# Download transcoders once (~{TRANSCODER_DOWNLOAD_GB:.0f} GB) if missing:\n"
         f"#   huggingface-cli download {TRANSCODER_HF}\n"
@@ -381,8 +484,7 @@ def build_ag_input_manifest(
             )
     if len(prompts) < n_graphs:
         raise RuntimeError(
-            f"AG production manifest: only {len(prompts)} real graph prompts < {n_graphs}; "
-            "refusing synthetic fill"
+            f"AG production manifest: only {len(prompts)} real graph prompts < {n_graphs}; refusing synthetic fill"
         )
     prompts = prompts[:n_graphs]
     disc_fams = {p.family_id for p in prompts}
@@ -413,9 +515,7 @@ def build_ag_input_manifest(
         if len(held) >= n_held_out:
             break
     if len(held) < n_held_out:
-        raise RuntimeError(
-            f"AG production manifest: only {len(held)} family-disjoint held-out pairs < {n_held_out}"
-        )
+        raise RuntimeError(f"AG production manifest: only {len(held)} family-disjoint held-out pairs < {n_held_out}")
     assert_discovery_heldout_disjoint(prompts, held)
     bucket_counts = {b: sum(1 for p in prompts if p.bucket == b) for b in GRAPH_BUCKETS}
     return {
@@ -768,9 +868,10 @@ def top_features_at_loci(
         for node in nodes:
             node_locus = node.get("locus")
             token_role = node.get("token_role")
-            if str(node_locus if node_locus is not None else "") != locus and str(
-                token_role if token_role is not None else ""
-            ) != locus:
+            if (
+                str(node_locus if node_locus is not None else "") != locus
+                and str(token_role if token_role is not None else "") != locus
+            ):
                 continue
             raw_act = node.get("activation", node.get("score"))
             if raw_act is None:
@@ -802,43 +903,92 @@ def top_features_at_loci(
     return out
 
 
+def _per_prompt_feature_activation(
+    feats: Sequence[Mapping[str, Any]],
+) -> dict[str, dict[str, float]]:
+    """Aggregate repeated feature hits within one prompt: max |activation| with sign of max.
+
+    Returns ``{prompt_id: {feature_id: activation}}``. Missing prompts/features stay absent
+    (not zero) so group means can distinguish missing vs true zero.
+    """
+    by_prompt: dict[str, dict[str, list[float]]] = {}
+    for row in feats:
+        fid = str(row.get("feature_id") or "")
+        if not fid or row.get("activation") is None:
+            continue
+        pid = str(row.get("prompt_id") or row.get("source_prompt_id") or "_")
+        by_prompt.setdefault(pid, {}).setdefault(fid, []).append(float(row["activation"]))
+    out: dict[str, dict[str, float]] = {}
+    for pid, fmap in by_prompt.items():
+        out[pid] = {}
+        for fid, vals in fmap.items():
+            # Deterministic within-prompt aggregate: value with largest absolute magnitude.
+            out[pid][fid] = sorted(vals, key=lambda a: (-abs(a), a))[0]
+    return out
+
+
 def candidate_features_separating(
     ignored_feats: Sequence[Mapping[str, Any]],
     followed_feats: Sequence[Mapping[str, Any]],
     *,
     k: int = 8,
-) -> list[str]:
-    """Features more active on DEAD-ignored than DEAD-followed.
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Rank features by mean(ignored) − mean(followed) over prompts with observations.
 
-    Requires a nonempty positive separating contrast; no arbitrary graph-feature fallback.
+    Scientific contrast is **embedded_dead_ignored vs embedded_dead_followed** only.
+    Do not fold short_live / short_dead / e0_persist / twin_alias into these pools.
+
+    Aggregation (documented):
+    1. Within a prompt, repeated hits for the same feature_id → signed max-|activation|.
+    2. Across prompts in a group, mean over prompts where the feature was observed.
+    3. Missing observations are excluded from the mean (not treated as 0).
+    4. Contrast = mean_ignored − mean_followed; require both groups to have support ≥ 1.
+    5. Tie-break: larger contrast, then larger ignored mean, then feature_id ascending.
     """
-    ign = {
-        str(r["feature_id"]): float(r["activation"])
-        for r in ignored_feats
-        if r.get("feature_id") and r.get("activation") is not None
-    }
-    fol = {
-        str(r["feature_id"]): float(r["activation"])
-        for r in followed_feats
-        if r.get("feature_id") and r.get("activation") is not None
-    }
-    if not ign or not fol:
+    ign_pp = _per_prompt_feature_activation(ignored_feats)
+    fol_pp = _per_prompt_feature_activation(followed_feats)
+    if not ign_pp or not fol_pp:
         raise RuntimeError(
-            "AG: separating contrast requires nonempty ignored and followed feature pools "
-            f"(ignored={len(ign)} followed={len(fol)}); refusing arbitrary graph-feature fallback"
-        )
-    keys = set(ign) | set(fol)
-    ranked = sorted(
-        ((fid, ign.get(fid, 0.0) - fol.get(fid, 0.0)) for fid in keys),
-        key=lambda t: -t[1],
-    )
-    positive = [fid for fid, delta in ranked if delta > 0.0]
-    if not positive:
-        raise RuntimeError(
-            "AG: separating contrast empty (no feature with ignored_activation > followed_activation); "
+            "AG: separating contrast requires nonempty ignored and followed prompt pools "
+            f"(ignored_prompts={len(ign_pp)} followed_prompts={len(fol_pp)}); "
             "refusing arbitrary graph-feature fallback"
         )
-    return positive[:k]
+    all_fids = sorted(
+        {fid for fmap in ign_pp.values() for fid in fmap} | {fid for fmap in fol_pp.values() for fid in fmap}
+    )
+    rows: list[dict[str, Any]] = []
+    for fid in all_fids:
+        ign_vals = [fmap[fid] for fmap in ign_pp.values() if fid in fmap]
+        fol_vals = [fmap[fid] for fmap in fol_pp.values() if fid in fmap]
+        n_ign, n_fol = len(ign_vals), len(fol_vals)
+        if n_ign == 0 or n_fol == 0:
+            # Observed in only one group — not a valid two-group contrast for this feature.
+            continue
+        mean_ign = sum(ign_vals) / n_ign
+        mean_fol = sum(fol_vals) / n_fol
+        contrast = mean_ign - mean_fol
+        rows.append(
+            {
+                "feature_id": fid,
+                "mean_ignored": mean_ign,
+                "mean_followed": mean_fol,
+                "contrast": contrast,
+                "n_ignored_prompts": n_ign,
+                "n_followed_prompts": n_fol,
+                "n_ignored_prompts_total": len(ign_pp),
+                "n_followed_prompts_total": len(fol_pp),
+            }
+        )
+    positive = [r for r in rows if float(r["contrast"]) > 0.0]
+    if not positive:
+        raise RuntimeError(
+            "AG: separating contrast empty (no feature with mean_ignored > mean_followed "
+            "on embedded_dead_ignored vs embedded_dead_followed); "
+            "refusing arbitrary graph-feature fallback"
+        )
+    positive.sort(key=lambda r: (-float(r["contrast"]), -float(r["mean_ignored"]), str(r["feature_id"])))
+    ranked = positive[:k]
+    return [str(r["feature_id"]) for r in ranked], ranked
 
 
 def extract_graph_feature_nodes(graph: Any) -> list[dict[str, Any]]:
@@ -935,17 +1085,16 @@ def summarise_graph_object(
     lines: Mapping[str, int] | None = None,
     prompt_render_id: str = "P1b",
     loci: Sequence[str] = LOCI,
+    model: Any | None = None,
 ) -> dict[str, Any]:
     """Convert a circuit-tracer Graph (or dict) into a JSON summary with semantic-locus tops."""
     nodes = extract_graph_feature_nodes(graph)
     if not nodes:
-        raise RuntimeError(
-            f"AG graph for {prompt_id} ({bucket}) has no parsed nodes; refusing placeholder features"
-        )
+        raise RuntimeError(f"AG graph for {prompt_id} ({bucket}) has no parsed nodes; refusing placeholder features")
 
     already_loci = any(n.get("locus") in LOCI or n.get("token_role") in LOCI for n in nodes)
     if lines and tok is not None and program_text:
-        locus_sets = resolve_locus_token_sets(tok, program_text, lines, prompt_id=prompt_render_id)
+        locus_sets = resolve_locus_token_sets(tok, program_text, lines, prompt_id=prompt_render_id, model=model)
         nodes = annotate_nodes_with_loci(nodes, locus_sets)
         if not nodes:
             raise RuntimeError(
@@ -996,10 +1145,47 @@ def parse_feature_id(fid: str) -> tuple[int, int]:
     raise ValueError(f"unrecognised feature id {fid!r}")
 
 
-def score_prompt_logodds(model: Any, prompt: str, v: int, baseline: int) -> dict[str, float]:
+def attribute_graph(model: Any, rendered_prompt: str) -> Any:
+    """Run attribution on the exact rendered model input string.
+
+    Prefer package-level ``circuit_tracer.attribute(prompt, model)`` — ReplacementModel
+    need not expose ``model.attribute``. Fall back to ``model.attribute`` for test
+    doubles (and when the package is absent). Never gate solely on ``hasattr(model,
+    \"attribute\")`` for the real CT path.
+    """
+    try:
+        from circuit_tracer import attribute as ct_attribute  # type: ignore[import-not-found]
+    except ImportError:
+        ct_attribute = None
+    # Test doubles: honour model.attribute when CT is not installed, or when the model
+    # is not a ReplacementModel (no transcoder / TL backend surface).
+    is_replacement = hasattr(model, "feature_intervention") and (
+        hasattr(model, "transcoder_set")
+        or type(model).__name__ == "ReplacementModel"
+        or getattr(type(model), "__module__", "").startswith("circuit_tracer")
+    )
+    if ct_attribute is not None and is_replacement:
+        return ct_attribute(rendered_prompt, model)
+    if hasattr(model, "attribute") and callable(getattr(model, "attribute")):
+        return model.attribute(rendered_prompt)
+    if ct_attribute is not None:
+        # Real model without a local attribute method — package-level only.
+        return ct_attribute(rendered_prompt, model)
+    raise RuntimeError("AG: neither circuit_tracer.attribute nor model.attribute is available")
+
+
+def score_prompt_logodds(
+    model: Any,
+    prompt: str,
+    v: int,
+    baseline: int,
+    *,
+    input_ids: Sequence[int] | None = None,
+) -> dict[str, float]:
     """Log-odds of digit ``v`` vs ``baseline`` at the final position.
 
-    Works with circuit-tracer ReplacementModel (TransformerLens) or our Loaded wrapper.
+    ``prompt`` must be the same rendered string used for attribution/intervention.
+    Optional ``input_ids`` must match ``prepare_ag_input(... )['ids']``.
     """
     import torch
     import torch.nn.functional as F
@@ -1017,15 +1203,21 @@ def score_prompt_logodds(model: Any, prompt: str, v: int, baseline: int) -> dict
         from rc.exp import exec_status as mech
         from rc.run.prompts import encode
 
-        ids = list(encode(loaded.tok, prompt))
+        ids = list(input_ids) if input_ids is not None else list(encode(loaded.tok, prompt))
+        if input_ids is not None:
+            enc = list(encode(loaded.tok, prompt))
+            if list(input_ids) != enc and list(input_ids)[1:] != enc:
+                raise RuntimeError("AG score_prompt_logodds: input_ids disagree with encode(rendered)")
         return {k: float(v_) for k, v_ in mech.graded_continuations(loaded, ids, v, baseline).items()}
 
     # ReplacementModel / HookedTransformer
     tok = getattr(model, "tokenizer", None) or getattr(model, "tok", None)
     if tok is None:
         raise RuntimeError("AG model has no tokenizer")
-    if hasattr(tok, "encode"):
-        ids = tok.encode(prompt, add_special_tokens=False)
+    if input_ids is not None:
+        ids = list(input_ids)
+    elif hasattr(tok, "encode"):
+        ids = list(tok.encode(prompt, add_special_tokens=False))
     else:
         ids = list(tok(prompt)["input_ids"])
     device = getattr(model, "device", None) or next(model.parameters()).device
@@ -1060,11 +1252,14 @@ def intervene_and_score(
     v: int,
     baseline: int,
     interventions: Sequence[tuple[int, int, int, float]],
+    input_ids: Sequence[int] | None = None,
+    clean_logodds: float | None = None,
 ) -> dict[str, float]:
     """Apply feature interventions then score v-vs-baseline log-odds.
 
-    Nonempty interventions require ``model.feature_intervention`` and mark
-    ``intervention_applied=True`` only when that path runs.
+    ``prompt`` / ``input_ids`` must match attribution. Nonempty interventions require
+    ``model.feature_intervention``; logits must be rank ≥2. When ``clean_logodds`` is
+    provided and interventions are nonempty, records whether the intervened score differs.
     """
     if interventions:
         if not hasattr(model, "feature_intervention"):
@@ -1074,12 +1269,17 @@ def intervene_and_score(
             )
         result = model.feature_intervention(prompt, list(interventions))
         if not (isinstance(result, tuple) and len(result) >= 1):
-            raise RuntimeError("AG: feature_intervention did not return (logits, ...)")
+            raise RuntimeError(
+                f"AG: feature_intervention must return (logits, activations[, ...]) tuple; got {type(result).__name__}"
+            )
         import torch.nn.functional as F
 
         logits = result[0]
         if not (hasattr(logits, "dim") and logits.dim() >= 2):
-            raise RuntimeError("AG: feature_intervention logits missing expected tensor rank")
+            raise RuntimeError(
+                f"AG: feature_intervention logits rank={getattr(logits, 'dim', lambda: None)()} "
+                "expected ≥2 (batch, ..., vocab)"
+            )
         last = logits[0, -1] if logits.dim() == 3 else logits[-1]
         tok = getattr(model, "tokenizer", None) or getattr(model, "tok", None)
         if tok is None:
@@ -1092,14 +1292,19 @@ def intervene_and_score(
         logp = F.log_softmax(last.float(), dim=-1)
         lv = float(logp[_id(str(v))].item())
         lb = float(logp[_id(str(baseline))].item())
-        return {
-            "log_odds_v_vs_baseline": lv - lb,
+        lo = lv - lb
+        out = {
+            "log_odds_v_vs_baseline": lo,
             "p_v": float(logp[_id(str(v))].exp().item()),
             "prefer_v": float(lv > lb),
             "intervention_applied": True,
             "n_interventions": len(interventions),
+            "logits_rank": int(logits.dim()),
         }
-    scored = score_prompt_logodds(model, prompt, v, baseline)
+        if clean_logodds is not None:
+            out["score_changed_vs_clean"] = abs(lo - float(clean_logodds)) > 1e-12
+        return out
+    scored = score_prompt_logodds(model, prompt, v, baseline, input_ids=input_ids)
     scored["intervention_applied"] = False
     scored["n_interventions"] = 0
     return scored
@@ -1147,9 +1352,12 @@ def run_cpu_smoke(out: Path) -> dict[str, Any]:
         ]
     }
     tops = top_features_at_loci(graph)
-    cands = candidate_features_separating(
-        [{"feature_id": "L18F1", "activation": 2.0}],
-        [{"feature_id": "L18F1", "activation": 0.2}, {"feature_id": "L18F2", "activation": 1.0}],
+    cands, _audit = candidate_features_separating(
+        [{"feature_id": "L18F1", "activation": 2.0, "prompt_id": "ign0"}],
+        [
+            {"feature_id": "L18F1", "activation": 0.2, "prompt_id": "fol0"},
+            {"feature_id": "L18F2", "activation": 1.0, "prompt_id": "fol0"},
+        ],
     )
     clean, noop = 0.41, 0.41
     c.sanity_gate(clean, noop, label="ag_smoke")
@@ -1233,13 +1441,18 @@ def run_ag_compute(
             lazy_decoder=bool(cfg.get("lazy_decoder", True)),
         )
 
+    feasibility_only = bool(cfg.get("feasibility_only"))
     n_graphs = int(cfg["n_graphs"]) if cfg.get("n_graphs") is not None else N_GRAPH_PROMPTS
     if prompts is None:
         prompts = select_prompts(
             n_graphs=n_graphs,
             allow_synthetic=bool(cfg.get("allow_synthetic_prompts")),
         )
-    prompts = list(prompts)[:n_graphs]
+    prompts = list(prompts)
+    if feasibility_only:
+        prompts = select_feasibility_prompts(prompts)
+    else:
+        prompts = prompts[:n_graphs]
     if not prompts:
         raise RuntimeError("AG: no prompts for attribution")
 
@@ -1247,21 +1460,13 @@ def run_ag_compute(
     ignored_feats: list[dict[str, Any]] = []
     followed_feats: list[dict[str, Any]] = []
     tok = getattr(model, "tokenizer", None) or getattr(model, "tok", None)
+    if tok is None:
+        raise RuntimeError("AG model has no tokenizer")
     prompt_render_id = str(cfg.get("prompt_id") or "P1b")
 
     for p in prompts:
-        if hasattr(model, "attribute") and callable(getattr(model, "attribute")):
-            try:
-                from circuit_tracer import attribute as ct_attribute  # type: ignore[import-not-found]
-            except ImportError:
-                graph = model.attribute(p.text)
-            else:
-                try:
-                    graph = ct_attribute(p.text, model)
-                except TypeError:
-                    graph = model.attribute(p.text)
-        else:
-            raise RuntimeError("AG model lacks attribute()")
+        prepared = prepare_ag_input(tok, p.text, prompt_id=prompt_render_id, model=model)
+        graph = attribute_graph(model, prepared["rendered"])
         lines = (p.meta or {}).get("lines")
         summary = summarise_graph_object(
             graph,
@@ -1271,7 +1476,10 @@ def run_ag_compute(
             program_text=p.text,
             lines=lines,
             prompt_render_id=prompt_render_id,
+            model=model,
         )
+        summary["input_token_ids"] = list(prepared["ids"])
+        summary["bos_offset"] = int(prepared["bos_offset"])
         rel = f"{p.prompt_id}.json"
         c.write_json(graphs_dir / rel, summary)
         tops = summary.get("tops") or top_features_at_loci(summary)
@@ -1284,29 +1492,28 @@ def run_ag_compute(
                 "n_nodes": summary.get("n_nodes", 0),
                 "family_id": p.family_id,
                 "item_id": (p.meta or {}).get("item_id"),
+                "bos_offset": int(prepared["bos_offset"]),
+                "n_input_tokens": len(prepared["ids"]),
             }
         )
+        # Explicit stratification contrast only — never fold other buckets in.
         for locus in LOCI:
             for feat in tops.get(locus) or []:
+                row = {**feat, "prompt_id": p.prompt_id, "bucket": p.bucket, "locus": locus}
                 if p.bucket == "embedded_dead_ignored":
-                    ignored_feats.append(feat)
+                    ignored_feats.append(row)
                 elif p.bucket == "embedded_dead_followed":
-                    followed_feats.append(feat)
-                elif "dead" in p.bucket and p.bucket != "short_live":
-                    ignored_feats.append(feat)
-                else:
-                    followed_feats.append(feat)
+                    followed_feats.append(row)
 
     c.write_json(graphs_dir / "index.json", {"graphs": index, "n": len(index)})
     if len(index) == 0:
         raise RuntimeError("AG: zero graphs written")
 
-    feasibility_only = bool(cfg.get("feasibility_only"))
     held = list(held_out or [])
     if not feasibility_only and not held:
         raise RuntimeError("AG: held_out evaluation pairs are required (no synthetic fallback)")
 
-    candidates = candidate_features_separating(ignored_feats, followed_feats, k=n_features)
+    candidates, contrast_audit = candidate_features_separating(ignored_feats, followed_feats, k=n_features)
 
     # Feature metadata from discovery tops (activation/layer/idx); positions resolved per held-out.
     feat_meta: dict[str, dict[str, Any]] = {}
@@ -1317,52 +1524,50 @@ def run_ag_compute(
                 if fid and fid not in feat_meta:
                     feat_meta[fid] = {**feat, "locus": locus, "discovery_position": feat.get("position")}
 
-    if feasibility_only and not held:
-        # Small fixture from discovery prompts that carry lines + digit answers.
-        for p in prompts:
-            lines = (p.meta or {}).get("lines")
-            if not lines:
-                continue
-            held.append(
-                {
+    if feasibility_only:
+        if held:
+            held = select_feasibility_held_out(held, prompts)
+        else:
+            # Build fixture from a discovery prompt that carries lines (family remapped).
+            fixture = None
+            for p in prompts:
+                lines = (p.meta or {}).get("lines")
+                if not lines:
+                    continue
+                fixture = {
                     "pair_id": f"feasibility_{p.prompt_id}",
                     "family_id": f"feasibility_{p.family_id}",
                     "item_id": (p.meta or {}).get("item_id"),
                     "text": p.text,
                     "lines": lines,
-                    "v": int((p.meta or {}).get("v") or 7),
-                    "baseline": int((p.meta or {}).get("baseline") or 1),
+                    "v": int((p.meta or {}).get("v") if (p.meta or {}).get("v") is not None else 7),
+                    "baseline": int(
+                        (p.meta or {}).get("baseline") if (p.meta or {}).get("baseline") is not None else 1
+                    ),
                     "feasibility_fixture": True,
                 }
-            )
-            if len(held) >= 1:
                 break
-        if not held:
-            raise RuntimeError(
-                "AG feasibility_only requires held_out or discovery prompts with program.lines "
-                "for locus-resolved intervention fixture"
-            )
-
-    if not feasibility_only:
+            if fixture is None:
+                raise RuntimeError("AG feasibility_only requires held_out or discovery prompts with program.lines")
+            held = [fixture]
+    else:
         held = held[: int(cfg.get("n_held_out") or HELD_OUT_PAIRS)]
         assert_discovery_heldout_disjoint(prompts, held)
-    else:
-        held = held[: max(1, int(cfg.get("feasibility_held_out") or 1))]
-
-    if tok is None:
-        raise RuntimeError("AG model has no tokenizer for held-out locus resolution")
 
     rows: list[dict[str, Any]] = []
     for item in held:
-        prompt = str(item.get("text") or item.get("prompt") or "")
+        program_text = str(item.get("text") or item.get("prompt") or "")
         if item.get("v") is None or item.get("baseline") is None:
             raise RuntimeError(f"AG held-out pair {item.get('pair_id')} missing v/baseline")
         v = int(item["v"])
         baseline = int(item["baseline"])
         pair_id = str(item.get("pair_id") or item.get("item_id") or "pair")
-        clean = score_prompt_logodds(model, prompt, v, baseline)
+        prepared = prepare_ag_input(tok, program_text, prompt_id=prompt_render_id, model=model)
+        rendered = prepared["rendered"]
+        input_ids = prepared["ids"]
+        clean = score_prompt_logodds(model, rendered, v, baseline, input_ids=input_ids)
         clean_m = float(clean["log_odds_v_vs_baseline"])
-        noop = intervene_and_score(model, prompt, v=v, baseline=baseline, interventions=[])
+        noop = intervene_and_score(model, rendered, v=v, baseline=baseline, interventions=[], input_ids=input_ids)
         c.sanity_gate(clean_m, float(noop["log_odds_v_vs_baseline"]), label=f"ag_noop_{pair_id}")
         rows.append(
             {
@@ -1374,12 +1579,19 @@ def run_ag_compute(
                 "intervened": float(noop["log_odds_v_vs_baseline"]),
                 "delta": float(noop["log_odds_v_vs_baseline"]) - clean_m,
                 "intervention_applied": bool(noop.get("intervention_applied")),
+                "n_input_tokens": len(input_ids),
+                "bos_offset": int(prepared["bos_offset"]),
             }
         )
-        # Prefer assign locus for interventions; resolve independently for this prompt.
         pos, pos_locus = resolve_intervention_position(
-            tok, item, preferred_locus="assign", prompt_id=prompt_render_id
+            tok,
+            item,
+            preferred_locus="assign",
+            prompt_id=prompt_render_id,
+            model=model,
         )
+        if not (0 <= pos < len(input_ids)):
+            raise RuntimeError(f"AG intervention position {pos} outside input length {len(input_ids)} for {pair_id}")
         for fid in candidates:
             try:
                 layer, feat_idx = parse_feature_id(fid)
@@ -1390,15 +1602,15 @@ def run_ag_compute(
             for arm, value in (("ablate", 0.0), ("clamp", 2.0 * act)):
                 intervened = intervene_and_score(
                     model,
-                    prompt,
+                    rendered,
                     v=v,
                     baseline=baseline,
                     interventions=[(layer, pos, feat_idx, value)],
+                    input_ids=input_ids,
+                    clean_logodds=clean_m,
                 )
                 if not intervened.get("intervention_applied"):
-                    raise RuntimeError(
-                        f"AG intervention not applied for {pair_id} arm={arm} feature={fid}"
-                    )
+                    raise RuntimeError(f"AG intervention not applied for {pair_id} arm={arm} feature={fid}")
                 im = float(intervened["log_odds_v_vs_baseline"])
                 rows.append(
                     {
@@ -1415,6 +1627,10 @@ def run_ag_compute(
                         "position_locus": pos_locus,
                         "discovery_position": meta.get("discovery_position"),
                         "intervention_applied": True,
+                        "score_changed_vs_clean": intervened.get("score_changed_vs_clean"),
+                        "logits_rank": intervened.get("logits_rank"),
+                        "n_input_tokens": len(input_ids),
+                        "bos_offset": int(prepared["bos_offset"]),
                     }
                 )
 
@@ -1423,6 +1639,9 @@ def run_ag_compute(
         "n_rows": len(rows),
         "n_graphs": len(index),
         "candidates": candidates,
+        "contrast_audit": contrast_audit,
+        "contrast_definition": "embedded_dead_ignored − embedded_dead_followed (group means)",
+        "discovery_buckets": [p.bucket for p in prompts],
         "primary_contrast": c.PRIMARY_CONTRASTS["AG"],
         "feasibility": feasibility_report(),
         "circuit_tracer_api": circuit_tracer_api_contract(),
@@ -1442,17 +1661,28 @@ def run_ag_compute(
                     "graph_extraction": True,
                     "semantic_locus_mapping": True,
                     "candidate_selection": True,
+                    "embedded_dead_followed": any(p.bucket == "embedded_dead_followed" for p in prompts),
+                    "embedded_dead_ignored": any(p.bucket == "embedded_dead_ignored" for p in prompts),
                     "ablate": "ablate" in arms,
                     "clamp": "clamp" in arms,
                     "n_fixture_pairs": len(held),
+                    "discovery_prompt_ids": [p.prompt_id for p in prompts],
                 },
             }
         )
         if "ablate" not in arms or "clamp" not in arms:
             raise RuntimeError("AG feasibility_only must exercise at least one ablate and one clamp")
+        if not (
+            summary_payload["exercised"]["embedded_dead_followed"]
+            and summary_payload["exercised"]["embedded_dead_ignored"]
+        ):
+            raise RuntimeError("AG feasibility_only must include both embedded discovery classes")
         c.write_json(out / "feasibility_only.json", summary_payload)
     c.write_json(out / "summary.json", summary_payload)
-    c.write_json(out / "candidates.json", {"features": candidates, "meta": feat_meta})
+    c.write_json(
+        out / "candidates.json",
+        {"features": candidates, "meta": feat_meta, "contrast_audit": contrast_audit},
+    )
     return {
         "n_rows": len(rows),
         "n_graphs": len(index),
@@ -1493,10 +1723,10 @@ def run_ag(
         if held_out is None:
             held_out = held_from_man
     if bool(cfg.get("feasibility_only")) and prompts is not None:
-        prompts = list(prompts)[:n_graphs]
-        # Keep any provided held_out fixture; otherwise compute builds one from discovery lines.
-        if held_out is not None:
-            held_out = list(held_out)[: max(1, int(cfg.get("feasibility_held_out") or 1))]
+        # Deterministic embedded pair — never prompts[:2] (manifest starts with short_live×2).
+        prompts = select_feasibility_prompts(list(prompts))
+        n_graphs = len(prompts)
+        # Keep full held_out for family-disjoint fixture selection in run_ag_compute.
     plan = dry_run(n_graphs=n_graphs, n_held_out=n_held_out)
     if dry_run_only:
         return plan
@@ -1547,5 +1777,14 @@ def run_ag(
         held_out=held_out,
         n_features=int(cfg.get("n_features") or 8),
     )
-    c.finish_step(out, manifest, experiment="AG", gpu_seconds=float(result.get("gpu_seconds") or 0.0), forwards=None, forwards_basis="n_rows_not_equivalent", model_family_name="qwen", model=str(cfg.get("model") or "qwen3-4b"))
+    c.finish_step(
+        out,
+        manifest,
+        experiment="AG",
+        gpu_seconds=float(result.get("gpu_seconds") or 0.0),
+        forwards=None,
+        forwards_basis="n_rows_not_equivalent",
+        model_family_name="qwen",
+        model=str(cfg.get("model") or "qwen3-4b"),
+    )
     return {"out": str(out), "plan": plan, "result": result}

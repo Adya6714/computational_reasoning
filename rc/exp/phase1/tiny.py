@@ -55,9 +55,7 @@ class TinyTok:
                 out["offset_mapping"] = [(0, 0)]
         return out
 
-    def apply_chat_template(
-        self, messages, tokenize=False, add_generation_prompt=False, chat_template=None, **_kw
-    ):
+    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=False, chat_template=None, **_kw):
         tmpl = chat_template if chat_template is not None else self.chat_template
         parts: list[str] = []
         if tmpl:
@@ -297,6 +295,13 @@ class TinyAgModel:
         return self.model.parameters()
 
     def attribute(self, prompt: str, **_kw):
+        """Synthetic graph with a stable overlapping feature catalog for contrast tests.
+
+        Feature ids are fixed (L{{layer}}F0..F3) so ignored/followed prompts share candidates.
+        Activations combine residual magnitude with a stable prompt salt (not PYTHONHASHSEED).
+        """
+        import hashlib
+
         import torch
 
         from rc.run.prompts import encode
@@ -304,28 +309,32 @@ class TinyAgModel:
         ids = list(encode(self.tok, prompt))
         device = next(self.model.parameters()).device
         with torch.no_grad():
-            out = self.model(input_ids=torch.tensor([ids], device=device), use_cache=False, output_hidden_states=True)
+            out = self.model(
+                input_ids=torch.tensor([ids], device=device),
+                use_cache=False,
+                output_hidden_states=True,
+            )
         hidden = out.hidden_states
         nodes = []
-        loci = ["guard", "assign", "note", "read"]
         for layer_i, h in enumerate(hidden[1:]):  # skip embed
             if layer_i >= self.n_layers:
                 break
-            # mean activation magnitude per position → fake features
             mag = h[0].float().abs().mean(dim=-1)  # [T]
             for pos in range(min(len(mag), len(ids))):
-                feat_idx = int(mag[pos].item() * 1000) % 64
-                locus = loci[min(pos * len(loci) // max(len(ids), 1), len(loci) - 1)]
-                nodes.append(
-                    {
-                        "feature_id": f"L{layer_i}F{feat_idx}",
-                        "layer": layer_i,
-                        "feature_idx": feat_idx,
-                        "position": pos,
-                        "activation": float(mag[pos].item()),
-                        "locus": locus,
-                    }
-                )
+                base = float(mag[pos].item())
+                for feat_idx in range(4):
+                    digest = hashlib.md5(f"{prompt}|{layer_i}|{feat_idx}|{pos}".encode()).hexdigest()
+                    salt = int(digest[:8], 16) / 0xFFFFFFFF
+                    act = base * (1.0 + 0.05 * feat_idx) + salt
+                    nodes.append(
+                        {
+                            "feature_id": f"L{layer_i}F{feat_idx}",
+                            "layer": layer_i,
+                            "feature_idx": feat_idx,
+                            "position": pos,
+                            "activation": act,
+                        }
+                    )
         return {"nodes": nodes, "prompt": prompt, "n_nodes": len(nodes)}
 
     def feature_intervention(self, prompt: str, interventions, **_kw):
@@ -340,7 +349,9 @@ class TinyAgModel:
         try:
             for layer, pos, _feat, value in interventions:
                 layer = int(layer) % self.n_layers
-                pos = int(pos) % max(len(ids), 1)
+                pos = int(pos)
+                if not (0 <= pos < len(ids)):
+                    raise RuntimeError(f"TinyAgModel: intervention position {pos} outside input length {len(ids)}")
                 scale = float(value)
 
                 def make_hook(p, s):
