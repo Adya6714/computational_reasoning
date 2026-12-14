@@ -1,0 +1,135 @@
+{
+  "raw_vs_predicted_margin": {
+    "forecast_csv_margin_is_oof_prediction": true,
+    "frac_forecast_margin_in_unit_interval": 1.0,
+    "frac_raw_margin_outside_unit_interval": 0.8469387755102041,
+    "corr_raw_vs_oof_pred": 0.9579390166443833,
+    "max_abs_raw_minus_oof": 8.90119771854679
+  },
+  "semantics": {
+    "n_dead_rows": 320,
+    "n_pairs": 320,
+    "donor_clean_mean": 2.2854112163186073,
+    "donor_clean_frac_positive": 0.671875,
+    "orientation_note": "donor_clean is the DPO checkpoint assigned-vs-baseline log-odds (nats). Positive favours the assigned value (hurts DEAD correctness). Raw margins on the 98 DPO-correct DEAD items are typically negative (model prefers baseline), consistent with genuine correctness.",
+    "sign_check_on_eligible": {
+      "raw_mean": -2.2802288143002256,
+      "raw_frac_positive": 0.16326530612244897,
+      "oof_pred_mean": 0.3710605982304087
+    }
+  },
+  "family_fold_matches_forecast_csv": true,
+  "retrospective_metrics": {
+    "rate": {
+      "brier": 0.24318234595380545,
+      "log_loss": 0.6806758197919163,
+      "auroc": 0.3799291094373062
+    },
+    "prior": {
+      "brier": 0.08816788085056851,
+      "log_loss": 0.3279609595343471,
+      "auroc": 0.8540097474523703
+    },
+    "margin": {
+      "brier": 0.20051758790964228,
+      "log_loss": 0.5848342644324335,
+      "auroc": 0.7416925121843154
+    },
+    "features": {
+      "brier": 0.21154322801672454,
+      "log_loss": 0.6250909222007046,
+      "auroc": 0.7257421355782011
+    },
+    "plus": {
+      "brier": 0.1012670352943117,
+      "log_loss": 0.34517158776960866,
+      "auroc": 0.9082853345148427
+    }
+  },
+  "brier_matches_forecastlog": {
+    "rate": true,
+    "prior": true,
+    "margin": true,
+    "features": true,
+    "plus": true
+  },
+  "all_brier_verified": true,
+  "brier_if_mistakenly_using_oof_pred_as_feature": {
+    "margin": 0.2119963339766548,
+    "features": 0.22332976013924202,
+    "plus": 0.10256275452600185
+  },
+  "schema": {
+    "columns": {
+      "rate": [],
+      "prior": [
+        "SFT"
+      ],
+      "margin": [
+        "margin"
+      ],
+      "features": [
+        "margin",
+        "hq",
+        "tier_T0",
+        "tier_T1",
+        "tier_T2",
+        "tier_T3",
+        "template_R1.alias_chain_fn",
+        "template_R1.nested_record",
+        "template_R1.object_attr",
+        "template_R2.list_shift",
+        "template_R2.slice_vs_view",
+        "template_R3.cond_accumulator",
+        "template_R3.nested_loop",
+        "consumer_FRESH",
+        "consumer_SNAPSHOT",
+        "alias_alias",
+        "alias_copy"
+      ],
+      "plus": [
+        "margin",
+        "hq",
+        "tier_T0",
+        "tier_T1",
+        "tier_T2",
+        "tier_T3",
+        "template_R1.alias_chain_fn",
+        "template_R1.nested_record",
+        "template_R1.object_attr",
+        "template_R2.list_shift",
+        "template_R2.slice_vs_view",
+        "template_R3.cond_accumulator",
+        "template_R3.nested_loop",
+        "consumer_FRESH",
+        "consumer_SNAPSHOT",
+        "alias_alias",
+        "alias_copy",
+        "SFT"
+      ]
+    },
+    "beta_lens": {
+      "rate": 1,
+      "prior": 2,
+      "margin": 2,
+      "features": 18,
+      "plus": 19
+    },
+    "intercept_unpenalised": true,
+    "ridge": 2.0,
+    "scale_floor": 0.1,
+    "missing_margin_policy": "hard_error",
+    "fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed"
+  },
+  "out_of_support": {
+    "ok": true,
+    "note": "unseen template one-hot absent \u2192 zeros; prediction still finite"
+  },
+  "immutable_artifacts": {
+    "path": "/Users/adya/Projects/cr-phase1/research/p1/outputs/readiness/predictors/predictors.json",
+    "sha256": "c6cc1ab4da51108e2f032082f2673c8c3642c6d04334f6c2f106445eb2f1cc79",
+    "fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed",
+    "n": 98
+  },
+  "differences_explanation": "Using recovered donor_clean raw margins reproduces forecastlog Briers exactly. Using forecast.csv's overwritten margin column as a feature yields different Briers (margin 0.211996 vs 0.200518). Preliminary ChatGPT predictors.json fitted on the overwritten column must not be used."
+}

@@ -1,0 +1,166 @@
+{
+  "panel": "panel_a",
+  "namespace": "train",
+  "n_pilot_pairs": 40,
+  "n_main_pairs": 1000,
+  "n_families": 581,
+  "all_families_train_split": true,
+  "subset_of_train_d01_space": true,
+  "pilot_main_family_overlap": 0,
+  "item_id_overlap_with_history": 0,
+  "family_id_overlap_with_history": 0,
+  "family_id_overlap_with_trajectory_blocklist": 0,
+  "pair_id_overlap_note": "pair_ids use distinct seed suffixes; not comparable to historical esv3-*-401",
+  "exact_program_text_overlap_with_generated_csv": "unavailable_no_historical_program_text_in_generated_csv",
+  "canonical_structural_overlap": "Unavoidable: Panel A reuses the same template/distractor/alias/consumer/via_call/alias_hops skeleton space as the original d0\u20131 design. Independence is at the family_id / name-pool / value-partition level, not the template grammar.",
+  "shared_covariate_support": {
+    "tier": [
+      "T0",
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "template": [
+      "R1.alias_chain_fn",
+      "R1.nested_record",
+      "R1.object_attr",
+      "R2.list_shift",
+      "R2.slice_vs_view",
+      "R3.cond_accumulator",
+      "R3.nested_loop"
+    ],
+    "alias": [
+      "alias",
+      "copy"
+    ],
+    "consumer": [
+      "FRESH",
+      "SNAPSHOT"
+    ]
+  },
+  "panel_covariate_support": {
+    "template": [
+      "R1.alias_chain_fn",
+      "R1.nested_record",
+      "R1.object_attr",
+      "R2.list_shift",
+      "R2.slice_vs_view",
+      "R3.cond_accumulator",
+      "R3.nested_loop"
+    ],
+    "alias": [
+      "alias",
+      "copy"
+    ],
+    "consumer": [
+      "FRESH",
+      "SNAPSHOT"
+    ],
+    "distractors": [
+      0,
+      1
+    ],
+    "alias_hops": [
+      1,
+      2
+    ],
+    "via_call": [
+      false,
+      true
+    ],
+    "tier": [
+      "T0",
+      "T1",
+      "T2",
+      "T3"
+    ]
+  },
+  "train_namespace_historically_used_families": 0,
+  "unused_dev_d01_vs_trajectory_blocklist": 42,
+  "unused_dev_d01_vs_all_harvested_history": 5,
+  "unused_dev_family_ids_sensitivity": [
+    "0052f6ddf6999fc2",
+    "028e918fd0860906",
+    "033a60fdf314caa6",
+    "086458a53baf5a00",
+    "0cf0b66adbe1f68f",
+    "13d9d60169dcf3dd",
+    "176207b04efebcf4",
+    "184d42d1c2ae41a5",
+    "1945f292b075fd1e",
+    "1a7604299cda1b1c",
+    "2448bf1c78340eef",
+    "256a611f804ac0b8",
+    "2642348c91cb6a0b",
+    "2e2e1abc468c2cdd",
+    "32094853e7782818",
+    "3b96a557cd8fc734",
+    "3db89c2ed8b63348",
+    "41dd7c50ef6e7798",
+    "4f9915c547c15d72",
+    "55b524967fe007e5",
+    "593d8d1b880997c6",
+    "5a972ffbe3899595",
+    "5b0af6c979728577",
+    "64de97f363525f67",
+    "6588cb00474369ee",
+    "6c7df959458171de",
+    "7294dc3957ec5743",
+    "75a53d22ddb2f9b6",
+    "84ef80068b1c5f73",
+    "85584de9334f3998",
+    "8b5c9bfbc6af6f01",
+    "8eaae4a534d3d1ff",
+    "8ef4343b76e8c465",
+    "91f78b3add2eb560",
+    "a2bbac9469e5b5e3",
+    "b3d824a75d950277",
+    "bc07f50715822a6d",
+    "cffefc4624c81eb4",
+    "d0cf728a55dc6c0c",
+    "e73d4273d6ff3e96",
+    "efeddf9fcb156a13",
+    "f80bafee8b756e8e"
+  ],
+  "substantive_independence": true,
+  "verdict": "PASS: Panel A families/items show zero ID overlap with harvested historical experimental artefacts. Train-split d0\u20131 namespace was unused historically (0 train families in history). Structural template/covariate support necessarily overlaps the original design; this is matched-task replication, not novel grammar. Do not claim identical distribution solely from family disjointness.",
+  "n_historical_families_harvested": 1130,
+  "historical_source_counts": {
+    "correct_at_DPO.csv": 89,
+    "csv:analysis_phase0_2026-12-13/t_f5_item_trajectories.csv": 317,
+    "csv:analysis_phase0_2026-12-13/t_f5_stale_trajectories.csv": 453,
+    "csv:analysis_phase0_2026-12-13/t_f7_joined.csv": 111,
+    "e0_results.tgz": 17,
+    "forecast.csv": 89,
+    "generated.csv": 248,
+    "history.csv": 248,
+    "m1_followup_b.tar.gz": 91,
+    "m1_followup_c.tar.gz": 317,
+    "m1_overnight.tar.gz": 47,
+    "m1_results.tgz": 96,
+    "m1_slim.tar.gz": 543,
+    "m2_followup_a.tar.gz": 451,
+    "m2_results.tar.gz": 543,
+    "pq:r1_olmo~rows.parquet": 192,
+    "pq:r1nl_olmo~checkpoints~olmo3-7b-think-dpo~rows.parquet": 192,
+    "pq:r1nl_olmo~checkpoints~olmo3-7b-think~rows.parquet": 192,
+    "pq:r1nl_olmo~rows.parquet": 192,
+    "pq:tmp~rc_batch1_7f7eb8a~r1_qwen~rows.parquet": 192,
+    "pq:tmp~rc_qwen_609620_4535f91~g2n1~rows.parquet": 66,
+    "pq:tmp~rc_qwen_609620_4535f91~g2~rows.parquet": 66,
+    "pq:tmp~rc_r1nl_4535f91~r1nl_qwen~checkpoints~qwen3-0.6b~rows.parquet": 192,
+    "pq:tmp~rc_r1nl_4535f91~r1nl_qwen~checkpoints~qwen3-1.7b~rows.parquet": 192,
+    "pq:tmp~rc_r1nl_4535f91~r1nl_qwen~checkpoints~qwen3-4b~rows.parquet": 192,
+    "pq:tmp~rc_r1nl_4535f91~r1nl_qwen~checkpoints~qwen3-8b~rows.parquet": 192,
+    "pq:tmp~rc_r1nl_4535f91~r1nl_qwen~rows.parquet": 192,
+    "stage1.tar.gz": 640,
+    "t_f5_item_trajectories.csv": 317,
+    "t_f5_stale_trajectories.csv": 453,
+    "tmp~rc_qwen_609620_4535f91~g2n1~split_manifest.json:hold_families": 66,
+    "tmp~rc_qwen_609620_4535f91~g2n1~split_manifest.json:train_families": 66,
+    "tmp~rc_qwen_609620_4535f91~g2~split_manifest.json:hold_families": 66,
+    "tmp~rc_qwen_609620_4535f91~g2~split_manifest.json:train_families": 66
+  },
+  "overlapping_family_ids": [],
+  "overlapping_item_ids": []
+}

@@ -9,6 +9,7 @@ import pandas as pd
 
 # Match Phase-1 analysis settings.json prediction/contrast seeds where relevant.
 DEFAULT_REPLICATES = 5000
+PRIMARY_BRIER_REPLICATES = 10_000
 DEFAULT_SEED = 141214
 RATE_SEED = 141226
 PRED_SEED = 141228

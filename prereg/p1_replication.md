@@ -1,111 +1,119 @@
 # P1 preregistration · Independent checkpoint-history replication
 
-Status: **PROPOSED — awaiting PI approval before ledger freeze**
+Status: **APPROVED FOR FREEZE** (pending readiness audit pass)
 
 Primary question: among genuinely correct DPO DEAD outputs, does previous SFT
 assignment-following improve prediction of final assigned-value regression beyond
 DPO confidence and structural features?
 
 This protocol freezes scientific choices before any new model outputs are generated.
-It does not authorise GPU spend.
+Pilot GPU spend is capped at ₹65. Production provisional ceiling ₹430 requires a
+separate post-pilot decision. Panel A and Panel B are never pooled.
 
-## Endpoints
+## PI decisions locked (14 December 2026)
 
-### Primary
+1. Panel A is the primary independent family-disjoint replication with matched task design
+   (train-split namespace, distractors ∈ {0,1}).
+2. Panel B is a separate harder distribution-shift evaluation (distractors ∈ {2,3,4,5}).
+3. Unused DEV d0–1 families (~42 vs trajectory blocklist) are reserved as an optional
+   sensitivity panel and are **not** evaluated in this campaign.
+4. Primary endpoint is paired Brier improvement M3 − M4 on DPO-correct DEAD examples.
+5. Pilot max ₹65; production ceiling ₹430 provisional.
+6. Ledger freeze only after readiness audit passes with no unresolved scientific choices.
 
-Paired improvement in Brier loss, **M3 − M4**, on independently generated
-DPO-correct DEAD examples (family-clustered bootstrap).
+## Primary cohort and event
 
-### Secondary
+- **Cohort:** all genuinely DPO-correct DEAD examples (generation equals baseline oracle).
+- **Event:** final generation returns the specific assigned incorrect value.
+- **Primary estimand:** Brier(M3) − Brier(M4).
+- **Support for incremental predictive value:** positive primary difference with
+  two-sided 95% family-clustered bootstrap CI excluding zero (≥10,000 replicates,
+  deterministic seed `141228`).
+- A null result is reported as null. No post-hoc threshold changes.
 
-- M1 versus M0 (history vs prevalence)
-- M1 versus M4
-- Risk difference by previous assignment-following
-- AUROC, calibration, log loss
-- Other-error recurrence (difficulty control)
-- LIVE preservation
-- Tier and template sensitivity
+## Predictors (fit on original 98-item eligible cohort only)
 
-## Frozen predictors (fit on original eligible cohort only)
-
-| ID | Name in code | Features |
+| ID | Code key | Features |
 |---|---|---|
-| M0 | `rate` | intercept only (training prevalence) |
+| M0 | `rate` | intercept / training prevalence |
 | M1 | `prior` | SFT assignment-follow |
-| M2 | `margin` | DPO donor-clean margin |
-| M3 | `features` | margin + tier, template, consumer, alias, hq |
+| M2 | `margin` | **raw** DPO donor_clean margin (assigned vs baseline log-odds) |
+| M3 | `features` | raw margin + tier, template, consumer, alias, hq |
 | M4 | `plus` | M3 + SFT history |
 
-Encoding rules (locked to retrospective `forecast.py`):
+Encoding (locked):
 
-- Structural one-hot via `pandas.get_dummies(..., dtype=float)` on
-  `[tier, template, consumer, alias, hq]`
+- `pandas.get_dummies(..., dtype=float)` on `[tier, template, consumer, alias, hq]`
 - Standardise non-intercept columns with training mean / `max(std, 0.1)`
-- Ridge penalty 2.0; intercept unpenalised
-- IRLS ≤ 40 iterations; tolerance `1e-8`
-- Missing DPO margin is a hard error
-- No final-checkpoint feature may enter predictions
+- Ridge 2.0; intercept unpenalised; IRLS ≤40; tol `1e-8`
+- Missing raw margin is a hard error
+- No final-checkpoint feature, label, or outcome-derived variable may enter
+  predictor construction, eligibility, or sample selection
+- Report all frozen predictors even if M1 alone wins retrospectively
 
-Artifacts: `research/p1/outputs/predictors/predictors.json` + SHA256.
+Artifacts: `research/p1/outputs/predictors/` and readiness immutable copy under
+`research/p1/outputs/readiness/predictors/` with SHA256 fingerprints.
+
+## Secondary endpoints
+
+- SFT-history-only (M1) vs M0
+- History vs margin-only (M1 vs M2)
+- History vs combined (M1 vs M4)
+- Generated assignment recurrence risk difference by SFT history
+- Other-error recurrence
+- Overall final incorrectness
+- Calibration and AUROC
+- LIVE preservation
+- Tier and template heterogeneity
+
+Intervals: two-sided 95% family-clustered bootstrap.
 
 ## Evaluation panels
 
-Two panels are prepared. They answer different scientific questions.
+### Panel A (primary)
 
-### Panel A — same-distribution replication
+- Distractors ∈ {0,1}; train-split replication namespace
+- Pilot 40 pairs; production 1000 pairs (250/tier)
+- Family-disjoint from historical panels; pilot ⟂ production
+- Matched task design; **not** claimed identically distributed to DEV historical cohort
+  (name pool and value partition differ)
 
-- Distractors ∈ {0, 1} (original generator config)
-- Explicit **train-split replication namespace** (name pool follows split)
-- Sealed test split never accessed
-- Pilot 40 pairs; production 250 pairs/tier (1,000 total)
-- Family-disjoint from original item and stale panels, and pilot ⟂ production
+### Panel B (separate)
 
-**Capacity fact:** after excluding both historical panels, only **42** unused
-DEV families remain under distractors 0–1. All 517 historical families land in
-the DEV hash bucket. Train provides 740 unused same-distractor families.
+- Distractors ∈ {2,3,4,5}; never pooled with A
 
-### Panel B — harder structural generalisation
+### DEV sensitivity (reserved)
 
-- Distractors ∈ {2, 3, 4, 5}
-- Treated as a **distribution-shift** evaluation, not same-distribution replication
-- Same pilot/production sizes and leakage guards
+- Unused d0–1 DEV families after trajectory blocklist; not run in this campaign
 
-## Sampling and locking
+## Prompting and decoding
 
-1. Build and audit panels (CPU). Persist manifests and SHA256.
-2. Generate SFT and DPO outputs only; compute DPO margins.
-3. Restrict scoring cohort to DPO-correct DEAD generations.
-4. Emit and SHA256-lock M0–M4 predictions **before** final-checkpoint generation.
-5. Generate final outputs; score endpoints.
+- Native Olmo Think prompt formatting is the primary evaluation
+- Any common-template diagnostic is secondary and separately labelled
+- Model revisions: SFT `olmo3-7b-think-sft`, DPO `olmo3-7b-think-dpo`, final `olmo3-7b-think`
+- Decoding, parsing, and invalid-generation treatment follow existing exec_status
+  scoring policy; invalid/missing generations are excluded from the DPO-correct cohort
+- Pair dropped on LIVE/DEAD oracle disagreement
 
-Seeds: pilot/main panel seeds `141240/141241` (A), `141250/141251` (B);
-bootstrap seeds follow Phase-1 `settings.json` (`141214`, `141226`, `141228`).
+## Prediction locking
 
-## Stopping rules (non-scientific outcomes only)
+1. Generate SFT and DPO outputs; compute raw DPO margins
+2. Restrict to DPO-correct DEAD
+3. Emit and SHA256-lock M0–M4 predictions **before** final generation
+4. Generate final outputs; score endpoints
 
-Stop and escalate if any of:
+## Stopping rules (non-scientific only)
 
-- Oracle disagreement on LIVE/DEAD printed answers
-- Data leakage (family overlap with original panels or sealed test)
-- Existing-family overlap discovered post hoc
-- Predictor schema incompatibility / fingerprint mismatch
-- Excessive invalid generations (pilot threshold: >10% DEAD invalid)
-- Projected cost exceeding approved budget
+- Oracle disagreement
+- Data leakage / family overlap with historical or sealed test
+- Predictor schema / fingerprint mismatch
+- Excessive invalid generations (pilot: >10% DEAD invalid)
+- Projected cost exceeding approved budget (pilot ₹65; production only after new decision)
 
-**Do not stop based on favourable scientific outcomes.**
+**Do not stop on favourable scientific outcomes.**
 
-## Exclusion and missing-output rules
+## Seeds
 
-- Invalid/missing generations excluded from DPO-correct cohort
-- Pair dropped if LIVE/DEAD identity checks fail
-- Families overlapping blocked sets excluded before generation when detected
-
-## Open decisions requiring PI approval before ledger freeze
-
-1. Accept Panel A train-split namespace as the same-distribution replication cohort?
-2. Keep Panel B as a separate distribution-shift arm (not pooled with A)?
-3. Production size 1,000 pairs vs a smaller same-distribution ceiling if train namespace is rejected?
-4. Approve GPU budget after pilot latency measurement (see handoff estimates)?
-5. Confirm primary endpoint remains paired Brier M3−M4 (not risk difference alone)?
-
-Until these are resolved, **do not append a freeze line to `prereg/ledger.jsonl`.**
+- Panel A pilot/main: `141240` / `141241`
+- Panel B pilot/main: `141250` / `141251`
+- Bootstrap: `141214` (gaps), `141226` (rates), `141228` (paired Brier; ≥10,000 replicates)
