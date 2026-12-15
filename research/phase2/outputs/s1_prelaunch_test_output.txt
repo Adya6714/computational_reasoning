@@ -1,0 +1,44 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.11.17, pytest-9.2.0, pluggy-1.7.0 -- /Users/adya/Projects/cr-phase1/.venv/bin/python
+cachedir: .pytest_cache
+hypothesis profile 'default'
+rootdir: /Users/adya/Projects/cr-phase1
+configfile: pyproject.toml
+plugins: hypothesis-6.170.32, xdist-3.8.0, anyio-4.16.0
+collecting ... collected 26 items
+
+tests/test_phase2_s1_launcher.py::test_bash_n_scripts PASSED             [  3%]
+tests/test_phase2_s1_launcher.py::test_no_launch_without_gpu_gate PASSED [  7%]
+tests/test_phase2_s1_launcher.py::test_changed_instance_id_and_requested_gpu_sku PASSED [ 11%]
+tests/test_phase2_s1_launcher.py::test_failed_resume_does_not_poll_paused PASSED [ 15%]
+tests/test_phase2_s1_launcher.py::test_successful_verified_download_then_jl_pause PASSED [ 19%]
+tests/test_phase2_s1_launcher.py::test_failed_archive_download_no_pause PASSED [ 23%]
+tests/test_phase2_s1_launcher.py::test_planning_rate_default_9940 PASSED [ 26%]
+tests/test_phase2_s1_launcher.py::test_deadline_expiration_mid_run PASSED [ 30%]
+tests/test_phase2_s1_launcher.py::test_missing_fourth_checkpoint_preflight PASSED [ 34%]
+tests/test_phase2_s1_launcher.py::test_corrupt_and_missing_activation PASSED [ 38%]
+tests/test_phase2_s1_launcher.py::test_wrong_manifest_fingerprint PASSED [ 42%]
+tests/test_phase2_s1_production.py::test_pilot_manifest_pair_counts PASSED [ 46%]
+tests/test_phase2_s1_production.py::test_production_refuses_missing_manifest PASSED [ 50%]
+tests/test_phase2_s1_production.py::test_production_refuses_val_c PASSED [ 53%]
+tests/test_phase2_s1_production.py::test_production_plumbing_e2e PASSED  [ 57%]
+tests/test_phase2_s1_production.py::test_s3_refuses_missing_family_metadata PASSED [ 61%]
+tests/test_phase2_s1_production.py::test_launcher_start_refuses_without_gate PASSED [ 65%]
+tests/test_phase2_s1_production.py::test_launcher_start_refuses_without_pin PASSED [ 69%]
+tests/test_phase2_s1_production.py::test_launcher_changed_instance_detection PASSED [ 73%]
+tests/test_phase2_s1_production.py::test_launcher_preflight_ok_matching_id PASSED [ 76%]
+tests/test_phase2_production.py::test_billing_rejects_double_gst PASSED  [ 80%]
+tests/test_phase2_production.py::test_primary_endpoint_forbids_answer_sites PASSED [ 84%]
+tests/test_phase2_production.py::test_stratified_sample_not_first_n PASSED [ 88%]
+tests/test_phase2_production.py::test_s1_dry_and_mock PASSED             [ 92%]
+tests/test_phase2_production.py::test_s2_units_distinct_and_tiny PASSED  [ 96%]
+tests/test_phase2_production.py::test_s4_curriculum_and_smoke PASSED     [100%]
+
+=============================== warnings summary ===============================
+tests/test_phase2_s1_production.py: 5 warnings
+tests/test_phase2_production.py: 5 warnings
+  /Users/adya/Projects/cr-phase1/.venv/lib/python3.11/site-packages/sklearn/neural_network/_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (200) reached and the optimization hasn't converged yet.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 26 passed, 10 warnings in 16.01s =======================

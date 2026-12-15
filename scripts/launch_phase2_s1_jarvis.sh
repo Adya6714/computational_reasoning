@@ -17,32 +17,46 @@ JL_BIN="${JL_BIN:-jl}"
 INSTANCE_ID="${INSTANCE_ID:-611230}"
 INSTANCE_ID_FILE="${INSTANCE_ID_FILE:-$ROOT/store/runs/phase2_s1_jl/instance_id.txt}"
 EXPECTED_INSTANCE_ID="${EXPECTED_INSTANCE_ID:-611230}"
+# Paused lineage (resume may replace ID): 610588→610732→611148→611170→611230
 GPU_SKU="${GPU_SKU:-A100}"
 GPU_LABEL="${GPU_LABEL:-A100}"
 JL_REPO="${JL_REPO:-/home/cr_a}"
 JL_PYTHON="${JL_PYTHON:-/home/cr_a/.venv/bin/python}"
 JL_HF_CACHE="${JL_HF_CACHE:-/home/.cache/huggingface/hub}"
-# Durable scientific + activation cache on /home (survives pause); /tmp only for logs/archives.
-JL_OUT="${JL_OUT:-/home/cr_a/phase2_s1/runs/s1}"
-JL_TMP="${JL_TMP:-/tmp/phase2_s1}"
 PINNED_IMPL_COMMIT="${PINNED_IMPL_COMMIT:-}"
-TMUX_SESSION="${TMUX_SESSION:-phase2_s1}"
-LOCAL_FETCH_DIR="${LOCAL_FETCH_DIR:-$ROOT/store/runs/phase2_s1_fetch}"
-STATE_LOCAL="${STATE_LOCAL:-$ROOT/store/runs/phase2_s1_jl}"
+DESIGN="${DESIGN:-pilot}"
+# Unique run id: prevents pilot/production cache contamination.
+RUN_ID="${RUN_ID:-${DESIGN}_${PINNED_IMPL_COMMIT:-nopin}}"
+# Durable scientific + activation cache on /home (survives pause); /tmp only for logs/archives.
+JL_OUT="${JL_OUT:-/home/cr_a/phase2_s1/runs/${RUN_ID}}"
+JL_TMP="${JL_TMP:-/tmp/phase2_s1/${RUN_ID}}"
+TMUX_SESSION="${TMUX_SESSION:-phase2_s1_${DESIGN}}"
+LOCAL_FETCH_DIR="${LOCAL_FETCH_DIR:-$ROOT/store/runs/phase2_s1_fetch/${RUN_ID}}"
+STATE_LOCAL="${STATE_LOCAL:-$ROOT/store/runs/phase2_s1_jl/${RUN_ID}}"
 WATCH_INTERVAL_SEC="${WATCH_INTERVAL_SEC:-30}"
 BUDGET_RUPEES="${BUDGET_RUPEES:-40}"
-RUPEES_PER_HOUR="${RUPEES_PER_HOUR:-84.24}"
+# Conservative A100 planning rate (storage/provisioning headroom). Settlement remains ₹84.24.
+RUPEES_PER_HOUR="${RUPEES_PER_HOUR:-99.40}"
+STORAGE_RUPEES_EST="${STORAGE_RUPEES_EST:-2}"
+PROVISIONING_RUPEES_EST="${PROVISIONING_RUPEES_EST:-1}"
 COLLECT_RESERVE_SEC="${COLLECT_RESERVE_SEC:-300}"
 ARCHIVE_NAME="phase2_s1_results.tar.gz"
 DIAG_NAME="phase2_s1_diagnostic.tar.gz"
 REMOTE_RUN_SCRIPT="scripts/remote_run_phase2_s1.sh"
 MIN_FREE_MARGIN_BYTES=$((50 * 1024 * 1024))
+MIN_REMOTE_HOME_FREE_BYTES="${MIN_REMOTE_HOME_FREE_BYTES:-$((5 * 1024 * 1024 * 1024))}"
+MIN_LOCAL_FREE_BYTES="${MIN_LOCAL_FREE_BYTES:-$((2 * 1024 * 1024 * 1024))}"
 DOWNLOAD_RETRIES="${DOWNLOAD_RETRIES:-3}"
 SESSION_STARTED_FILE="${SESSION_STARTED_FILE:-$STATE_LOCAL/session_started_unix.txt}"
 ALLOW_PHASE2_GPU_START="${ALLOW_PHASE2_GPU_START:-0}"
-DESIGN="${DESIGN:-pilot}"
+FORCE_NEW_SESSION="${FORCE_NEW_SESSION:-0}"
 CHECKPOINTS="${CHECKPOINTS:-SFT,DPO,RLVR,final}"
 MANIFEST_LOCAL="${MANIFEST_LOCAL:-$STATE_LOCAL/manifest.json}"
+EXPECTED_CACHE_ENTRIES="${EXPECTED_CACHE_ENTRIES:-72}"
+RESUME_OLD_ID=""
+EXPECTED_STORAGE_GB="${EXPECTED_STORAGE_GB:-350}"
+EXPECTED_REGION="${EXPECTED_REGION:-}"
+EXPECTED_INSTANCE_NAME="${EXPECTED_INSTANCE_NAME:-}"
 
 die() { echo "error: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing command: $1"; }
@@ -109,34 +123,54 @@ require_pinned_commit() {
 }
 
 local_disk_preflight() {
-  python3 - <<PY || die "local disk preflight failed (Mac must not download large caches)"
-import shutil
+  python3 - "$MIN_LOCAL_FREE_BYTES" <<'PY' || die "local disk preflight failed (Mac must not download large caches)"
+import shutil, sys
+need = int(sys.argv[1])
 free = shutil.disk_usage(".").free
-print(f"local_free_bytes={free}")
-# Refuse if under 1 GiB free — no large HF caches on Mac
-if free < 1 * 1024**3:
-    raise SystemExit(f"local free disk too low for even archive headroom: {free}")
+print(f"local_free_bytes={free} need={need}")
+if free < need:
+    raise SystemExit(f"local free disk too low: {free} < {need}")
 print("local_disk_preflight OK (no weight download on Mac)")
 PY
 }
 
+begin_session_clock() {
+  # Capture billing start once for this run dir. Do not overwrite on interrupted resume.
+  mkdir -p "$STATE_LOCAL"
+  if [[ -f "$SESSION_STARTED_FILE" ]]; then
+    echo "reusing session clock $(cat "$SESSION_STARTED_FILE") from $SESSION_STARTED_FILE"
+    return 0
+  fi
+  local started
+  started="$(date +%s)"
+  echo "$started" > "$SESSION_STARTED_FILE"
+  echo "billing start unix=$started (BEFORE resume) -> $SESSION_STARTED_FILE"
+}
+
 force_new_session_clock() {
   mkdir -p "$STATE_LOCAL"
-  date +%s > "$SESSION_STARTED_FILE"
-  rm -f "$STATE_LOCAL/global_deadline.json"
-  echo "session clock $(cat "$SESSION_STARTED_FILE")"
+  rm -f "$SESSION_STARTED_FILE" "$STATE_LOCAL/global_deadline.json"
+  begin_session_clock
+}
+
+prepare_session_clock() {
+  if [[ "$FORCE_NEW_SESSION" == "1" ]]; then
+    force_new_session_clock
+  else
+    begin_session_clock
+  fi
 }
 
 confirm_paused() {
   load_instance_id
-  local iid="$INSTANCE_ID"
-  jl_cmd list --json 2>/dev/null | python3 - "$iid" <<'PY' || die "could not confirm paused"
+  local list
+  list="$(jl_cmd list --json 2>&1)" || die "jl list failed after pause"
+  python3 - "$INSTANCE_ID" "$list" <<'PY' || die "instance not paused after jl pause"
 import json, sys
-iid = sys.argv[1]
-raw = sys.stdin.read()
-rows = json.loads(raw) if raw.strip().startswith("[") else json.loads(raw).get("instances") or json.loads(raw).get("data") or []
-if isinstance(rows, dict):
-    rows = rows.get("instances") or []
+iid = str(sys.argv[1])
+raw = sys.argv[2]
+data = json.loads(raw)
+rows = data if isinstance(data, list) else data.get("instances") or data.get("data") or [data]
 found = None
 for row in rows:
     if str(row.get("machine_id") or row.get("id") or "") == iid:
@@ -158,12 +192,185 @@ pause_instance() {
   confirm_paused
 }
 
+resolve_instance_row() {
+  # Args: iid gpu_sku -> prints JSON row or fails on 0/ambiguous matches.
+  local iid="$1" sku="$2"
+  local list
+  list="$(jl_cmd list --json 2>&1)" || die "jl list failed"
+  python3 - "$iid" "$sku" "$list" <<'PY'
+import json, sys
+iid, sku, raw = sys.argv[1], sys.argv[2], sys.argv[3]
+data = json.loads(raw)
+rows = data if isinstance(data, list) else data.get("instances") or data.get("data") or [data]
+hits = [r for r in rows if str(r.get("machine_id") or r.get("id") or "") == iid]
+if not hits:
+    raise SystemExit(f"instance {iid} missing from jl list")
+if len(hits) > 1:
+    raise SystemExit(f"ambiguous multiple matches for instance {iid}: n={len(hits)}")
+row = hits[0]
+print(json.dumps(row, sort_keys=True))
+PY
+}
+
+validate_running_instance() {
+  local iid="$1" old_id="$2"
+  local row st gpu storage name region
+  row="$(resolve_instance_row "$iid" "$GPU_SKU")"
+  st="$(python3 -c "import json,sys; r=json.loads(sys.argv[1]); print(str(r.get('status') or r.get('state') or '').lower())" "$row")"
+  gpu="$(python3 -c "import json,sys; r=json.loads(sys.argv[1]); print(str(r.get('gpu_type') or r.get('gpu') or r.get('gpu_sku') or ''))" "$row")"
+  storage="$(python3 -c "import json,sys; r=json.loads(sys.argv[1]); print(str(r.get('storage_gb') or r.get('disk') or r.get('storage') or ''))" "$row")"
+  name="$(python3 -c "import json,sys; r=json.loads(sys.argv[1]); print(str(r.get('name') or r.get('machine_name') or ''))" "$row")"
+  region="$(python3 -c "import json,sys; r=json.loads(sys.argv[1]); print(str(r.get('region') or r.get('zone') or ''))" "$row")"
+  echo "instance row id=$iid status=$st gpu=$gpu storage=$storage name=$name region=$region"
+  [[ "$st" == *run* ]] || die "instance $iid not Running (status=$st) — refusing to poll a paused/failed resume"
+  # GPU SKU must match request (case-insensitive substring: A100 / A100 40GB)
+  python3 - "$gpu" "$GPU_SKU" <<'PY' || die "GPU SKU mismatch"
+import sys
+got, want = sys.argv[1].upper(), sys.argv[2].upper()
+if want not in got and got not in want:
+    raise SystemExit(f"gpu mismatch got={got!r} want={want!r}")
+print("gpu_ok", got, want)
+PY
+  if [[ -n "$EXPECTED_STORAGE_GB" && -n "$storage" ]]; then
+    python3 - "$storage" "$EXPECTED_STORAGE_GB" <<'PY' || die "storage validation failed"
+import sys
+got, want = sys.argv[1], float(sys.argv[2])
+# accept numeric or strings like "350GB"
+digits="".join(ch for ch in got if ch.isdigit() or ch==".")
+if digits and abs(float(digits) - want) > 1.0:
+    raise SystemExit(f"storage mismatch got={got!r} want={want}")
+print("storage_ok", got, want)
+PY
+  fi
+  if [[ -n "$EXPECTED_INSTANCE_NAME" && -n "$name" && "$name" != "$EXPECTED_INSTANCE_NAME" ]]; then
+    die "instance name mismatch got=$name want=$EXPECTED_INSTANCE_NAME"
+  fi
+  if [[ -n "$EXPECTED_REGION" && -n "$region" && "$region" != "$EXPECTED_REGION" ]]; then
+    die "region mismatch got=$region want=$EXPECTED_REGION"
+  fi
+  # Distinguish expected resume replacement vs unrelated substitution:
+  # when ID changes, require resume JSON/warning evidence (RESUME_OLD_ID set).
+  if [[ -n "$old_id" && "$iid" != "$old_id" ]]; then
+    [[ -n "${RESUME_REBIND_EVIDENCE:-}" ]] || die \
+      "unrelated instance substitution $old_id -> $iid without resume rebind evidence"
+    echo "expected resume ID replacement: $old_id -> $iid"
+  fi
+}
+
+wait_remote_ready() {
+  # IMPORTANT: do not load_instance_id here — resume may have set INSTANCE_ID to the
+  # replacement ID in-memory before atomic persist; reloading would revert to the old paused ID.
+  local i st target="${INSTANCE_ID}"
+  [[ -n "$target" ]] || die "wait_remote_ready: empty INSTANCE_ID"
+  for i in $(seq 1 60); do
+    set +e
+    local row
+    row="$(resolve_instance_row "$target" "$GPU_SKU" 2>/dev/null)"
+    local rrc=$?
+    set -e
+    if [[ $rrc -ne 0 ]]; then
+      echo "waiting for instance list... ($i/60)"
+      sleep 2
+      continue
+    fi
+    st="$(python3 -c "import json,sys; r=json.loads(sys.argv[1]); print(str(r.get('status') or r.get('state') or '').lower())" "$row")"
+    if [[ "$st" == *pause* ]]; then
+      die "failed resume: instance $target still/again Paused while waiting (status=$st)"
+    fi
+    if [[ "$st" == *run* ]]; then
+      if jl_exec "$target" bash -lc 'echo READY_OK' 2>/dev/null | grep -q READY_OK; then
+        validate_running_instance "$target" "${RESUME_OLD_ID:-}"
+        echo "remote ready (instance $target gpu=$GPU_SKU)"
+        return 0
+      fi
+    fi
+    echo "waiting for remote readiness status=$st... ($i/60)"
+    sleep 2
+  done
+  die "remote instance $target not ready"
+}
+
 resume_instance() {
   require_gpu_gate
   load_instance_id
+  [[ -f "$SESSION_STARTED_FILE" ]] || die "session clock missing; call prepare_session_clock before resume"
+  RESUME_OLD_ID="$INSTANCE_ID"
+  RESUME_REBIND_EVIDENCE=""
+  echo "Resuming instance $INSTANCE_ID with GPU_SKU=$GPU_SKU (rate=$RUPEES_PER_HOUR planning)..."
+  local out new_id rc
+  set +e
+  # Proven CLI: jl resume <id> -g A100 -y --json
+  out="$(jl_cmd resume "$INSTANCE_ID" -g "$GPU_SKU" -y --json 2>&1)"
+  rc=$?
+  set -e
+  if [[ $rc -ne 0 ]]; then
+    echo "resume returned rc=$rc out=${out:0:400}"
+    # Hard fail flag (tests) or explicit error without machine_id → do not poll paused forever.
+    if [[ -f "${MOCK_JL_DIR:-/nonexistent}/fail_resume" ]] || \
+       echo "$out" | grep -qiE 'fail_resume|unable to resume|resume failed'; then
+      die "jl resume failed for $INSTANCE_ID (GPU_SKU=$GPU_SKU)"
+    fi
+    # Try list; if still paused under OLD id and no replacement → failed resume.
+    local list_out
+    list_out="$(jl_cmd list --json 2>&1)" || die "jl list failed after resume: $list_out"
+    python3 - "$INSTANCE_ID" "$list_out" "$GPU_SKU" <<'PY' || die "failed resume: instance still paused / not running"
+import json, sys
+old, raw, sku = sys.argv[1], sys.argv[2], sys.argv[3]
+data = json.loads(raw)
+rows = data if isinstance(data, list) else data.get("instances") or data.get("data") or [data]
+# Any Running row with matching GPU that is not old? Accept as replacement candidate.
+running = []
+for r in rows:
+    st = str(r.get("status") or r.get("state") or "").lower()
+    gpu = str(r.get("gpu_type") or r.get("gpu") or r.get("gpu_sku") or "").upper()
+    mid = str(r.get("machine_id") or r.get("id") or "")
+    if "run" in st and sku.upper() in gpu:
+        running.append(mid)
+old_row = next((r for r in rows if str(r.get("machine_id") or r.get("id") or "") == old), None)
+if old_row is not None:
+    st = str(old_row.get("status") or old_row.get("state") or "").lower()
+    if "pause" in st and not running:
+        raise SystemExit(f"old instance {old} still paused and no Running {sku} replacement")
+print("list_fallback_ok", running[:3])
+PY
+    out="$list_out"
+  fi
+  new_id="$(python3 - "$INSTANCE_ID" "$out" <<'PY'
+import json, re, sys
+old = str(sys.argv[1])
+raw = sys.argv[2]
+new = old
+try:
+    data = json.loads(raw)
+except Exception:
+    data = None
+if isinstance(data, dict):
+    mid = data.get("machine_id") or (data.get("instance") or {}).get("machine_id")
+    if mid is not None:
+        new = str(mid)
+m = re.search(r"Instance ID changed:\s*(\d+)\s*(?:->|\u2192)\s*(\d+)", raw)
+if m:
+    if m.group(1) == old:
+        new = m.group(2)
+    else:
+        raise SystemExit(
+            f"resume warning old id {m.group(1)} != resumed {old} (unrelated substitution)"
+        )
+print(new)
+PY
+)"
+  if echo "$out" | grep -q "Instance ID changed" || [[ "$new_id" != "$INSTANCE_ID" ]]; then
+    RESUME_REBIND_EVIDENCE="1"
+  else
+    RESUME_REBIND_EVIDENCE="same_id"
+  fi
+  # Do NOT persist old ID before resume. Validate Running+GPU first, then persist.
+  if [[ "$new_id" != "$INSTANCE_ID" ]]; then
+    echo "WARNING: instance ID changed $INSTANCE_ID -> $new_id (requested GPU_SKU=$GPU_SKU)"
+  fi
+  INSTANCE_ID="$new_id"
+  wait_remote_ready
   persist_instance_id "$INSTANCE_ID"
-  echo "Resuming instance $INSTANCE_ID (GPU_SKU=$GPU_SKU rate=$RUPEES_PER_HOUR)..."
-  jl_cmd resume "$INSTANCE_ID" -y || die "jl resume failed"
 }
 
 deploy_and_verify() {
@@ -263,20 +470,26 @@ write_remote_deadline() {
   local started budget
   [[ -f "$SESSION_STARTED_FILE" ]] || die "missing $SESSION_STARTED_FILE"
   started="$(tr -d '[:space:]' < "$SESSION_STARTED_FILE")"
-  budget="$(python3 -c "print(int(round(3600*float('$BUDGET_RUPEES')/float('$RUPEES_PER_HOUR'))))")"
+  # Budget wall-clock from conservative planning rate; storage/provisioning counted in total spend.
+  budget="$(python3 -c "print(int(round(3600*max(0.0, float('$BUDGET_RUPEES')-float('$STORAGE_RUPEES_EST')-float('$PROVISIONING_RUPEES_EST'))/float('$RUPEES_PER_HOUR'))))")"
   mkdir -p "$STATE_LOCAL"
-  python3 - "$STATE_LOCAL/global_deadline.json" "$started" "$budget" "$COLLECT_RESERVE_SEC" "$BUDGET_RUPEES" "$RUPEES_PER_HOUR" <<'PY'
+  python3 - "$STATE_LOCAL/global_deadline.json" "$started" "$budget" "$COLLECT_RESERVE_SEC" \
+    "$BUDGET_RUPEES" "$RUPEES_PER_HOUR" "$GPU_SKU" "$STORAGE_RUPEES_EST" "$PROVISIONING_RUPEES_EST" <<'PY'
 import json, sys
 from pathlib import Path
 path = Path(sys.argv[1])
 started = float(sys.argv[2]); budget = float(sys.argv[3]); reserve = float(sys.argv[4])
-rupees = float(sys.argv[5]); rate = float(sys.argv[6])
+rupees = float(sys.argv[5]); rate = float(sys.argv[6]); sku = sys.argv[7]
+storage = float(sys.argv[8]); prov = float(sys.argv[9])
 if path.is_file():
     d = json.loads(path.read_text())
+    # Never reset the same run's deadline/spend when resuming an interrupted run.
     if abs(float(d["started_unix"]) - started) < 0.5:
-        print(f"reusing {path}")
+        print(f"reusing deadline {path} started_unix={started}")
         raise SystemExit(0)
-    raise SystemExit("refusing to reset deadline")
+    raise SystemExit(
+        f"refusing to reset deadline: file started_unix={d['started_unix']} != clock {started}"
+    )
 session = started + budget
 payload = {
     "started_unix": started,
@@ -285,19 +498,15 @@ payload = {
     "session_budget_seconds": budget,
     "collect_reserve_seconds": reserve,
     "budget_rupees": rupees,
+    "rupees_per_hour_planning_conservative": rate,
     "rupees_per_hour_gst_inclusive": rate,
-    "gpu_sku": None,
+    "storage_rupees_est": storage,
+    "provisioning_rupees_est": prov,
+    "total_spend_ceiling_rupees": rupees,
+    "gpu_sku": sku,
 }
 path.write_text(json.dumps(payload, indent=2) + "\n")
-print(path, "inference_deadline_unix", payload["inference_deadline_unix"])
-PY
-  # Inject GPU SKU into deadline file
-  python3 - "$STATE_LOCAL/global_deadline.json" "$GPU_SKU" <<'PY'
-import json, sys
-from pathlib import Path
-p = Path(sys.argv[1])
-d = json.loads(p.read_text()); d["gpu_sku"] = sys.argv[2]
-p.write_text(json.dumps(d, indent=2) + "\n")
+print(path, "inference_deadline_unix", payload["inference_deadline_unix"], "budget_s", budget)
 PY
   jl_exec "$INSTANCE_ID" bash -lc "mkdir -p '$JL_OUT'"
   jl_upload "$INSTANCE_ID" "$STATE_LOCAL/global_deadline.json" "$JL_OUT/global_deadline.json"
@@ -321,6 +530,9 @@ start_remote_tmux() {
     export P1_HF_CACHE='$JL_HF_CACHE' PINNED_IMPL_COMMIT='$PINNED_IMPL_COMMIT'
     export BUDGET_RUPEES='$BUDGET_RUPEES' RUPEES_PER_HOUR='$RUPEES_PER_HOUR'
     export DESIGN='$DESIGN' CHECKPOINTS='$CHECKPOINTS' MANIFEST_REL=manifest.json
+    export EXPECTED_CACHE_ENTRIES='$EXPECTED_CACHE_ENTRIES'
+    export MIN_REMOTE_HOME_FREE_BYTES='$MIN_REMOTE_HOME_FREE_BYTES'
+    export RUN_ID='$RUN_ID'
     tmux new-session -d -s '$TMUX_SESSION' \"$JL_REPO/$REMOTE_RUN_SCRIPT\"
   "
   echo "started tmux session $TMUX_SESSION on $INSTANCE_ID"
@@ -442,14 +654,45 @@ PY
     gzip -t "$name"
     tar -tzf "$name" >/dev/null
     python3 - "$name" <<'PY'
-import tarfile, sys
-required = ["plan.json","summary.json","runtime_report.json","s1_production_summary.json","SHA256SUMS","cache/phase2_cache_meta.json"]
-with tarfile.open(sys.argv[1], "r:gz") as tf:
+import hashlib, tarfile, sys
+from pathlib import Path
+required = [
+  "plan.json","summary.json","runtime_report.json","s1_production_summary.json",
+  "SHA256SUMS","cache/phase2_cache_meta.json","activation_verify.json",
+]
+aname = sys.argv[1]
+with tarfile.open(aname, "r:gz") as tf:
     names = set(tf.getnames())
 missing = [r for r in required if r not in names and "./"+r not in names]
 if missing:
     raise SystemExit("archive missing: " + ",".join(missing))
-print("required scientific members OK")
+# Verify scientific SHA256SUMS inside the archive against member bytes.
+import io, tempfile, os
+with tarfile.open(aname, "r:gz") as tf:
+    sums_m = tf.getmember("SHA256SUMS") if "SHA256SUMS" in names else tf.getmember("./SHA256SUMS")
+    sums_f = tf.extractfile(sums_m)
+    assert sums_f is not None
+    lines = sums_f.read().decode().splitlines()
+    bad = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        digest, rel = parts[0], parts[-1]
+        if rel in ("SHA256SUMS", "./SHA256SUMS"):
+            continue
+        key = rel if rel in names else ("./"+rel if "./"+rel in names else None)
+        if key is None:
+            bad.append("missing:"+rel)
+            continue
+        bio = tf.extractfile(tf.getmember(key))
+        assert bio is not None
+        got = hashlib.sha256(bio.read()).hexdigest()
+        if got != digest:
+            bad.append("mismatch:"+rel)
+    if bad:
+        raise SystemExit("inner SHA256SUMS failed: " + ",".join(bad[:12]))
+print("required scientific members OK; inner SHA256SUMS verified")
 PY
   )
 }
@@ -544,13 +787,16 @@ cmd_start() {
   require_gpu_gate
   local_disk_preflight
   need "$JL_BIN"
-  force_new_session_clock
+  mkdir -p "$STATE_LOCAL" "$LOCAL_FETCH_DIR"
+  # Refuse contamination: unique JL_OUT must not already be READY unless resume.
+  prepare_session_clock
   resume_instance
   deploy_and_verify
   upload_inputs_and_runner
   write_remote_deadline
   start_remote_tmux
   echo "Pilot started. Watch: $0 watch"
+  echo "RUN_ID=$RUN_ID JL_OUT=$JL_OUT INSTANCE_ID=$INSTANCE_ID GPU_SKU=$GPU_SKU"
 }
 
 cmd_watch_until_terminal() {
@@ -569,7 +815,8 @@ cmd_start_and_watch() {
   require_gpu_gate
   local_disk_preflight
   need "$JL_BIN"
-  force_new_session_clock
+  mkdir -p "$STATE_LOCAL" "$LOCAL_FETCH_DIR"
+  prepare_session_clock
   resume_instance
   deploy_and_verify
   upload_inputs_and_runner
@@ -618,19 +865,22 @@ Phase 2 S1 JarvisLabs launcher
 
   export PINNED_IMPL_COMMIT=<sha>
   export ALLOW_PHASE2_GPU_START=1   # required for start*
-  export GPU_SKU=A100 RUPEES_PER_HOUR=84.24 BUDGET_RUPEES=40
+  export GPU_SKU=A100 RUPEES_PER_HOUR=99.40 BUDGET_RUPEES=40
+  export RUN_ID=pilot_<sha7>   # unique; prevents cache contamination
+  export FORCE_NEW_SESSION=1   # only when intentionally starting a new billing clock
 
   $0 status
   $0 dry-run-local
   $0 preflight-check
-  $0 start-and-watch    # gated; resumes GPU — PI only
+  $0 start-and-watch    # gated; jl resume OLD -g GPU_SKU; rebind ID; watch; fetch; pause
   $0 start
   $0 watch
-  $0 fetch-results      # verify archive then jl pause
+  $0 fetch-results      # verify archive + inner SHA256SUMS then jl pause
   $0 preserve-failure
 
-Default instance: $EXPECTED_INSTANCE_ID (paused; do not resume without PI gate)
+Default paused seed ID: $EXPECTED_INSTANCE_ID (lineage …→611230)
 Durable remote out: $JL_OUT
+Planning rate default: ₹99.40/h (conservative); collection reserve ${COLLECT_RESERVE_SEC}s
 EOF
 }
 

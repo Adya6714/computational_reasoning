@@ -122,6 +122,19 @@ def s1_build_manifest(
     )
 
 
+@app.command("s1-preflight-checkpoints")
+def s1_preflight_checkpoints(
+    checkpoints: Annotated[str, typer.Option("--checkpoints")] = "SFT,DPO,RLVR,final",
+    manifest: Annotated[Optional[Path], typer.Option("--manifest")] = None,
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s1/preflight_checkpoints.json"),
+) -> None:
+    """Offline validate every requested checkpoint (revision, shards, tok, sites)."""
+    from rc.exp.phase2.s1_preflight import preflight_checkpoints
+
+    ckpts = [c.strip() for c in checkpoints.split(",") if c.strip()]
+    _echo(preflight_checkpoints(ckpts, manifest_path=manifest, out_path=out))
+
+
 @app.command("s1-production-extract")
 def s1_production_extract(
     manifest: Annotated[Path, typer.Option("--manifest")],
@@ -132,6 +145,7 @@ def s1_production_extract(
     layers: Annotated[str, typer.Option("--layers")] = "",
     resume: Annotated[bool, typer.Option("--resume/--no-resume")] = True,
     budget_rupees: Annotated[float, typer.Option("--budget-rupees")] = 250.0,
+    deadline: Annotated[Optional[Path], typer.Option("--deadline")] = None,
 ) -> None:
     """Real production extract: offline pins, mandatory manifest, no empty fallback."""
     ckpts = tuple(c.strip() for c in checkpoints.split(",") if c.strip())
@@ -152,6 +166,7 @@ def s1_production_extract(
         manifest_path=manifest,
         device=device,
         site_keys=PRIMARY_SITE_KEYS,
+        deadline_path=deadline,
     )
     _echo(s1_runner.run_production_extract(cfg))
 
@@ -205,17 +220,35 @@ def s1_production_plumbing(
         site_keys=PRIMARY_SITE_KEYS,
     )
     result = s1_runner.run_production_extract(cfg, loader=_tiny_loader)
-    # Probe fit on plumbing cache
-    probes = s1_runner.fit_probes_from_cache(
-        cache_dir=out / "cache",
-        manifest_path=man_path,
-        out_dir=out / "probes",
+    from rc.exp.phase2.s1_verify import run_probe_plumbing, verify_activation_cache
+
+    expected = len(man.items) * 2  # SFT+DPO
+    # Place manifest at run root for archive verify
+    import shutil
+
+    shutil.copy(man_path, out / "manifest.json")
+    probes = run_probe_plumbing(
+        run_dir=out,
+        manifest_path=out / "manifest.json",
         checkpoint="SFT",
         layer=0,
         site="use",
+        min_families_for_estimate=2,
     )
-    archive = s1_runner.collect_scientific_archive(out)
-    _echo({"extract": result, "probes": probes, "archive": archive})
+    acts = verify_activation_cache(
+        out,
+        manifest_path=out / "manifest.json",
+        checkpoints=("SFT", "DPO"),
+        layers=(0, 1),
+        expected_entries=expected,
+    )
+    archive = s1_runner.collect_scientific_archive(
+        out,
+        manifest_path=out / "manifest.json",
+        checkpoints=("SFT", "DPO"),
+        expected_entries=expected,
+    )
+    _echo({"extract": result, "probes": probes, "activations": acts, "archive": archive})
 
 
 @app.command("s1-fit-probes")
@@ -239,11 +272,63 @@ def s1_fit_probes(
     )
 
 
+@app.command("s1-verify-activations")
+def s1_verify_activations(
+    run_dir: Annotated[Path, typer.Option("--run-dir")],
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    checkpoints: Annotated[str, typer.Option("--checkpoints")] = "SFT,DPO,RLVR,final",
+    expected_entries: Annotated[int, typer.Option("--expected-entries")] = 72,
+) -> None:
+    from rc.exp.phase2.s1_verify import verify_activation_cache
+
+    ckpts = [c.strip() for c in checkpoints.split(",") if c.strip()]
+    _echo(
+        verify_activation_cache(
+            run_dir,
+            manifest_path=manifest,
+            checkpoints=ckpts,
+            expected_entries=expected_entries,
+        )
+    )
+
+
+@app.command("s1-probe-plumbing")
+def s1_probe_plumbing(
+    run_dir: Annotated[Path, typer.Option("--run-dir")],
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    checkpoint: Annotated[str, typer.Option("--checkpoint")] = "SFT",
+    layer: Annotated[int, typer.Option("--layer")] = 0,
+    site: Annotated[str, typer.Option("--site")] = "use",
+) -> None:
+    from rc.exp.phase2.s1_verify import run_probe_plumbing
+
+    _echo(
+        run_probe_plumbing(
+            run_dir=run_dir,
+            manifest_path=manifest,
+            checkpoint=checkpoint,
+            layer=layer,
+            site=site,
+        )
+    )
+
+
 @app.command("s1-archive")
 def s1_archive(
     run_dir: Annotated[Path, typer.Option("--run-dir")],
+    manifest: Annotated[Optional[Path], typer.Option("--manifest")] = None,
+    checkpoints: Annotated[str, typer.Option("--checkpoints")] = "SFT,DPO,RLVR,final",
+    expected_entries: Annotated[Optional[int], typer.Option("--expected-entries")] = None,
 ) -> None:
-    _echo(s1_runner.collect_scientific_archive(run_dir))
+    ckpts = tuple(c.strip() for c in checkpoints.split(",") if c.strip())
+    _echo(
+        s1_runner.collect_scientific_archive(
+            run_dir,
+            manifest_path=manifest,
+            checkpoints=ckpts,
+            expected_entries=expected_entries,
+        )
+    )
 
 
 @app.command("s2-dry-run")

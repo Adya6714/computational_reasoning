@@ -5,13 +5,15 @@ set -euo pipefail
 
 REPO="${P1_REPO:-/home/cr_a}"
 PYTHON="${P1_PYTHON:-/home/cr_a/.venv/bin/python}"
-OUT="${P1_OUT:-/home/cr_a/phase2_s1/runs/s1}"
+OUT="${P1_OUT:-/home/cr_a/phase2_s1/runs/pilot}"
 TMP="${P1_TMP:-/tmp/phase2_s1}"
 HF_CACHE="${P1_HF_CACHE:-/home/.cache/huggingface/hub}"
 MANIFEST_REL="${MANIFEST_REL:-manifest.json}"
 CHECKPOINTS="${CHECKPOINTS:-SFT,DPO,RLVR,final}"
 BUDGET="${BUDGET_RUPEES:-40}"
 DESIGN="${DESIGN:-pilot}"
+EXPECTED_CACHE_ENTRIES="${EXPECTED_CACHE_ENTRIES:-72}"
+MIN_REMOTE_HOME_FREE_BYTES="${MIN_REMOTE_HOME_FREE_BYTES:-$((5 * 1024 * 1024 * 1024))}"
 STATE="${OUT}/STATE"
 LOG="${TMP}/logs"
 
@@ -45,8 +47,13 @@ fail() {
 
 mark "RUNNING"
 
+# Contamination: do not overwrite a finished scientific run in this OUT dir.
+if [[ -f "$STATE/READY" && "${ALLOW_OVERWRITE_READY:-0}" != "1" ]]; then
+  fail "refusing to overwrite finished run at $OUT (STATE/READY exists); use unique RUN_ID"
+fi
+
 mark "deps"
-"$PYTHON" - <<'PY' || fail "dependency preflight failed"
+"$PYTHON" - <<PY || fail "dependency / disk preflight failed"
 import importlib, shutil, sys
 from pathlib import Path
 print("interpreter", sys.executable)
@@ -58,45 +65,43 @@ for name in ("zstandard", "typer", "pandas", "numpy", "yaml", "torch", "transfor
         missing.append(f"{name}: {exc}")
 if missing:
     raise SystemExit("; ".join(missing))
-for label, path in (("/tmp", Path("/tmp")), ("/home", Path("/home"))):
+need_home = int("${MIN_REMOTE_HOME_FREE_BYTES}")
+for label, path, need in (
+    ("/tmp", Path("/tmp"), 2 * 1024**3),
+    ("/home", Path("/home"), need_home),
+):
     free = shutil.disk_usage(path).free
-    print(label, "free_bytes", free)
-    if free < 5 * 1024**3:
-        raise SystemExit(f"{label} free disk too low: {free}")
+    print(label, "free_bytes", free, "need", need)
+    if free < need:
+        raise SystemExit(f"{label} free disk too low: {free} < {need}")
 print("deps OK")
 PY
 mark "deps.done"
 
-mark "offline_snapshot"
-"$PYTHON" - <<'PY' || fail "offline snapshot / tokenizer / arch check failed"
-from rc.exp.phase2.checkpoints import CHECKPOINT_PINS, assert_pins_match_backend
-from rc.exp.phase1.snapshot_resolve import resolve_model_yaml_snapshot
-from transformers import AutoConfig, AutoTokenizer
+MANIFEST="$OUT/$MANIFEST_REL"
+[[ -f "$MANIFEST" ]] || fail "missing manifest $MANIFEST"
 
-pins = assert_pins_match_backend()
-print("pins", pins)
-spec = CHECKPOINT_PINS["SFT"]
-snap = resolve_model_yaml_snapshot(spec["model"], allow_download=False)
-tok = AutoTokenizer.from_pretrained(str(snap), local_files_only=True)
-cfg = AutoConfig.from_pretrained(str(snap), local_files_only=True)
-assert tok is not None and int(cfg.num_hidden_layers) >= 1 and int(cfg.hidden_size) >= 1
-print("snapshot_ok", snap, "layers", cfg.num_hidden_layers, "d", cfg.hidden_size)
-PY
-mark "offline_snapshot.done"
+mark "offline_all_checkpoints"
+"$PYTHON" -m rc phase2 s1-preflight-checkpoints \
+  --checkpoints "$CHECKPOINTS" \
+  --manifest "$MANIFEST" \
+  --out "$OUT/preflight_checkpoints.json" \
+  || fail "all-checkpoint offline preflight failed"
+mark "offline_all_checkpoints.done"
 
 if [[ -f "$OUT/global_deadline.json" ]]; then
-  "$PYTHON" - <<PY || fail "past inference deadline"
+  "$PYTHON" - <<PY || fail "past inference deadline before extract"
 import json, time
 d = json.load(open("$OUT/global_deadline.json"))
 remain = d["inference_deadline_unix"] - time.time()
 print("inference_remaining_s", int(remain))
+print("planning_rate", d.get("rupees_per_hour_planning_conservative") or d.get("rupees_per_hour_gst_inclusive"))
+print("storage_rupees_est", d.get("storage_rupees_est"))
+print("provisioning_rupees_est", d.get("provisioning_rupees_est"))
 if remain < 60:
     raise SystemExit("inference deadline exhausted")
 PY
 fi
-
-MANIFEST="$OUT/$MANIFEST_REL"
-[[ -f "$MANIFEST" ]] || fail "missing manifest $MANIFEST"
 
 mark "extract"
 "$PYTHON" -m rc phase2 s1-production-extract \
@@ -106,11 +111,36 @@ mark "extract"
   --design "$DESIGN" \
   --checkpoints "$CHECKPOINTS" \
   --budget-rupees "$BUDGET" \
+  --deadline "$OUT/global_deadline.json" \
   --resume || fail "s1-production-extract failed"
 mark "extract.done"
 
+mark "probe_plumbing"
+"$PYTHON" -m rc phase2 s1-probe-plumbing \
+  --run-dir "$OUT" \
+  --manifest "$MANIFEST" \
+  --checkpoint SFT \
+  --layer 0 \
+  --site use \
+  || fail "probe plumbing failed"
+mark "probe_plumbing.done"
+
+mark "activation_verify"
+"$PYTHON" -m rc phase2 s1-verify-activations \
+  --run-dir "$OUT" \
+  --manifest "$MANIFEST" \
+  --checkpoints "$CHECKPOINTS" \
+  --expected-entries "$EXPECTED_CACHE_ENTRIES" \
+  || fail "activation archive verification failed (need all expected entries)"
+mark "activation_verify.done"
+
 mark "archive_verify"
-"$PYTHON" -m rc phase2 s1-archive --run-dir "$OUT" || fail "archive verify failed"
+"$PYTHON" -m rc phase2 s1-archive \
+  --run-dir "$OUT" \
+  --manifest "$MANIFEST" \
+  --checkpoints "$CHECKPOINTS" \
+  --expected-entries "$EXPECTED_CACHE_ENTRIES" \
+  || fail "archive verify failed"
 mark "archive_verify.done"
 
 mark "READY"

@@ -57,6 +57,8 @@ class S1Config:
     manifest_path: Path | None = None
     device: str = "cuda"
     site_keys: tuple[str, ...] = PRIMARY_SITE_KEYS
+    deadline_path: Path | None = None  # global_deadline.json; enforced mid-run
+    refuse_nonempty_out: bool = True  # prevent overwriting existing scientific caches
 
 
 def _write_atomic_json(path: Path, payload: Mapping[str, Any]) -> None:
@@ -345,6 +347,27 @@ def run_production_extract(
     pins = assert_pins_match_backend()
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
 
+    # Contamination guard: do not overwrite a finished scientific run.
+    if cfg.refuse_nonempty_out and not cfg.resume:
+        ready = cfg.out_dir / "STATE" / "READY"
+        if ready.is_file():
+            raise RuntimeError(f"refusing to overwrite finished run at {cfg.out_dir}")
+    cache_meta_existing = cfg.out_dir / "cache" / "phase2_cache_meta.json"
+    if (
+        cfg.refuse_nonempty_out
+        and cache_meta_existing.is_file()
+        and not cfg.resume
+    ):
+        raise RuntimeError(
+            f"existing activation cache at {cache_meta_existing}; "
+            "use a unique run directory or --resume"
+        )
+
+    from rc.exp.phase2.s1_verify import check_deadline
+
+    deadline = cfg.deadline_path or (cfg.out_dir / "global_deadline.json")
+    check_deadline(deadline, where="extract_start")
+
     cache_root = cfg.out_dir / "cache"
     # Durable cache lives under run dir (not ephemeral /tmp alone).
     cache = ActivationCache(cache_root)
@@ -390,6 +413,7 @@ def run_production_extract(
     _write_atomic_json(cfg.out_dir / "plan.json", plan)
 
     for ck in cfg.checkpoints:
+        check_deadline(deadline, where=f"before_checkpoint:{ck}")
         if ck not in CHECKPOINT_PINS:
             raise RuntimeError(f"unknown checkpoint pin {ck!r}")
         spec = CHECKPOINT_PINS[ck]
@@ -412,7 +436,9 @@ def run_production_extract(
             raise RuntimeError(f"no valid layers for {ck} (n_layers={n_layers})")
 
         ck_ops = 0
-        for it in man.items:
+        for item_i, it in enumerate(man.items):
+            if item_i % 4 == 0:
+                check_deadline(deadline, where=f"item_loop:{ck}:{item_i}")
             aligned = align_manifest_item(loaded.tok, it)
             assert_no_answer_leakage(aligned.positions, site_keys)
             missing = [k for k in site_keys if k not in aligned.positions]
@@ -622,8 +648,16 @@ def fit_probes_from_cache(
     return payload
 
 
-def collect_scientific_archive(run_dir: Path) -> dict[str, Any]:
-    """Verify required members and rewrite SHA256SUMS for scientific archive."""
+def collect_scientific_archive(
+    run_dir: Path,
+    *,
+    manifest_path: Path | None = None,
+    checkpoints: Sequence[str] | None = None,
+    expected_entries: int | None = None,
+) -> dict[str, Any]:
+    """Verify required members, full activation cache, and rewrite SHA256SUMS."""
+    from rc.exp.phase2.s1_verify import verify_activation_cache, verify_local_sha256sums
+
     required = (
         "plan.json",
         "summary.json",
@@ -634,20 +668,34 @@ def collect_scientific_archive(run_dir: Path) -> dict[str, Any]:
     missing = [n for n in required if not (run_dir / n).is_file()]
     if missing:
         raise RuntimeError(f"archive verification failed; missing: {missing}")
-    # Cache meta required for durable activations
     cache_meta = run_dir / "cache" / "phase2_cache_meta.json"
     if not cache_meta.is_file():
         raise RuntimeError("missing durable activation cache meta")
+
+    man_path = manifest_path or (run_dir / "manifest.json")
+    ckpts = tuple(checkpoints or ("SFT", "DPO", "RLVR", "final"))
+    act = None
+    if man_path.is_file():
+        act = verify_activation_cache(
+            run_dir,
+            manifest_path=man_path,
+            checkpoints=ckpts,
+            expected_entries=expected_entries,
+        )
+
+    # Refresh sums then verify them
+    dummy = {"archive_verify": True}
+    _finish(run_dir, dummy)
+    sums_ok = verify_local_sha256sums(run_dir)
     payload = {
         "run_dir": str(run_dir),
         "verified": True,
         "required": list(required),
         "cache_meta": True,
+        "activation_verify": act,
+        "sha256sums": sums_ok,
         "git_commit": git_commit(),
     }
-    # Refresh sums
-    dummy = {"archive_verify": True}
-    _finish(run_dir, dummy)
     _write_atomic_json(run_dir / "archive_verify.json", payload)
     return payload
 
