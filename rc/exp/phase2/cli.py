@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Optional
 
 import typer
 
 from rc.exp.phase2 import billing, s1_runner, s2_runner, s3_contrasts, s4_organism
 from rc.exp.phase2 import checkpoints as ck
 from rc.exp.phase2 import common as p2common
+from rc.exp.phase2 import s1_manifest
 from rc.exp.phase2 import storage_estimate as est
 from rc.exp.phase2 import trajectories as traj
 from rc.exp.phase2.panel_trajectories import reconstruct_all, write_reconstruction
 from rc.exp.phase2.s1_endpoints import primary_endpoint_spec
+from rc.exp.phase2.s1_runner import PRODUCTION_LAYERS, PRIMARY_SITE_KEYS
 
 app = typer.Typer(no_args_is_help=True, help="Phase 2: S1–S4 runners + S7 design (no GPU).")
 
@@ -93,6 +95,157 @@ def s1_mock_tiny(
     _echo(s1_runner.run_mock_tiny_e2e(cfg))
 
 
+@app.command("s1-build-manifest")
+def s1_build_manifest(
+    source: Annotated[str, typer.Option("--source")] = "counterfactual",
+    design: Annotated[str, typer.Option("--design")] = "pilot",
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s1/manifest.json"),
+    max_items: Annotated[Optional[int], typer.Option("--max-items")] = None,
+) -> None:
+    """Build mandatory production manifest with dataset fingerprints."""
+    if source == "val_c":
+        man = s1_manifest.build_val_c_stub_manifest()
+        s1_manifest.write_manifest(man, out)
+        _echo({"wrote": str(out), "status": "PROPOSED_STUB", "n_items": 0, "note": "extract refused until freeze"})
+        return
+    man = s1_manifest.build_manifest(source, design=design, max_items=max_items)
+    s1_manifest.write_manifest(man, out)
+    _echo(
+        {
+            "wrote": str(out),
+            "source": man.source,
+            "design": man.design,
+            "n_items": len(man.items),
+            "n_pairs": man.n_pairs,
+            "fingerprints": man.fingerprints,
+        }
+    )
+
+
+@app.command("s1-production-extract")
+def s1_production_extract(
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s1_prod"),
+    device: Annotated[str, typer.Option("--device")] = "cuda",
+    design: Annotated[str, typer.Option("--design")] = "pilot",
+    checkpoints: Annotated[str, typer.Option("--checkpoints")] = "SFT,DPO,RLVR,final",
+    layers: Annotated[str, typer.Option("--layers")] = "",
+    resume: Annotated[bool, typer.Option("--resume/--no-resume")] = True,
+    budget_rupees: Annotated[float, typer.Option("--budget-rupees")] = 250.0,
+) -> None:
+    """Real production extract: offline pins, mandatory manifest, no empty fallback."""
+    ckpts = tuple(c.strip() for c in checkpoints.split(",") if c.strip())
+    layer_t = (
+        tuple(int(x) for x in layers.split(",") if x.strip())
+        if layers.strip()
+        else PRODUCTION_LAYERS
+    )
+    cfg = s1_runner.S1Config(
+        out_dir=out,
+        mode="production",
+        design=design,
+        checkpoints=ckpts,
+        layers=layer_t,
+        resume=resume,
+        allow_download=False,
+        budget_rupees=budget_rupees,
+        manifest_path=manifest,
+        device=device,
+        site_keys=PRIMARY_SITE_KEYS,
+    )
+    _echo(s1_runner.run_production_extract(cfg))
+
+
+@app.command("s1-production-plumbing")
+def s1_production_plumbing(
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s1_plumbing"),
+    design: Annotated[str, typer.Option("--design")] = "pilot",
+) -> None:
+    """CPU tiny-model end-to-end through the production path (injected loader). Not scientific."""
+    from rc.exp.phase1.tiny import qwen3_tiny
+
+    man_path = out / "manifest.json"
+    man = s1_manifest.build_counterfactual_manifest(design=design)
+    # Shrink for CPU plumbing: first 4 pairs (8 items)
+    keep_pairs = sorted({m.pair_id for m in man.items})[:4]
+    man.items = [m for m in man.items if m.pair_id in keep_pairs]
+    man.n_pairs = len(keep_pairs)
+    man.notes["plumbing_subset_pairs"] = keep_pairs
+    # Re-fingerprint after subset
+    import hashlib
+    from dataclasses import asdict
+
+    canon = json.dumps(
+        [asdict(m) for m in sorted(man.items, key=lambda x: x.item_id)],
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    man.fingerprints["counterfactual_items_sha256"] = hashlib.sha256(canon.encode()).hexdigest()
+    s1_manifest.write_manifest(man, man_path)
+
+    loaded_holder: dict = {}
+
+    def _tiny_loader(model_name: str, *, device: str = "cpu"):
+        # Ignore pin name; one tiny stand-in for plumbing only.
+        if "tiny" not in loaded_holder:
+            loaded_holder["tiny"] = qwen3_tiny(n_layers=2, d_model=32, n_heads=4, n_kv=2, seed=0)
+        return loaded_holder["tiny"]
+
+    cfg = s1_runner.S1Config(
+        out_dir=out,
+        mode="production_plumbing",
+        design=design,
+        checkpoints=("SFT", "DPO"),  # two pins for load/release plumbing
+        layers=(0, 1),
+        resume=True,
+        allow_download=False,
+        budget_rupees=40.0,
+        manifest_path=man_path,
+        device="cpu",
+        site_keys=PRIMARY_SITE_KEYS,
+    )
+    result = s1_runner.run_production_extract(cfg, loader=_tiny_loader)
+    # Probe fit on plumbing cache
+    probes = s1_runner.fit_probes_from_cache(
+        cache_dir=out / "cache",
+        manifest_path=man_path,
+        out_dir=out / "probes",
+        checkpoint="SFT",
+        layer=0,
+        site="use",
+    )
+    archive = s1_runner.collect_scientific_archive(out)
+    _echo({"extract": result, "probes": probes, "archive": archive})
+
+
+@app.command("s1-fit-probes")
+def s1_fit_probes(
+    cache: Annotated[Path, typer.Option("--cache")],
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s1_probes"),
+    checkpoint: Annotated[str, typer.Option("--checkpoint")] = "SFT",
+    layer: Annotated[int, typer.Option("--layer")] = 16,
+    site: Annotated[str, typer.Option("--site")] = "use",
+) -> None:
+    _echo(
+        s1_runner.fit_probes_from_cache(
+            cache_dir=cache,
+            manifest_path=manifest,
+            out_dir=out,
+            checkpoint=checkpoint,
+            layer=layer,
+            site=site,
+        )
+    )
+
+
+@app.command("s1-archive")
+def s1_archive(
+    run_dir: Annotated[Path, typer.Option("--run-dir")],
+) -> None:
+    _echo(s1_runner.collect_scientific_archive(run_dir))
+
+
 @app.command("s2-dry-run")
 def s2_dry_run(
     out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s2_dry"),
@@ -116,6 +269,28 @@ def s3_dry_run(
     _echo(s3_contrasts.dry_run_with_contrasts(n_items=n_items, out_dir=out))
 
 
+@app.command("s3-compare-caches")
+def s3_compare_caches(
+    cache: Annotated[Path, typer.Option("--cache")],
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s3_compare"),
+    checkpoint_a: Annotated[str, typer.Option("--checkpoint-a")] = "SFT",
+    checkpoint_b: Annotated[str, typer.Option("--checkpoint-b")] = "final",
+    layer: Annotated[int, typer.Option("--layer")] = 16,
+    site: Annotated[str, typer.Option("--site")] = "use",
+) -> None:
+    """Compare real S1 caches; refuses missing revision/family/site metadata."""
+    _echo(
+        s3_contrasts.compare_s1_caches(
+            cache,
+            checkpoint_a=checkpoint_a,
+            checkpoint_b=checkpoint_b,
+            layer=layer,
+            site=site,
+            out_dir=out,
+        )
+    )
+
+
 @app.command("s4-smoke")
 def s4_smoke(
     out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s4_smoke"),
@@ -136,31 +311,59 @@ def val_c_plan() -> None:
         {
             "name": "Phase-2 Val-C",
             "status": "PROPOSED",
+            "spec": "research/phase2/S1_PRODUCTION_SPEC.md",
             "requirements": [
                 "family-disjoint from historical 320, Panel A, Panel B, sealed E2 test",
                 "lock mechanistic predictions before inspecting Val-C outcomes",
                 "immutable discovery/evaluation SHA256 manifest",
             ],
+            "feasibility": {
+                "n_items": "120-200",
+                "matched_pairs": ">=40",
+                "n_families_target": 30,
+                "precision_note": "clustered SE ~0.09 at p=0.7 with n_families=30",
+            },
             "claim_boundary": "Panel A/B already seen — not fresh confirmation",
+            "do_not_generate_or_inspect_outcomes": True,
         }
     )
 
 
 @app.command("commands")
 def commands_cmd() -> None:
-    """Exact per-study commands (CPU / dry)."""
+    """Exact per-study commands (CPU / production / dry)."""
     _echo(
         {
+            "S1_production_pilot": [
+                "uv run rc phase2 s1-build-manifest --source counterfactual --design pilot --out store/runs/phase2_s1_pilot/manifest.json",
+                "PINNED_IMPL_COMMIT=<sha> GPU_SKU=A100 RUPEES_PER_HOUR=84.24 BUDGET_RUPEES=40 ./scripts/launch_phase2_s1_jarvis.sh start-and-watch",
+                "./scripts/launch_phase2_s1_jarvis.sh watch",
+                "./scripts/launch_phase2_s1_jarvis.sh fetch-results",
+            ],
+            "S1_local_plumbing": [
+                "uv run rc phase2 s1-production-plumbing --out store/runs/phase2_s1_plumbing",
+            ],
             "S1": [
                 "uv run rc phase2 reconstruct-trajectories",
                 "uv run rc phase2 s1-endpoint",
                 "uv run rc phase2 s1-dry-run --design pilot",
                 "uv run rc phase2 s1-mock-tiny",
-                "./scripts/launch_phase2_s1_jarvis.sh status   # never starts GPU without PINNED_IMPL_COMMIT + explicit start",
+                "uv run rc phase2 s1-build-manifest --source counterfactual --design pilot",
+                "uv run rc phase2 s1-production-extract --manifest PATH --out PATH --device cuda",
             ],
-            "S2": ["uv run rc phase2 s2-dry-run", "uv run rc phase2 s2-mock-tiny"],
-            "S3": ["uv run rc phase2 s3-dry-run"],
+            "S2": [
+                "uv run rc phase2 s2-dry-run",
+                "uv run rc phase2 s2-mock-tiny",
+            ],
+            "S3": [
+                "uv run rc phase2 s3-dry-run",
+                "uv run rc phase2 s3-compare-caches --cache store/runs/phase2_s1_prod/cache",
+            ],
             "S4": ["uv run rc phase2 s4-smoke --steps 20"],
             "ops": ["uv run rc phase2 billing", "uv run rc phase2 estimate all", "uv run rc phase2 pins"],
+            "site_layer_policy": {
+                "sites": list(PRIMARY_SITE_KEYS),
+                "layers": list(PRODUCTION_LAYERS),
+            },
         }
     )

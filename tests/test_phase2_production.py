@@ -60,6 +60,8 @@ def test_s2_units_distinct_and_tiny(tmp_path: Path):
     assert tiny["instrumentation"]["sham"]["ok"] is True
     assert tiny["instrumentation"]["patch"]["ok"] is True
     assert tiny["e2_engine_import_ok"] is True
+    assert tiny["e2_engine_sweep_wired"] is True
+    assert tiny["score_real_logits"]["endpoint"] == "primary"
 
 
 def test_s4_curriculum_and_smoke(tmp_path: Path):
