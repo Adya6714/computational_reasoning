@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cr.cm.functional_transfer.v0",
+  "title": "Functional computational transfer (shared CR ↔ Cognitive Machina)",
+  "type": "object",
+  "required": ["schema", "donor", "receiver", "state_label", "donor_operation", "receiver_operation", "controls", "endpoints"],
+  "properties": {
+    "schema": { "const": "cr.cm.functional_transfer.v0" },
+    "donor": {
+      "type": "object",
+      "required": ["model_id", "revision", "site", "layer"],
+      "properties": {
+        "model_id": { "type": "string" },
+        "revision": { "type": "string", "minLength": 40, "maxLength": 40 },
+        "site": { "type": "string" },
+        "layer": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "receiver": {
+      "type": "object",
+      "required": ["model_id", "revision", "site", "layer"],
+      "properties": {
+        "model_id": { "type": "string" },
+        "revision": { "type": "string", "minLength": 40, "maxLength": 40 },
+        "site": { "type": "string" },
+        "layer": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "state_label": { "type": "string" },
+    "donor_operation": { "type": "string" },
+    "receiver_operation": { "type": "string" },
+    "controls": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "endpoints": {
+      "type": "object",
+      "required": ["primary"],
+      "properties": {
+        "primary": { "type": "string" },
+        "secondary": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "additionalProperties": true
+}

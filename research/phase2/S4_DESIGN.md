@@ -1,7 +1,8 @@
 # S4 — Controlled learning dynamics model organism (DESIGN ONLY · PROPOSED)
 
-Status: **DESIGN ONLY**. No production implementation until scientific design
-review. Budget not authorized.
+Status: **PROPOSED · CPU implementation started** (`rc/exp/phase2/s4_organism.py`,
+`rc phase2 s4-smoke`). Full scientific runs still require design review / budget.
+No GPU.
 
 ## Motivation
 

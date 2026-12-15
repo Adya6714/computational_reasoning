@@ -85,11 +85,17 @@ layer/site metadata, and resume support.
 
 ## Endpoints
 
+Prespecified primary estimand: see `rc/exp/phase2/s1_endpoints.py`
+(`S1_primary_exec_state_decode`). Decoding original assignment on DEAD alone
+is **insufficient**. Require LIVE/DEAD counterfactual pairs, downstream
+consumers (`x+3`, `x*2`), and controls for lexical/position/template/leakage.
+Never use generated answer tokens for state claims.
+
 | Endpoint | Type |
 |---|---|
-| Family-CV balanced accuracy / R² above permutation null | Primary |
-| Lexical-baseline gap (must remain material) | Primary |
+| Family-CV oracle-at-`use` decode − max(lexical, positional, perm null) on CF pairs | Primary |
 | Incorrect-output × correct-state decode | Primary |
+| Frozen discovery (layer, site) transferred to eval families | Primary procedure |
 | Nonlinear capacity sweep | Exploratory |
 | Cross-checkpoint transfer | Exploratory |
 

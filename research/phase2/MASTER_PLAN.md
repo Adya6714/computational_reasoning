@@ -97,7 +97,8 @@ Historical trajectories + Panel A/B labels (retrospective only)
 | S1 | Pinned Olmo Think revisions; audited spans; trajectory labels | Activation cache; probe tables; selectivity | Yes (not started here) |
 | S2 | S1 sites + discovery/eval family split; hooks/patch API | Interchange accuracy; LIVE/DEAD margins | Yes (not started here) |
 | S3 | S1 activations (reuse); S2 for causal validation | Diff metrics; hypothesis adjudication | Mostly CPU + limited GPU |
-| S4–S6 | Design review | Specs only until approved | No |
+| S4–S6 | Design review | Specs only until approved (S4 CPU now) | No |
+| S7 | S1–S2 methods | Functional transfer design only | No |
 
 ---
 

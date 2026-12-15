@@ -1,4 +1,4 @@
-"""Phase 2 trajectory grouping — multiclass labels before collapse."""
+"""Phase 2 trajectory grouping — corrected taxonomy."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from rc.exp.phase2.panel_trajectories import reconstruct_all
 from rc.exp.phase2.trajectories import (
     TrajectoryGroup,
     assign_group,
@@ -23,34 +24,53 @@ def test_assign_group_definitions():
         TrajectoryGroup.PERSISTENT_ASSIGNED_ERROR
     )
     assert assign_group({"SFT": "assigned", "DPO": "correct", "final": "assigned"}) == (
-        TrajectoryGroup.TEMP_CORRECTION_THEN_RELAPSE
+        TrajectoryGroup.TRUE_RECURRENCE
+    )
+    assert assign_group({"SFT": "correct", "DPO": "correct", "final": "assigned"}) == (
+        TrajectoryGroup.NEWLY_INTRODUCED_ASSIGNED_ERROR
     )
     assert assign_group({"SFT": "assigned", "DPO": "correct", "final": "correct"}) == (
-        TrajectoryGroup.STABLE_RECOVERY
+        TrajectoryGroup.DURABLE_RECOVERY
     )
     assert assign_group({"SFT": "correct", "DPO": "correct", "final": "correct"}) == (
         TrajectoryGroup.STABLE_CORRECTNESS
     )
     assert assign_group({"SFT": "other", "DPO": "other", "final": "other"}) == (
-        TrajectoryGroup.OTHER_ERROR
+        TrajectoryGroup.OTHER_MULTICLASS
+    )
+    # Never collapse other into correct paths
+    assert assign_group({"SFT": "assigned", "DPO": "other", "final": "assigned"}) == (
+        TrajectoryGroup.OTHER_MULTICLASS
     )
 
 
-def test_historical_counts_match_phase1_inventory():
+def test_historical_classic_recurrence_31_and_newly_introduced_6():
     if not LABELS.is_file():
         return
     rows = load_historical_dead_labels(LABELS)
     summary = summary_table(rows)
     assert summary["n"] == 320
-    assert summary["groups_all"]["persistent_assigned_error"] == 177
-    assert summary["groups_all"]["temp_correction_then_relapse"] == 37
-    assert summary["groups_all"]["stable_recovery"] == 3
-    assert summary["groups_all"]["stable_correctness"] == 57
-    assert summary["classic_relapse_sft_assigned_among_dpo_correct"] == 31
-    assert "retrospective" in summary["claim_boundary"]
+    assert summary["true_recurrence_among_dpo_correct"] == 31
+    assert summary["newly_introduced_assigned_error_among_dpo_correct"] == 6
+    assert summary["groups_all"]["true_recurrence"] == 31
+    assert summary["groups_all"]["newly_introduced_assigned_error"] == 6
 
 
-def test_from_wide_retains_multiclass_before_group():
+def test_panel_reconstruction_available_and_unpooled():
+    report = reconstruct_all()
+    assert report["pooling_policy"].startswith("FORBIDDEN")
+    assert report["historical"]["matches_expected"]["true_recurrence_n31"] is True
+    assert report["historical"]["matches_expected"]["newly_introduced_n6"] is True
+    assert report["panel_a"]["available"] is True
+    assert report["panel_b"]["available"] is True
+    assert report["panel_a"]["summary"]["n"] == 1000
+    assert report["panel_b"]["summary"]["n"] == 1000
+    # Structural breakdowns present
+    assert report["panel_a"]["by_tier"]
+    assert report["panel_a"]["by_template"]
+
+
+def test_from_wide_retains_gens_and_labels():
     df = pd.DataFrame(
         [
             {
@@ -61,9 +81,12 @@ def test_from_wide_retains_multiclass_before_group():
                 "final": "assigned",
                 "assigned": 7,
                 "base": 3,
+                "gen_SFT": 7,
+                "gen_DPO": 3,
+                "gen_final": 7,
             }
         ]
     )
     rows = from_wide_frame(df)
-    assert rows[0].labels["DPO"] == "correct"
-    assert rows[0].group == TrajectoryGroup.TEMP_CORRECTION_THEN_RELAPSE
+    assert rows[0].gens["DPO"] == 3
+    assert rows[0].group == TrajectoryGroup.TRUE_RECURRENCE

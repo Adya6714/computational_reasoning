@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from rc.exp.phase2.billing import (
+    A30_RUPEES_PER_HOUR_GST_INCL,
+    A100_RUPEES_PER_HOUR_GST_INCL,
+)
+
 # Exact pins — do not invent revisions.
 CHECKPOINT_PINS: dict[str, dict[str, str]] = {
     "SFT": {
@@ -33,10 +38,10 @@ CHECKPOINT_PINS: dict[str, dict[str, str]] = {
     },
 }
 
-# GST-inclusive JarvisLabs rates (do not add another 18%).
+# GST-inclusive JarvisLabs rates (do not add another 18%). See billing.billing_audit().
 RATES_INR: dict[str, float] = {
-    "a30_rupees_per_hour": 38.88,
-    "a100_rupees_per_hour": 84.24,
+    "a30_rupees_per_hour": A30_RUPEES_PER_HOUR_GST_INCL,
+    "a100_rupees_per_hour": A100_RUPEES_PER_HOUR_GST_INCL,
 }
 
 BUDGET_CEILINGS: dict[str, float] = {

@@ -1,0 +1,1583 @@
+{
+  "expected_historical_dpo_correct": {
+    "newly_introduced_assigned_error": 6,
+    "true_recurrence": 31
+  },
+  "historical": {
+    "available": true,
+    "by_template": [
+      {
+        "groups": {
+          "other_multiclass": 7,
+          "persistent_assigned_error": 34,
+          "stable_correctness": 4,
+          "true_recurrence": 3
+        },
+        "n": 48,
+        "n_families": 44,
+        "template": "R1.alias_chain_fn"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 2,
+          "other_multiclass": 4,
+          "persistent_assigned_error": 32,
+          "stable_correctness": 6,
+          "true_recurrence": 4
+        },
+        "n": 48,
+        "n_families": 34,
+        "template": "R1.nested_record"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 3,
+          "other_multiclass": 13,
+          "persistent_assigned_error": 18,
+          "stable_correctness": 10,
+          "true_recurrence": 4
+        },
+        "n": 48,
+        "n_families": 38,
+        "template": "R1.object_attr"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 33,
+          "stable_correctness": 5,
+          "true_recurrence": 3
+        },
+        "n": 44,
+        "n_families": 32,
+        "template": "R2.list_shift"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 8,
+          "persistent_assigned_error": 19,
+          "stable_correctness": 14,
+          "true_recurrence": 2
+        },
+        "n": 44,
+        "n_families": 32,
+        "template": "R2.slice_vs_view"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 21,
+          "stable_correctness": 8,
+          "true_recurrence": 12
+        },
+        "n": 44,
+        "n_families": 36,
+        "template": "R3.cond_accumulator"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 10,
+          "persistent_assigned_error": 20,
+          "stable_correctness": 10,
+          "true_recurrence": 3
+        },
+        "n": 44,
+        "n_families": 32,
+        "template": "R3.nested_loop"
+      }
+    ],
+    "by_tier": [
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 3,
+          "other_multiclass": 13,
+          "persistent_assigned_error": 37,
+          "stable_correctness": 18,
+          "true_recurrence": 9
+        },
+        "n": 80,
+        "n_families": 75,
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 11,
+          "persistent_assigned_error": 50,
+          "stable_correctness": 10,
+          "true_recurrence": 7
+        },
+        "n": 80,
+        "n_families": 74,
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "newly_introduced_assigned_error": 2,
+          "other_multiclass": 13,
+          "persistent_assigned_error": 40,
+          "stable_correctness": 14,
+          "true_recurrence": 10
+        },
+        "n": 80,
+        "n_families": 73,
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 9,
+          "persistent_assigned_error": 50,
+          "stable_correctness": 15,
+          "true_recurrence": 5
+        },
+        "n": 80,
+        "n_families": 71,
+        "tier": "T3"
+      }
+    ],
+    "by_tier_template": [
+      {
+        "groups": {
+          "other_multiclass": 2,
+          "persistent_assigned_error": 8,
+          "stable_correctness": 1,
+          "true_recurrence": 1
+        },
+        "n": 12,
+        "n_families": 11,
+        "template": "R1.alias_chain_fn",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 2,
+          "persistent_assigned_error": 7,
+          "stable_correctness": 2,
+          "true_recurrence": 1
+        },
+        "n": 12,
+        "n_families": 11,
+        "template": "R1.nested_record",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 3,
+          "persistent_assigned_error": 5,
+          "stable_correctness": 2,
+          "true_recurrence": 1
+        },
+        "n": 12,
+        "n_families": 10,
+        "template": "R1.object_attr",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "persistent_assigned_error": 8,
+          "stable_correctness": 3
+        },
+        "n": 11,
+        "n_families": 11,
+        "template": "R2.list_shift",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "other_multiclass": 4,
+          "persistent_assigned_error": 2,
+          "stable_correctness": 5
+        },
+        "n": 11,
+        "n_families": 10,
+        "template": "R2.slice_vs_view",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "other_multiclass": 1,
+          "persistent_assigned_error": 2,
+          "stable_correctness": 3,
+          "true_recurrence": 5
+        },
+        "n": 11,
+        "n_families": 11,
+        "template": "R3.cond_accumulator",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "other_multiclass": 3,
+          "persistent_assigned_error": 5,
+          "stable_correctness": 2,
+          "true_recurrence": 1
+        },
+        "n": 11,
+        "n_families": 11,
+        "template": "R3.nested_loop",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "other_multiclass": 2,
+          "persistent_assigned_error": 9,
+          "stable_correctness": 1
+        },
+        "n": 12,
+        "n_families": 12,
+        "template": "R1.alias_chain_fn",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "other_multiclass": 1,
+          "persistent_assigned_error": 11
+        },
+        "n": 12,
+        "n_families": 12,
+        "template": "R1.nested_record",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 3,
+          "persistent_assigned_error": 5,
+          "stable_correctness": 2,
+          "true_recurrence": 1
+        },
+        "n": 12,
+        "n_families": 10,
+        "template": "R1.object_attr",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "persistent_assigned_error": 10,
+          "true_recurrence": 1
+        },
+        "n": 11,
+        "n_families": 10,
+        "template": "R2.list_shift",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "other_multiclass": 2,
+          "persistent_assigned_error": 5,
+          "stable_correctness": 2,
+          "true_recurrence": 2
+        },
+        "n": 11,
+        "n_families": 11,
+        "template": "R2.slice_vs_view",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "persistent_assigned_error": 6,
+          "stable_correctness": 2,
+          "true_recurrence": 3
+        },
+        "n": 11,
+        "n_families": 11,
+        "template": "R3.cond_accumulator",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 3,
+          "persistent_assigned_error": 4,
+          "stable_correctness": 3
+        },
+        "n": 11,
+        "n_families": 8,
+        "template": "R3.nested_loop",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "other_multiclass": 3,
+          "persistent_assigned_error": 7,
+          "stable_correctness": 1,
+          "true_recurrence": 1
+        },
+        "n": 12,
+        "n_families": 12,
+        "template": "R1.alias_chain_fn",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "other_multiclass": 2,
+          "persistent_assigned_error": 6,
+          "stable_correctness": 2,
+          "true_recurrence": 2
+        },
+        "n": 12,
+        "n_families": 10,
+        "template": "R1.nested_record",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 3,
+          "persistent_assigned_error": 3,
+          "stable_correctness": 3,
+          "true_recurrence": 2
+        },
+        "n": 12,
+        "n_families": 12,
+        "template": "R1.object_attr",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 1,
+          "persistent_assigned_error": 6,
+          "stable_correctness": 1,
+          "true_recurrence": 2
+        },
+        "n": 11,
+        "n_families": 10,
+        "template": "R2.list_shift",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "other_multiclass": 2,
+          "persistent_assigned_error": 6,
+          "stable_correctness": 3
+        },
+        "n": 11,
+        "n_families": 10,
+        "template": "R2.slice_vs_view",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 1,
+          "persistent_assigned_error": 5,
+          "stable_correctness": 2,
+          "true_recurrence": 2
+        },
+        "n": 11,
+        "n_families": 9,
+        "template": "R3.cond_accumulator",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "other_multiclass": 1,
+          "persistent_assigned_error": 7,
+          "stable_correctness": 2,
+          "true_recurrence": 1
+        },
+        "n": 11,
+        "n_families": 10,
+        "template": "R3.nested_loop",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "persistent_assigned_error": 10,
+          "stable_correctness": 1,
+          "true_recurrence": 1
+        },
+        "n": 12,
+        "n_families": 10,
+        "template": "R1.alias_chain_fn",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "other_multiclass": 1,
+          "persistent_assigned_error": 8,
+          "stable_correctness": 2,
+          "true_recurrence": 1
+        },
+        "n": 12,
+        "n_families": 9,
+        "template": "R1.nested_record",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "other_multiclass": 4,
+          "persistent_assigned_error": 5,
+          "stable_correctness": 3
+        },
+        "n": 12,
+        "n_families": 11,
+        "template": "R1.object_attr",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "other_multiclass": 1,
+          "persistent_assigned_error": 9,
+          "stable_correctness": 1
+        },
+        "n": 11,
+        "n_families": 11,
+        "template": "R2.list_shift",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "persistent_assigned_error": 6,
+          "stable_correctness": 4
+        },
+        "n": 11,
+        "n_families": 9,
+        "template": "R2.slice_vs_view",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "persistent_assigned_error": 8,
+          "stable_correctness": 1,
+          "true_recurrence": 2
+        },
+        "n": 11,
+        "n_families": 10,
+        "template": "R3.cond_accumulator",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "other_multiclass": 3,
+          "persistent_assigned_error": 4,
+          "stable_correctness": 3,
+          "true_recurrence": 1
+        },
+        "n": 11,
+        "n_families": 11,
+        "template": "R3.nested_loop",
+        "tier": "T3"
+      }
+    ],
+    "claim_boundary": "retrospective reconstruction; not pooled confirmatory inference; not fresh confirmation for Phase-2 mechanistic hypotheses",
+    "matches_expected": {
+      "newly_introduced_n6": true,
+      "true_recurrence_n31": true
+    },
+    "panel": "historical",
+    "summary": {
+      "claim_boundary": "retrospective only; not fresh confirmation for new Phase-2 hypotheses; do not pool panels for confirmatory inference",
+      "groups_all": {
+        "durable_recovery": 3,
+        "newly_introduced_assigned_error": 6,
+        "other_multiclass": 46,
+        "persistent_assigned_error": 177,
+        "stable_correctness": 57,
+        "true_recurrence": 31
+      },
+      "groups_dpo_correct": {
+        "durable_recovery": 3,
+        "newly_introduced_assigned_error": 6,
+        "other_multiclass": 1,
+        "stable_correctness": 57,
+        "true_recurrence": 31
+      },
+      "n": 320,
+      "n_dpo_correct": 98,
+      "n_families": 248,
+      "newly_introduced_assigned_error_among_dpo_correct": 6,
+      "true_recurrence_among_dpo_correct": 31
+    },
+    "verify": {
+      "newly_introduced_assigned_error": 6,
+      "true_recurrence": 31
+    }
+  },
+  "panel_a": {
+    "available": true,
+    "by_template": [
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 4,
+          "other_multiclass": 11,
+          "persistent_assigned_error": 95,
+          "stable_correctness": 23,
+          "true_recurrence": 10
+        },
+        "n": 143,
+        "n_families": 74,
+        "template": "R1.alias_chain_fn"
+      },
+      {
+        "groups": {
+          "durable_recovery": 5,
+          "newly_introduced_assigned_error": 8,
+          "other_multiclass": 11,
+          "persistent_assigned_error": 81,
+          "stable_correctness": 19,
+          "true_recurrence": 19
+        },
+        "n": 143,
+        "n_families": 77,
+        "template": "R1.nested_record"
+      },
+      {
+        "groups": {
+          "durable_recovery": 12,
+          "newly_introduced_assigned_error": 3,
+          "other_multiclass": 25,
+          "persistent_assigned_error": 55,
+          "stable_correctness": 40,
+          "true_recurrence": 7
+        },
+        "n": 142,
+        "n_families": 78,
+        "template": "R1.object_attr"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "other_multiclass": 10,
+          "persistent_assigned_error": 111,
+          "stable_correctness": 18,
+          "true_recurrence": 3
+        },
+        "n": 144,
+        "n_families": 84,
+        "template": "R2.list_shift"
+      },
+      {
+        "groups": {
+          "durable_recovery": 4,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 30,
+          "persistent_assigned_error": 69,
+          "stable_correctness": 32,
+          "true_recurrence": 7
+        },
+        "n": 143,
+        "n_families": 75,
+        "template": "R2.slice_vs_view"
+      },
+      {
+        "groups": {
+          "durable_recovery": 5,
+          "newly_introduced_assigned_error": 4,
+          "other_multiclass": 10,
+          "persistent_assigned_error": 84,
+          "stable_correctness": 26,
+          "true_recurrence": 13
+        },
+        "n": 142,
+        "n_families": 76,
+        "template": "R3.cond_accumulator"
+      },
+      {
+        "groups": {
+          "durable_recovery": 3,
+          "newly_introduced_assigned_error": 5,
+          "other_multiclass": 23,
+          "persistent_assigned_error": 73,
+          "stable_correctness": 25,
+          "true_recurrence": 14
+        },
+        "n": 143,
+        "n_families": 78,
+        "template": "R3.nested_loop"
+      }
+    ],
+    "by_tier": [
+      {
+        "groups": {
+          "durable_recovery": 9,
+          "newly_introduced_assigned_error": 6,
+          "other_multiclass": 30,
+          "persistent_assigned_error": 141,
+          "stable_correctness": 47,
+          "true_recurrence": 17
+        },
+        "n": 250,
+        "n_families": 220,
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 11,
+          "newly_introduced_assigned_error": 5,
+          "other_multiclass": 27,
+          "persistent_assigned_error": 138,
+          "stable_correctness": 46,
+          "true_recurrence": 23
+        },
+        "n": 250,
+        "n_families": 215,
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "newly_introduced_assigned_error": 2,
+          "other_multiclass": 48,
+          "persistent_assigned_error": 128,
+          "stable_correctness": 55,
+          "true_recurrence": 16
+        },
+        "n": 250,
+        "n_families": 212,
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 10,
+          "newly_introduced_assigned_error": 12,
+          "other_multiclass": 15,
+          "persistent_assigned_error": 161,
+          "stable_correctness": 35,
+          "true_recurrence": 17
+        },
+        "n": 250,
+        "n_families": 218,
+        "tier": "T3"
+      }
+    ],
+    "by_tier_template": [
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 3,
+          "persistent_assigned_error": 28,
+          "stable_correctness": 2,
+          "true_recurrence": 2
+        },
+        "n": 36,
+        "n_families": 28,
+        "template": "R1.alias_chain_fn",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 1,
+          "persistent_assigned_error": 22,
+          "stable_correctness": 5,
+          "true_recurrence": 7
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R1.nested_record",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 4,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 6,
+          "persistent_assigned_error": 12,
+          "stable_correctness": 11,
+          "true_recurrence": 2
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R1.object_attr",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 4,
+          "persistent_assigned_error": 27,
+          "stable_correctness": 4
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R2.list_shift",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "other_multiclass": 13,
+          "persistent_assigned_error": 13,
+          "stable_correctness": 9,
+          "true_recurrence": 1
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R2.slice_vs_view",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "newly_introduced_assigned_error": 3,
+          "other_multiclass": 1,
+          "persistent_assigned_error": 20,
+          "stable_correctness": 7,
+          "true_recurrence": 3
+        },
+        "n": 35,
+        "n_families": 32,
+        "template": "R3.cond_accumulator",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 19,
+          "stable_correctness": 9,
+          "true_recurrence": 2
+        },
+        "n": 35,
+        "n_families": 32,
+        "template": "R3.nested_loop",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 20,
+          "stable_correctness": 8,
+          "true_recurrence": 5
+        },
+        "n": 36,
+        "n_families": 29,
+        "template": "R1.alias_chain_fn",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "newly_introduced_assigned_error": 3,
+          "persistent_assigned_error": 19,
+          "stable_correctness": 6,
+          "true_recurrence": 5
+        },
+        "n": 35,
+        "n_families": 28,
+        "template": "R1.nested_record",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 4,
+          "other_multiclass": 3,
+          "persistent_assigned_error": 11,
+          "stable_correctness": 15,
+          "true_recurrence": 2
+        },
+        "n": 35,
+        "n_families": 32,
+        "template": "R1.object_attr",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "other_multiclass": 1,
+          "persistent_assigned_error": 26,
+          "stable_correctness": 9
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R2.list_shift",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 3,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 7,
+          "persistent_assigned_error": 20,
+          "stable_correctness": 3,
+          "true_recurrence": 2
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R2.slice_vs_view",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 4,
+          "persistent_assigned_error": 26,
+          "stable_correctness": 2,
+          "true_recurrence": 3
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R3.cond_accumulator",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 10,
+          "persistent_assigned_error": 16,
+          "stable_correctness": 3,
+          "true_recurrence": 6
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R3.nested_loop",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "other_multiclass": 6,
+          "persistent_assigned_error": 20,
+          "stable_correctness": 9,
+          "true_recurrence": 1
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R1.alias_chain_fn",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "other_multiclass": 9,
+          "persistent_assigned_error": 18,
+          "stable_correctness": 6,
+          "true_recurrence": 3
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R1.nested_record",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "newly_introduced_assigned_error": 2,
+          "other_multiclass": 12,
+          "persistent_assigned_error": 13,
+          "stable_correctness": 8
+        },
+        "n": 36,
+        "n_families": 30,
+        "template": "R1.object_attr",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "other_multiclass": 4,
+          "persistent_assigned_error": 27,
+          "stable_correctness": 4,
+          "true_recurrence": 1
+        },
+        "n": 36,
+        "n_families": 33,
+        "template": "R2.list_shift",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "other_multiclass": 8,
+          "persistent_assigned_error": 15,
+          "stable_correctness": 10,
+          "true_recurrence": 2
+        },
+        "n": 35,
+        "n_families": 28,
+        "template": "R2.slice_vs_view",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "other_multiclass": 3,
+          "persistent_assigned_error": 15,
+          "stable_correctness": 11,
+          "true_recurrence": 6
+        },
+        "n": 35,
+        "n_families": 27,
+        "template": "R3.cond_accumulator",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "other_multiclass": 6,
+          "persistent_assigned_error": 20,
+          "stable_correctness": 7,
+          "true_recurrence": 3
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R3.nested_loop",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 2,
+          "persistent_assigned_error": 27,
+          "stable_correctness": 4,
+          "true_recurrence": 2
+        },
+        "n": 35,
+        "n_families": 31,
+        "template": "R1.alias_chain_fn",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "newly_introduced_assigned_error": 5,
+          "other_multiclass": 1,
+          "persistent_assigned_error": 22,
+          "stable_correctness": 2,
+          "true_recurrence": 4
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R1.nested_record",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 3,
+          "other_multiclass": 4,
+          "persistent_assigned_error": 19,
+          "stable_correctness": 6,
+          "true_recurrence": 3
+        },
+        "n": 35,
+        "n_families": 31,
+        "template": "R1.object_attr",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 1,
+          "persistent_assigned_error": 31,
+          "stable_correctness": 1,
+          "true_recurrence": 2
+        },
+        "n": 36,
+        "n_families": 30,
+        "template": "R2.list_shift",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 21,
+          "stable_correctness": 10,
+          "true_recurrence": 2
+        },
+        "n": 36,
+        "n_families": 29,
+        "template": "R2.slice_vs_view",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 3,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 23,
+          "stable_correctness": 6,
+          "true_recurrence": 1
+        },
+        "n": 36,
+        "n_families": 33,
+        "template": "R3.cond_accumulator",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 4,
+          "other_multiclass": 5,
+          "persistent_assigned_error": 18,
+          "stable_correctness": 6,
+          "true_recurrence": 3
+        },
+        "n": 36,
+        "n_families": 33,
+        "template": "R3.nested_loop",
+        "tier": "T3"
+      }
+    ],
+    "claim_boundary": "retrospective reconstruction; not pooled confirmatory inference; not fresh confirmation for Phase-2 mechanistic hypotheses",
+    "panel": "panel_a",
+    "summary": {
+      "claim_boundary": "retrospective only; not fresh confirmation for new Phase-2 hypotheses; do not pool panels for confirmatory inference",
+      "groups_all": {
+        "durable_recovery": 31,
+        "newly_introduced_assigned_error": 25,
+        "other_multiclass": 120,
+        "persistent_assigned_error": 568,
+        "stable_correctness": 183,
+        "true_recurrence": 73
+      },
+      "groups_dpo_correct": {
+        "durable_recovery": 31,
+        "newly_introduced_assigned_error": 25,
+        "other_multiclass": 2,
+        "stable_correctness": 183,
+        "true_recurrence": 73
+      },
+      "n": 1000,
+      "n_dpo_correct": 314,
+      "n_families": 542,
+      "newly_introduced_assigned_error_among_dpo_correct": 25,
+      "true_recurrence_among_dpo_correct": 73
+    },
+    "verify": {
+      "newly_introduced_assigned_error": 25,
+      "true_recurrence": 73
+    }
+  },
+  "panel_b": {
+    "available": true,
+    "by_template": [
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "other_multiclass": 24,
+          "persistent_assigned_error": 83,
+          "stable_correctness": 22,
+          "true_recurrence": 12
+        },
+        "n": 143,
+        "n_families": 93,
+        "template": "R1.alias_chain_fn"
+      },
+      {
+        "groups": {
+          "durable_recovery": 5,
+          "newly_introduced_assigned_error": 4,
+          "other_multiclass": 11,
+          "persistent_assigned_error": 78,
+          "stable_correctness": 34,
+          "true_recurrence": 11
+        },
+        "n": 143,
+        "n_families": 79,
+        "template": "R1.nested_record"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "newly_introduced_assigned_error": 4,
+          "other_multiclass": 37,
+          "persistent_assigned_error": 70,
+          "stable_correctness": 20,
+          "true_recurrence": 9
+        },
+        "n": 142,
+        "n_families": 57,
+        "template": "R1.object_attr"
+      },
+      {
+        "groups": {
+          "durable_recovery": 7,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 9,
+          "persistent_assigned_error": 111,
+          "stable_correctness": 11,
+          "true_recurrence": 5
+        },
+        "n": 144,
+        "n_families": 79,
+        "template": "R2.list_shift"
+      },
+      {
+        "groups": {
+          "durable_recovery": 6,
+          "other_multiclass": 11,
+          "persistent_assigned_error": 91,
+          "stable_correctness": 23,
+          "true_recurrence": 12
+        },
+        "n": 143,
+        "n_families": 79,
+        "template": "R2.slice_vs_view"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "newly_introduced_assigned_error": 3,
+          "other_multiclass": 9,
+          "persistent_assigned_error": 91,
+          "stable_correctness": 18,
+          "true_recurrence": 19
+        },
+        "n": 142,
+        "n_families": 73,
+        "template": "R3.cond_accumulator"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "newly_introduced_assigned_error": 5,
+          "other_multiclass": 18,
+          "persistent_assigned_error": 96,
+          "stable_correctness": 10,
+          "true_recurrence": 12
+        },
+        "n": 143,
+        "n_families": 72,
+        "template": "R3.nested_loop"
+      }
+    ],
+    "by_tier": [
+      {
+        "groups": {
+          "durable_recovery": 9,
+          "newly_introduced_assigned_error": 8,
+          "other_multiclass": 30,
+          "persistent_assigned_error": 141,
+          "stable_correctness": 44,
+          "true_recurrence": 18
+        },
+        "n": 250,
+        "n_families": 202,
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 3,
+          "newly_introduced_assigned_error": 2,
+          "other_multiclass": 20,
+          "persistent_assigned_error": 171,
+          "stable_correctness": 29,
+          "true_recurrence": 25
+        },
+        "n": 250,
+        "n_families": 216,
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 8,
+          "newly_introduced_assigned_error": 2,
+          "other_multiclass": 47,
+          "persistent_assigned_error": 127,
+          "stable_correctness": 51,
+          "true_recurrence": 15
+        },
+        "n": 250,
+        "n_families": 217,
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 6,
+          "newly_introduced_assigned_error": 5,
+          "other_multiclass": 22,
+          "persistent_assigned_error": 181,
+          "stable_correctness": 14,
+          "true_recurrence": 22
+        },
+        "n": 250,
+        "n_families": 211,
+        "tier": "T3"
+      }
+    ],
+    "by_tier_template": [
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 5,
+          "persistent_assigned_error": 20,
+          "stable_correctness": 4,
+          "true_recurrence": 6
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R1.alias_chain_fn",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "other_multiclass": 1,
+          "persistent_assigned_error": 20,
+          "stable_correctness": 9,
+          "true_recurrence": 4
+        },
+        "n": 36,
+        "n_families": 34,
+        "template": "R1.nested_record",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 9,
+          "persistent_assigned_error": 14,
+          "stable_correctness": 9,
+          "true_recurrence": 1
+        },
+        "n": 36,
+        "n_families": 27,
+        "template": "R1.object_attr",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 3,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 25,
+          "stable_correctness": 4,
+          "true_recurrence": 2
+        },
+        "n": 36,
+        "n_families": 30,
+        "template": "R2.list_shift",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 4,
+          "persistent_assigned_error": 19,
+          "stable_correctness": 11,
+          "true_recurrence": 1
+        },
+        "n": 36,
+        "n_families": 27,
+        "template": "R2.slice_vs_view",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 3,
+          "other_multiclass": 4,
+          "persistent_assigned_error": 22,
+          "stable_correctness": 4,
+          "true_recurrence": 2
+        },
+        "n": 35,
+        "n_families": 25,
+        "template": "R3.cond_accumulator",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 4,
+          "other_multiclass": 5,
+          "persistent_assigned_error": 21,
+          "stable_correctness": 3,
+          "true_recurrence": 2
+        },
+        "n": 35,
+        "n_families": 27,
+        "template": "R3.nested_loop",
+        "tier": "T0"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 4,
+          "persistent_assigned_error": 22,
+          "stable_correctness": 6,
+          "true_recurrence": 3
+        },
+        "n": 36,
+        "n_families": 29,
+        "template": "R1.alias_chain_fn",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 24,
+          "stable_correctness": 5,
+          "true_recurrence": 3
+        },
+        "n": 35,
+        "n_families": 34,
+        "template": "R1.nested_record",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 7,
+          "persistent_assigned_error": 19,
+          "stable_correctness": 4,
+          "true_recurrence": 4
+        },
+        "n": 35,
+        "n_families": 28,
+        "template": "R1.object_attr",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "persistent_assigned_error": 31,
+          "stable_correctness": 3,
+          "true_recurrence": 2
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R2.list_shift",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 25,
+          "stable_correctness": 4,
+          "true_recurrence": 4
+        },
+        "n": 36,
+        "n_families": 33,
+        "template": "R2.slice_vs_view",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "persistent_assigned_error": 28,
+          "stable_correctness": 4,
+          "true_recurrence": 4
+        },
+        "n": 36,
+        "n_families": 29,
+        "template": "R3.cond_accumulator",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 5,
+          "persistent_assigned_error": 22,
+          "stable_correctness": 3,
+          "true_recurrence": 5
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R3.nested_loop",
+        "tier": "T1"
+      },
+      {
+        "groups": {
+          "other_multiclass": 12,
+          "persistent_assigned_error": 12,
+          "stable_correctness": 11,
+          "true_recurrence": 1
+        },
+        "n": 36,
+        "n_families": 35,
+        "template": "R1.alias_chain_fn",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 7,
+          "persistent_assigned_error": 10,
+          "stable_correctness": 16,
+          "true_recurrence": 1
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R1.nested_record",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 11,
+          "persistent_assigned_error": 18,
+          "stable_correctness": 4,
+          "true_recurrence": 2
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R1.object_attr",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 3,
+          "other_multiclass": 5,
+          "persistent_assigned_error": 24,
+          "stable_correctness": 4
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R2.list_shift",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 3,
+          "persistent_assigned_error": 22,
+          "stable_correctness": 7,
+          "true_recurrence": 2
+        },
+        "n": 35,
+        "n_families": 29,
+        "template": "R2.slice_vs_view",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 2,
+          "other_multiclass": 3,
+          "persistent_assigned_error": 19,
+          "stable_correctness": 5,
+          "true_recurrence": 6
+        },
+        "n": 35,
+        "n_families": 30,
+        "template": "R3.cond_accumulator",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 6,
+          "persistent_assigned_error": 22,
+          "stable_correctness": 4,
+          "true_recurrence": 3
+        },
+        "n": 36,
+        "n_families": 30,
+        "template": "R3.nested_loop",
+        "tier": "T2"
+      },
+      {
+        "groups": {
+          "other_multiclass": 3,
+          "persistent_assigned_error": 29,
+          "stable_correctness": 1,
+          "true_recurrence": 2
+        },
+        "n": 35,
+        "n_families": 33,
+        "template": "R1.alias_chain_fn",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "newly_introduced_assigned_error": 3,
+          "other_multiclass": 1,
+          "persistent_assigned_error": 24,
+          "stable_correctness": 4,
+          "true_recurrence": 3
+        },
+        "n": 36,
+        "n_families": 28,
+        "template": "R1.nested_record",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 10,
+          "persistent_assigned_error": 19,
+          "stable_correctness": 3,
+          "true_recurrence": 2
+        },
+        "n": 35,
+        "n_families": 30,
+        "template": "R1.object_attr",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "newly_introduced_assigned_error": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 31,
+          "true_recurrence": 1
+        },
+        "n": 36,
+        "n_families": 31,
+        "template": "R2.list_shift",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 3,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 25,
+          "stable_correctness": 1,
+          "true_recurrence": 5
+        },
+        "n": 36,
+        "n_families": 32,
+        "template": "R2.slice_vs_view",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "other_multiclass": 2,
+          "persistent_assigned_error": 22,
+          "stable_correctness": 5,
+          "true_recurrence": 7
+        },
+        "n": 36,
+        "n_families": 29,
+        "template": "R3.cond_accumulator",
+        "tier": "T3"
+      },
+      {
+        "groups": {
+          "durable_recovery": 1,
+          "other_multiclass": 2,
+          "persistent_assigned_error": 31,
+          "true_recurrence": 2
+        },
+        "n": 36,
+        "n_families": 28,
+        "template": "R3.nested_loop",
+        "tier": "T3"
+      }
+    ],
+    "claim_boundary": "retrospective reconstruction; not pooled confirmatory inference; not fresh confirmation for Phase-2 mechanistic hypotheses",
+    "panel": "panel_b",
+    "summary": {
+      "claim_boundary": "retrospective only; not fresh confirmation for new Phase-2 hypotheses; do not pool panels for confirmatory inference",
+      "groups_all": {
+        "durable_recovery": 26,
+        "newly_introduced_assigned_error": 17,
+        "other_multiclass": 119,
+        "persistent_assigned_error": 620,
+        "stable_correctness": 138,
+        "true_recurrence": 80
+      },
+      "groups_dpo_correct": {
+        "durable_recovery": 26,
+        "newly_introduced_assigned_error": 17,
+        "other_multiclass": 1,
+        "stable_correctness": 138,
+        "true_recurrence": 80
+      },
+      "n": 1000,
+      "n_dpo_correct": 262,
+      "n_families": 532,
+      "newly_introduced_assigned_error_among_dpo_correct": 17,
+      "true_recurrence_among_dpo_correct": 80
+    },
+    "verify": {
+      "newly_introduced_assigned_error": 17,
+      "true_recurrence": 80
+    }
+  },
+  "pooling_policy": "FORBIDDEN for confirmatory statistical inference"
+}

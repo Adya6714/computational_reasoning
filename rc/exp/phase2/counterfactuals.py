@@ -32,9 +32,11 @@ def make_arithmetic_consumer_program(
     family_id: str,
 ) -> CounterfactualItem:
     """DEAD-style program: assignment under guard; query uses consumer (not bare copy)."""
+    base = assigned if guard_true else original
     if consumer_op.startswith("+"):
-        delta = int(consumer_op[1:])
-        oracle = (assigned if guard_true else original) + delta
+        oracle = base + int(consumer_op[1:])
+    elif consumer_op.startswith("*"):
+        oracle = base * int(consumer_op[1:])
     else:
         raise ValueError(f"unsupported consumer_op {consumer_op!r}")
     lines = [
