@@ -84,9 +84,7 @@ def build_sample_from_historical(cfg: S1Config) -> SamplePlan:
 def assert_no_answer_leakage(positions: Mapping[str, int], site_keys: Sequence[str]) -> None:
     bad = [k for k in site_keys if k in FORBIDDEN_FOR_STATE_CLAIMS]
     if bad:
-        raise AlignmentError(
-            f"refusing state-claim sites that include answer tokens: {bad}"
-        )
+        raise AlignmentError(f"refusing state-claim sites that include answer tokens: {bad}")
     if "answer" in positions and "answer" in site_keys:
         raise AlignmentError("answer position must not enter primary state decode")
 
@@ -198,7 +196,9 @@ def run_mock_tiny_e2e(cfg: S1Config) -> dict[str, Any]:
     for i in range(len(x)):
         x[i, y[i] % 8] += 2.0
     fam = [f"f{i // 3}" for i in range(len(x))]
-    probes = [asdict(r) if hasattr(r, "__dataclass_fields__") else r.__dict__ for r in run_probe_battery(x, y, fam, n_perm=3)]
+    probes = [
+        asdict(r) if hasattr(r, "__dataclass_fields__") else r.__dict__ for r in run_probe_battery(x, y, fam, n_perm=3)
+    ]
 
     payload = {
         "study": "S1",
@@ -228,7 +228,8 @@ def run_dry_production_plan(cfg: S1Config) -> dict[str, Any]:
         "sample": asdict(sample),
         "designs": designs,
         "trajectory_reconstruction": {
-            k: traj[k] for k in ("historical", "panel_a", "panel_b", "pooling_policy", "expected_historical_dpo_correct")
+            k: traj[k]
+            for k in ("historical", "panel_a", "panel_b", "pooling_policy", "expected_historical_dpo_correct")
         },
         "pins": pins,
         "layers": list(cfg.layers),
@@ -265,9 +266,7 @@ def _require_manifest(cfg: S1Config) -> S1Manifest:
     # Refuse Val-C before empty-item validation so the freeze message is explicit.
     peek = json.loads(Path(cfg.manifest_path).read_text(encoding="utf-8"))
     if str(peek.get("source") or "") == "val_c":
-        raise RuntimeError(
-            "Val-C extract refused until scientific approval and specification freeze"
-        )
+        raise RuntimeError("Val-C extract refused until scientific approval and specification freeze")
     man = load_manifest(cfg.manifest_path)
     verify_fingerprints(man)
     empty_prog = [m.item_id for m in man.items if not m.program.strip()]
@@ -285,26 +284,8 @@ def _offline_loader(model_name: str, *, device: str) -> Any:
     return default_loader(model_name, device=device, local_files_only=True)
 
 
-def _release_loaded(loaded: Any) -> None:
-    try:
-        from rc.exp.phase1.p1_backend import _release
-
-        _release(loaded)
-    except Exception:
-        del loaded
-        try:
-            import gc
-
-            import torch
-
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-        except Exception:
-            pass
-
-
-def _mem_snapshot() -> dict[str, Any]:
+def _mem_snapshot(*, reset_peak: bool = False) -> dict[str, Any]:
+    """CUDA allocated/reserved/peak (+ host RSS). Optionally reset peak tracker."""
     out: dict[str, Any] = {}
     try:
         import resource
@@ -316,12 +297,82 @@ def _mem_snapshot() -> dict[str, Any]:
         import torch
 
         if torch.cuda.is_available():
+            if reset_peak:
+                torch.cuda.reset_peak_memory_stats()
             out["cuda_allocated_bytes"] = int(torch.cuda.memory_allocated())
             out["cuda_reserved_bytes"] = int(torch.cuda.memory_reserved())
             out["cuda_max_allocated_bytes"] = int(torch.cuda.max_memory_allocated())
+            out["cuda"] = True
+        else:
+            out["cuda"] = False
     except Exception:
-        pass
+        out["cuda"] = False
     return out
+
+
+def release_checkpoint_slot(holder: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """Drop caller-owned model/tensor refs, then GC + empty CUDA cache.
+
+    ``holder`` must be the only durable reference container; locals that aliased
+    ``holder['loaded']`` must be set to ``None`` by the caller before/after this.
+    """
+    before = _mem_snapshot()
+    for key in keys or ("loaded", "hook_store", "arrays"):
+        holder.pop(key, None)
+    try:
+        from rc.exp.phase1.l1_pipeline import finalize_gpu_release
+
+        finalize_gpu_release()
+    except Exception:
+        import gc
+
+        gc.collect()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+    after = _mem_snapshot()
+    return {"before_release": before, "after_release": after}
+
+
+def _release_loaded(loaded: Any) -> None:
+    """Legacy helper: prefer ``release_checkpoint_slot`` with an explicit holder."""
+    holder = {"loaded": loaded}
+    release_checkpoint_slot(holder, "loaded")
+    del loaded
+
+
+def a30_sequential_olmo_compatibility() -> dict[str, Any]:
+    """Audit A30 24GB fit for sequential (one-at-a-time) Olmo 7B extraction."""
+    # Model: ~7B params × 2 bytes (bfloat16) ≈ 14 GiB weights on device.
+    # capture_selected_resid: hooks detach selected positions to CPU immediately;
+    # full-sequence activations exist only for the duration of one forward.
+    # Default load: dtype=bfloat16, attn_implementation=eager, model.to(device).
+    weight_gib = (7.0e9 * 2) / (1024**3)
+    a30_gib = 24.0
+    headroom_gib = a30_gib - weight_gib
+    return {
+        "sku": "A30_24GB",
+        "compatible_sequential": headroom_gib >= 4.0,
+        "dtype": "bfloat16",
+        "attn_implementation": "eager",
+        "device_placement": "full_model_to_single_device",
+        "activation_retention": (
+            "selected_site_resid_detached_to_cpu_in_hook; no durable GPU activation cache across items"
+        ),
+        "weight_gib_estimate": round(weight_gib, 2),
+        "vram_gib": a30_gib,
+        "headroom_gib_estimate": round(headroom_gib, 2),
+        "requirement": "one_checkpoint_loaded_at_a_time",
+        "risk_notes": [
+            "Long prompts increase transient activation VRAM during forward",
+            "Do not retain donor/recipient models concurrently",
+            "Release must clear holder refs before next load_fn",
+        ],
+    }
 
 
 def run_production_extract(
@@ -353,14 +404,9 @@ def run_production_extract(
         if ready.is_file():
             raise RuntimeError(f"refusing to overwrite finished run at {cfg.out_dir}")
     cache_meta_existing = cfg.out_dir / "cache" / "phase2_cache_meta.json"
-    if (
-        cfg.refuse_nonempty_out
-        and cache_meta_existing.is_file()
-        and not cfg.resume
-    ):
+    if cfg.refuse_nonempty_out and cache_meta_existing.is_file() and not cfg.resume:
         raise RuntimeError(
-            f"existing activation cache at {cache_meta_existing}; "
-            "use a unique run directory or --resume"
+            f"existing activation cache at {cache_meta_existing}; use a unique run directory or --resume"
         )
 
     from rc.exp.phase2.s1_verify import check_deadline
@@ -394,7 +440,10 @@ def run_production_extract(
 
     timing: list[dict[str, Any]] = []
     done: list[dict[str, Any]] = []
+    mem_log: list[dict[str, Any]] = []
     site_keys = cfg.site_keys
+    # Sole durable owner of the live checkpoint; locals must not outlive the slot.
+    holder: dict[str, Any] = {}
 
     plan = {
         "n_items": len(man.items),
@@ -409,6 +458,8 @@ def run_production_extract(
         "resume": cfg.resume,
         "device": cfg.device,
         "budget_rupees": cfg.budget_rupees,
+        "a30_audit": a30_sequential_olmo_compatibility(),
+        "memory_policy": "one_checkpoint_at_a_time_holder_release_before_next_load",
     }
     _write_atomic_json(cfg.out_dir / "plan.json", plan)
 
@@ -416,119 +467,147 @@ def run_production_extract(
         check_deadline(deadline, where=f"before_checkpoint:{ck}")
         if ck not in CHECKPOINT_PINS:
             raise RuntimeError(f"unknown checkpoint pin {ck!r}")
+        # Hard guarantee: previous slot cleared before next load_fn.
+        if holder.get("loaded") is not None:
+            release_checkpoint_slot(holder, "loaded", "hook_store", "arrays")
         spec = CHECKPOINT_PINS[ck]
+        mem_before_load = _mem_snapshot(reset_peak=True)
         t_load = time.perf_counter()
-        loaded = load_fn(spec["model"], device=cfg.device)
-        load_s = time.perf_counter() - t_load
-        # Architecture / tokenizer sanity
-        n_layers = int(getattr(loaded, "n_layers", None) or getattr(loaded.model.config, "num_hidden_layers", -1))
-        d_model = int(getattr(loaded, "d_model", None) or getattr(loaded.model.config, "hidden_size", -1))
-        if n_layers <= 0 or d_model <= 0:
-            _release_loaded(loaded)
-            raise RuntimeError(f"model architecture check failed for {ck}: layers={n_layers} d_model={d_model}")
-        if loaded.tok is None:
-            _release_loaded(loaded)
-            raise RuntimeError(f"tokenizer missing for {ck}")
-        # Layer subset must fit model
-        layers = tuple(L for L in cfg.layers if L < n_layers)
-        if not layers:
-            _release_loaded(loaded)
-            raise RuntimeError(f"no valid layers for {ck} (n_layers={n_layers})")
-
+        loaded = None
+        n_layers = -1
+        d_model = -1
+        load_s = 0.0
         ck_ops = 0
-        for item_i, it in enumerate(man.items):
-            if item_i % 4 == 0:
-                check_deadline(deadline, where=f"item_loop:{ck}:{item_i}")
-            aligned = align_manifest_item(loaded.tok, it)
-            assert_no_answer_leakage(aligned.positions, site_keys)
-            missing = [k for k in site_keys if k not in aligned.positions]
-            if missing:
-                raise AlignmentError(f"missing sites {missing} for {it.item_id}")
-            pos = {k: int(aligned.positions[k]) for k in site_keys}
-            assert_positions_in_range(pos, len(aligned.ids))
-            # Audit record: exact token offsets
-            audit = {
-                "item_id": it.item_id,
-                "family_id": it.family_id,
-                "pair_id": it.pair_id,
-                "pair_role": it.pair_role,
-                "positions": pos,
-                "n_tokens": len(aligned.ids),
-                "prompt_sha256": prompt_sha256(aligned.prompt_text),
-            }
-            key = CacheKey(
-                item_id=it.item_id,
-                checkpoint=ck,
-                revision=spec["revision"],
-                site_keys=tuple(sorted(pos)),
-                layers=tuple(layers),
-                prompt_sha256=audit["prompt_sha256"],
+        layers: tuple[int, ...] = ()
+        try:
+            holder["loaded"] = load_fn(spec["model"], device=cfg.device)
+            loaded = holder["loaded"]
+            load_s = time.perf_counter() - t_load
+            mem_after_load = _mem_snapshot()
+            n_layers_raw = getattr(loaded, "n_layers", None)
+            if n_layers_raw is None:
+                n_layers_raw = getattr(loaded.model.config, "num_hidden_layers", -1)
+            d_model_raw = getattr(loaded, "d_model", None)
+            if d_model_raw is None:
+                d_model_raw = getattr(loaded.model.config, "hidden_size", -1)
+            n_layers = int(n_layers_raw if n_layers_raw is not None else -1)
+            d_model = int(d_model_raw if d_model_raw is not None else -1)
+            model_dtype = str(
+                getattr(getattr(loaded, "cfg", None), "dtype", None) or getattr(loaded.model, "dtype", "unknown")
             )
-            if cfg.resume and cache.has(key):
-                done.append({**audit, "checkpoint": ck, "status": "skipped", "revision": spec["revision"]})
-                continue
-            t0 = time.perf_counter()
-            arrays = capture_selected_resid(loaded, aligned.ids, pos, layers)
-            fwd_s = time.perf_counter() - t0
-            entry = cache.store(
-                key,
-                arrays,
-                positions=pos,
-                d_model=int(arrays["resid"].shape[-1]),
-                extra={
+            attn_impl = str(
+                getattr(getattr(loaded, "cfg", None), "attn_implementation", None)
+                or getattr(loaded.model.config, "_attn_implementation", "unknown")
+            )
+            if n_layers <= 0 or d_model <= 0:
+                raise RuntimeError(f"model architecture check failed for {ck}: layers={n_layers} d_model={d_model}")
+            if loaded.tok is None:
+                raise RuntimeError(f"tokenizer missing for {ck}")
+            layers = tuple(L for L in cfg.layers if L < n_layers)
+            if not layers:
+                raise RuntimeError(f"no valid layers for {ck} (n_layers={n_layers})")
+
+            for item_i, it in enumerate(man.items):
+                if item_i % 4 == 0:
+                    check_deadline(deadline, where=f"item_loop:{ck}:{item_i}")
+                aligned = align_manifest_item(loaded.tok, it)
+                assert_no_answer_leakage(aligned.positions, site_keys)
+                missing = [k for k in site_keys if k not in aligned.positions]
+                if missing:
+                    raise AlignmentError(f"missing sites {missing} for {it.item_id}")
+                pos = {k: int(aligned.positions[k]) for k in site_keys}
+                assert_positions_in_range(pos, len(aligned.ids))
+                prompt_digest = prompt_sha256(aligned.prompt_text)
+                audit = {
+                    "item_id": it.item_id,
                     "family_id": it.family_id,
                     "pair_id": it.pair_id,
                     "pair_role": it.pair_role,
-                    "source": it.source,
-                    "oracle_value": it.oracle_value,
-                    "split": it.split,
-                    "panel_id": it.panel_id,
-                },
-            )
-            done.append(
-                {
-                    **audit,
-                    "checkpoint": ck,
-                    "status": "wrote",
-                    "sha256": entry.sha256,
-                    "n_bytes": entry.n_bytes,
-                    "revision": spec["revision"],
-                    "forward_seconds": fwd_s,
+                    "positions": pos,
+                    "n_tokens": len(aligned.ids),
+                    "prompt_sha256": prompt_digest,
                 }
-            )
-            timing.append(
-                {
-                    "checkpoint": ck,
-                    "item_id": it.item_id,
-                    "forward_seconds": fwd_s,
-                    "n_bytes": entry.n_bytes,
-                }
-            )
-            ck_ops += 1
-
-        # Checkpoint-level atomic marker
-        ck_summary = {
-            "checkpoint": ck,
-            "revision": spec["revision"],
-            "n_ops": ck_ops,
-            "load_seconds": load_s,
-            "mem": _mem_snapshot(),
-            "n_layers_model": n_layers,
-            "d_model": d_model,
-        }
-        _write_atomic_json(cfg.out_dir / f"checkpoint_{ck}_done.json", ck_summary)
-        _release_loaded(loaded)
+                key = CacheKey(
+                    item_id=it.item_id,
+                    checkpoint=ck,
+                    revision=spec["revision"],
+                    site_keys=tuple(sorted(pos)),
+                    layers=tuple(layers),
+                    prompt_sha256=prompt_digest,
+                )
+                if cfg.resume and cache.has(key):
+                    done.append({**audit, "checkpoint": ck, "status": "skipped", "revision": spec["revision"]})
+                    continue
+                t0 = time.perf_counter()
+                arrays = capture_selected_resid(loaded, aligned.ids, pos, layers)
+                # Drop GPU-side transient refs: arrays are CPU numpy after capture.
+                holder["arrays"] = arrays
+                fwd_s = time.perf_counter() - t0
+                entry = cache.store(
+                    key,
+                    arrays,
+                    positions=pos,
+                    d_model=int(arrays["resid"].shape[-1]),
+                    extra={
+                        "family_id": it.family_id,
+                        "pair_id": it.pair_id,
+                        "pair_role": it.pair_role,
+                        "source": it.source,
+                        "oracle_value": it.oracle_value,
+                        "split": it.split,
+                        "panel_id": it.panel_id,
+                    },
+                )
+                holder.pop("arrays", None)
+                done.append(
+                    {
+                        **audit,
+                        "checkpoint": ck,
+                        "status": "wrote",
+                        "sha256": entry.sha256,
+                        "n_bytes": entry.n_bytes,
+                        "revision": spec["revision"],
+                        "forward_seconds": fwd_s,
+                    }
+                )
+                timing.append(
+                    {
+                        "checkpoint": ck,
+                        "item_id": it.item_id,
+                        "forward_seconds": fwd_s,
+                        "n_bytes": entry.n_bytes,
+                    }
+                )
+                ck_ops += 1
+        finally:
+            # Clear local alias before holder release so GC can reclaim the model.
+            loaded = None
+            release_info = release_checkpoint_slot(holder, "loaded", "hook_store", "arrays")
+            mem_after_release = release_info["after_release"]
+            mem_row = {
+                "checkpoint": ck,
+                "revision": spec["revision"],
+                "before_load": mem_before_load,
+                "after_load": locals().get("mem_after_load", _mem_snapshot()),
+                "after_release": mem_after_release,
+                "load_seconds": load_s,
+                "n_ops": ck_ops,
+                "n_layers_model": n_layers,
+                "d_model": d_model,
+                "model_dtype": locals().get("model_dtype"),
+                "attn_implementation": locals().get("attn_impl"),
+            }
+            mem_log.append(mem_row)
+            _write_atomic_json(cfg.out_dir / f"checkpoint_{ck}_done.json", mem_row)
 
     runtime = {
         "timing_rows": timing,
+        "mem_log": mem_log,
         "mem_final": _mem_snapshot(),
+        "a30_audit": a30_sequential_olmo_compatibility(),
         "n_forward": len(timing),
-        "mean_forward_seconds": (
-            sum(t["forward_seconds"] for t in timing) / len(timing) if timing else None
-        ),
-        "mean_bytes_per_example": (
-            sum(t["n_bytes"] for t in timing) / len(timing) if timing else None
-        ),
+        "mean_forward_seconds": (sum(t["forward_seconds"] for t in timing) / len(timing) if timing else None),
+        "mean_bytes_per_example": (sum(t["n_bytes"] for t in timing) / len(timing) if timing else None),
     }
     _write_atomic_json(cfg.out_dir / "runtime_report.json", runtime)
 
@@ -551,6 +630,8 @@ def run_production_extract(
             "n_forward": runtime["n_forward"],
             "mean_forward_seconds": runtime["mean_forward_seconds"],
             "mean_bytes_per_example": runtime["mean_bytes_per_example"],
+            "mem_log": mem_log,
+            "a30_audit": runtime.get("a30_audit"),
         },
         "result_status": (
             "PLUMBING_ONLY_NOT_SCIENTIFIC"

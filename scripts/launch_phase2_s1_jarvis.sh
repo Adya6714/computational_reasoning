@@ -44,7 +44,23 @@ ARCHIVE_NAME="phase2_s1_results.tar.gz"
 DIAG_NAME="phase2_s1_diagnostic.tar.gz"
 REMOTE_RUN_SCRIPT="scripts/remote_run_phase2_s1.sh"
 MIN_FREE_MARGIN_BYTES=$((50 * 1024 * 1024))
-MIN_REMOTE_HOME_FREE_BYTES="${MIN_REMOTE_HOME_FREE_BYTES:-$((5 * 1024 * 1024 * 1024))}"
+# Engineering pilot: 1 GiB floor with explicit cache estimate + safety margin.
+# Override upward for production. Durable outputs stay on /home; /tmp is temporary.
+PILOT_HOME_FLOOR_BYTES="${PILOT_HOME_FLOOR_BYTES:-$((1 * 1024 * 1024 * 1024))}"
+PILOT_CACHE_SAFETY_MARGIN_BYTES="${PILOT_CACHE_SAFETY_MARGIN_BYTES:-$((256 * 1024 * 1024))}"
+if [[ -z "${MIN_REMOTE_HOME_FREE_BYTES:-}" ]]; then
+  if [[ "${DESIGN}" == "pilot" ]]; then
+    # 18 items × 4 ckpts × 16 layers × 4 sites × 4096 × 2 B / 1.6 zstd + margin
+    MIN_REMOTE_HOME_FREE_BYTES="$(python3 -c "
+cache=int(18*4*16*4*4096*2/1.6)
+need=cache+int('${PILOT_CACHE_SAFETY_MARGIN_BYTES}')
+floor=int('${PILOT_HOME_FLOOR_BYTES}')
+print(max(need, floor))
+")"
+  else
+    MIN_REMOTE_HOME_FREE_BYTES=$((5 * 1024 * 1024 * 1024))
+  fi
+fi
 MIN_LOCAL_FREE_BYTES="${MIN_LOCAL_FREE_BYTES:-$((2 * 1024 * 1024 * 1024))}"
 DOWNLOAD_RETRIES="${DOWNLOAD_RETRIES:-3}"
 SESSION_STARTED_FILE="${SESSION_STARTED_FILE:-$STATE_LOCAL/session_started_unix.txt}"
@@ -263,10 +279,10 @@ wait_remote_ready() {
   local i st target="${INSTANCE_ID}"
   [[ -n "$target" ]] || die "wait_remote_ready: empty INSTANCE_ID"
   for i in $(seq 1 60); do
+    local row rrc
     set +e
-    local row
     row="$(resolve_instance_row "$target" "$GPU_SKU" 2>/dev/null)"
-    local rrc=$?
+    rrc=$?
     set -e
     if [[ $rrc -ne 0 ]]; then
       echo "waiting for instance list... ($i/60)"
@@ -374,6 +390,7 @@ PY
 }
 
 deploy_and_verify() {
+  local deploy_rc verify_rc
   require_pinned_commit
   load_instance_id
   echo "Deploying $PINNED_IMPL_COMMIT on $INSTANCE_ID (python=$JL_PYTHON)..."
@@ -385,7 +402,7 @@ deploy_and_verify() {
     git checkout --detach '$PINNED_IMPL_COMMIT'
     test \"\$(git rev-parse HEAD)\" = '$PINNED_IMPL_COMMIT'
   "
-  local deploy_rc=$?
+  deploy_rc=$?
   set -e
   if [[ $deploy_rc -ne 0 ]]; then
     handle_deploy_failure "git checkout/deploy of $PINNED_IMPL_COMMIT failed"
@@ -409,7 +426,7 @@ importlib.import_module('rc.exp.phase2.cli')
 print('phase2 deploy checks OK')
 PY
   "
-  local verify_rc=$?
+  verify_rc=$?
   set -e
   if [[ $verify_rc -ne 0 ]]; then
     handle_deploy_failure "deploy validation failed under $JL_PYTHON"
@@ -532,6 +549,8 @@ start_remote_tmux() {
     export DESIGN='$DESIGN' CHECKPOINTS='$CHECKPOINTS' MANIFEST_REL=manifest.json
     export EXPECTED_CACHE_ENTRIES='$EXPECTED_CACHE_ENTRIES'
     export MIN_REMOTE_HOME_FREE_BYTES='$MIN_REMOTE_HOME_FREE_BYTES'
+    export PILOT_HOME_FLOOR_BYTES='$PILOT_HOME_FLOOR_BYTES'
+    export PILOT_CACHE_SAFETY_MARGIN_BYTES='$PILOT_CACHE_SAFETY_MARGIN_BYTES'
     export RUN_ID='$RUN_ID'
     tmux new-session -d -s '$TMUX_SESSION' \"$JL_REPO/$REMOTE_RUN_SCRIPT\"
   "
@@ -580,11 +599,12 @@ print_watch_line() {
 cmd_watch() {
   load_instance_id
   echo "Watcher only (no relaunch). instance=$INSTANCE_ID interval=${WATCH_INTERVAL_SEC}s"
+  local rc
   while true; do
     set +e
     print_watch_line
-    local rc=$?
-    set -e
+    rc=$?
+    # exit codes 0/2 are intentional terminal states (not errexit failures)
     if [[ $rc -eq 0 || $rc -eq 2 ]]; then
       exit "$rc"
     fi
@@ -726,6 +746,7 @@ alert_preserve_no_pause() {
 }
 
 cmd_fetch_results() {
+  local brc drc size attempt ok
   load_instance_id
   local_disk_preflight
   mkdir -p "$LOCAL_FETCH_DIR"
@@ -733,7 +754,7 @@ cmd_fetch_results() {
   local size
   set +e
   size="$(build_remote_archive "$ARCHIVE_NAME" | tail -n 1 | tr -d '[:space:]')"
-  local brc=$?
+  brc=$?
   set -e
   if [[ $brc -ne 0 || -z "$size" ]]; then
     cmd_fetch_diagnostic
@@ -755,7 +776,7 @@ PY
     jl_download "$INSTANCE_ID" "$JL_TMP/$ARCHIVE_NAME" "$LOCAL_FETCH_DIR/$ARCHIVE_NAME"
     jl_download "$INSTANCE_ID" "$JL_TMP/$ARCHIVE_NAME.sha256" "$LOCAL_FETCH_DIR/$ARCHIVE_NAME.sha256"
     verify_local_archive "$LOCAL_FETCH_DIR" "$ARCHIVE_NAME"
-    local drc=$?
+    drc=$?
     set -e
     if [[ $drc -eq 0 ]]; then ok=1; break; fi
     sleep 2
@@ -800,13 +821,17 @@ cmd_start() {
 }
 
 cmd_watch_until_terminal() {
+  # Under `set -e`, a non-zero `return` can abort the whole script before the
+  # caller captures $?. Keep errexit off around status capture + return.
   load_instance_id
+  local rc
   while true; do
     set +e
     print_watch_line
-    local rc=$?
-    set -e
-    if [[ $rc -eq 0 || $rc -eq 2 ]]; then return "$rc"; fi
+    rc=$?
+    if [[ $rc -eq 0 || $rc -eq 2 ]]; then
+      return "$rc"
+    fi
     sleep "$WATCH_INTERVAL_SEC"
   done
 }
@@ -822,15 +847,23 @@ cmd_start_and_watch() {
   upload_inputs_and_runner
   write_remote_deadline
   start_remote_tmux
+  local wrc
   set +e
   cmd_watch_until_terminal
-  local wrc=$?
+  wrc=$?
   set -e
+  # wrc captured after predeclared local (local alone would zero $?).
   if [[ $wrc -eq 2 ]]; then
     cmd_preserve_failure || true
     cmd_fetch_diagnostic || true
-    alert_preserve_no_pause "pilot FAILED on remote"
-    die "start-and-watch aborted on remote FAILED (no automatic pause)"
+    if remote_has_scientific_outputs; then
+      alert_preserve_no_pause "pilot FAILED with partial scientific outputs present"
+      die "start-and-watch aborted on remote FAILED (outputs preserved; no automatic pause)"
+    fi
+    # Failed preflight / early failure with zero scientific outputs → pause GPU.
+    echo "ALERT: remote FAILED with zero scientific outputs — collecting diagnostics and pausing"
+    pause_instance
+    die "start-and-watch aborted on remote FAILED before scientific outputs; GPU paused"
   fi
   [[ $wrc -eq 0 ]] || die "watcher exited rc=$wrc"
   cmd_fetch_results

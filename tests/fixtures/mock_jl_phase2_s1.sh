@@ -94,6 +94,21 @@ case "$cmd" in
       touch "$DIR/tmux_running"
       mkdir -p "$DIR/remote/STATE"
       echo "RUNNING" > "$DIR/remote/STATE/current_stage.txt"
+      if [[ -f "$DIR/simulate_fail_preflight" ]]; then
+        echo "FAILED" > "$DIR/remote/STATE/current_stage.txt"
+        echo "preflight boom" > "$DIR/remote/STATE/FAILED"
+        # Zero scientific outputs
+        exit 0
+      fi
+      if [[ -f "$DIR/simulate_fail_partial" ]]; then
+        echo "FAILED" > "$DIR/remote/STATE/current_stage.txt"
+        echo "mid boom" > "$DIR/remote/STATE/FAILED"
+        mkdir -p "$DIR/remote/cache"
+        echo '{"ok":true}' > "$DIR/remote/plan.json"
+        echo '{"ok":true}' > "$DIR/remote/summary.json"
+        echo '{"ok":true}' > "$DIR/remote/runtime_report.json"
+        exit 0
+      fi
       if [[ -f "$DIR/simulate_success" ]]; then
         for m in deps.done offline_all_checkpoints.done extract.done probe_plumbing.done activation_verify.done archive_verify.done READY; do
           date -u +%Y-%m-%dT%H:%M:%SZ > "$DIR/remote/STATE/$m"
@@ -138,7 +153,16 @@ case "$cmd" in
       echo "phase2 deploy checks OK"
       exit 0
     fi
-    if echo "$remote_cmd" | grep -q "tar -czf"; then
+    # Diagnostic archive BEFORE scientific tar matcher (both contain tar -czf).
+    if echo "$remote_cmd" | grep -q "diag_stage\|phase2_s1_diagnostic"; then
+      stage="$DIR/diag_stage"
+      rm -rf "$stage"; mkdir -p "$stage/STATE" "$stage/logs"
+      echo fail > "$stage/STATE/FAILED"
+      tar -czf "$DIR/remote/phase2_s1_diagnostic.tar.gz" -C "$stage" .
+      ( cd "$DIR/remote" && shasum -a 256 phase2_s1_diagnostic.tar.gz > phase2_s1_diagnostic.tar.gz.sha256 )
+      exit 0
+    fi
+    if echo "$remote_cmd" | grep -q "tar -czf" && echo "$remote_cmd" | grep -q "phase2_s1_results"; then
       if [[ -f "$DIR/fail_archive" ]]; then
         exit 1
       fi
@@ -161,18 +185,22 @@ case "$cmd" in
         tar -czf "$DIR/remote/$aname" -C "$stage" .
         ( cd "$DIR/remote" && shasum -a 256 "$aname" > "$aname.sha256" )
       fi
-      # Also refresh remote OUT copies for watcher
-      cp -a "$stage"/. "$DIR/remote/" 2>/dev/null || true
+      # Seed OUT members for archive verify without implying a live failed-run cache.
+      mkdir -p "$DIR/remote/out_seed"
+      cp -a "$stage"/. "$DIR/remote/out_seed/" 2>/dev/null || true
+      # Only plant scientific OUT files when simulating success / partial-science failure.
+      if [[ -f "$DIR/simulate_success" || -f "$DIR/simulate_fail_partial" ]]; then
+        cp -a "$stage"/. "$DIR/remote/" 2>/dev/null || true
+      fi
       wc -c < "$DIR/remote/$aname"
       exit 0
     fi
-    if echo "$remote_cmd" | grep -q "diag_stage\|phase2_s1_diagnostic"; then
-      stage="$DIR/diag_stage"
-      rm -rf "$stage"; mkdir -p "$stage/STATE" "$stage/logs"
-      echo fail > "$stage/STATE/FAILED"
-      tar -czf "$DIR/remote/phase2_s1_diagnostic.tar.gz" -C "$stage" .
-      ( cd "$DIR/remote" && shasum -a 256 phase2_s1_diagnostic.tar.gz > phase2_s1_diagnostic.tar.gz.sha256 )
-      exit 0
+    # remote_has_scientific_outputs
+    if echo "$remote_cmd" | grep -q "test -f" && echo "$remote_cmd" | grep -q "summary.json" && echo "$remote_cmd" | grep -q "plan.json"; then
+      if [[ -f "$DIR/remote/summary.json" && -f "$DIR/remote/plan.json" && -f "$DIR/remote/runtime_report.json" ]]; then
+        exit 0
+      fi
+      exit 1
     fi
     exit 0
     ;;

@@ -42,8 +42,8 @@ def jl_env(tmp_path: Path):
     keep = sorted({m.pair_id for m in man.items})[:2]
     man.items = [m for m in man.items if m.pair_id in keep]
     man.n_pairs = len(keep)
-    from dataclasses import asdict
     import hashlib
+    from dataclasses import asdict
 
     canon = json.dumps(
         [asdict(m) for m in sorted(man.items, key=lambda x: x.item_id)],
@@ -171,6 +171,35 @@ def test_planning_rate_default_9940():
     text = LAUNCHER.read_text(encoding="utf-8")
     assert 'RUPEES_PER_HOUR="${RUPEES_PER_HOUR:-99.40}"' in text
     assert 'resume "$INSTANCE_ID" -g "$GPU_SKU"' in text
+    # Bash pitfall: never assign $? on the same statement as `local`.
+    import re
+
+    assert not re.search(r"local +\w+=\$\?", text)
+    # And never `local x` immediately before `x=$?`
+    lines = text.splitlines()
+    for i, line in enumerate(lines[:-1]):
+        if re.match(r"\s*local \w+\s*$", line) and re.match(r"\s*\w+=\$\?\s*$", lines[i + 1]):
+            raise AssertionError(f"local before $? capture at lines {i + 1}-{i + 2}")
+
+
+def test_failed_preflight_zero_science_pauses(jl_env):
+    env, mock_dir, *_ = jl_env
+    (mock_dir / "simulate_fail_preflight").write_text("1\n")
+    r = run_launcher(env, "start-and-watch", check=False, timeout=90)
+    assert r.returncode != 0, r.stderr + r.stdout
+    out = (r.stderr + r.stdout).lower()
+    assert "failed" in out
+    assert (mock_dir / "paused").exists(), "zero-science preflight failure must jl pause"
+    assert "paused" in out or "gpu paused" in out
+
+
+def test_failed_with_partial_science_preserves_no_pause(jl_env):
+    env, mock_dir, *_ = jl_env
+    (mock_dir / "simulate_fail_partial").write_text("1\n")
+    r = run_launcher(env, "start-and-watch", check=False, timeout=90)
+    assert r.returncode != 0
+    assert not (mock_dir / "paused").exists(), "partial scientific outputs must not auto-pause"
+    assert "preserved" in (r.stderr + r.stdout).lower() or "no automatic pause" in (r.stderr + r.stdout).lower()
 
 
 def test_deadline_expiration_mid_run(tmp_path: Path):
@@ -203,8 +232,8 @@ def test_corrupt_and_missing_activation(tmp_path: Path):
     keep = sorted({m.pair_id for m in man.items})[:1]
     man.items = [m for m in man.items if m.pair_id in keep]
     man.n_pairs = 1
-    from dataclasses import asdict
     import hashlib
+    from dataclasses import asdict
 
     canon = json.dumps(
         [asdict(m) for m in sorted(man.items, key=lambda x: x.item_id)],

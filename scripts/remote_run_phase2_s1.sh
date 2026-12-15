@@ -13,7 +13,15 @@ CHECKPOINTS="${CHECKPOINTS:-SFT,DPO,RLVR,final}"
 BUDGET="${BUDGET_RUPEES:-40}"
 DESIGN="${DESIGN:-pilot}"
 EXPECTED_CACHE_ENTRIES="${EXPECTED_CACHE_ENTRIES:-72}"
-MIN_REMOTE_HOME_FREE_BYTES="${MIN_REMOTE_HOME_FREE_BYTES:-$((5 * 1024 * 1024 * 1024))}"
+PILOT_HOME_FLOOR_BYTES="${PILOT_HOME_FLOOR_BYTES:-$((1 * 1024 * 1024 * 1024))}"
+PILOT_CACHE_SAFETY_MARGIN_BYTES="${PILOT_CACHE_SAFETY_MARGIN_BYTES:-$((256 * 1024 * 1024))}"
+if [[ -z "${MIN_REMOTE_HOME_FREE_BYTES:-}" ]]; then
+  if [[ "${DESIGN:-pilot}" == "pilot" ]]; then
+    MIN_REMOTE_HOME_FREE_BYTES="${PILOT_HOME_FLOOR_BYTES}"
+  else
+    MIN_REMOTE_HOME_FREE_BYTES=$((5 * 1024 * 1024 * 1024))
+  fi
+fi
 STATE="${OUT}/STATE"
 LOG="${TMP}/logs"
 
@@ -65,7 +73,17 @@ for name in ("zstandard", "typer", "pandas", "numpy", "yaml", "torch", "transfor
         missing.append(f"{name}: {exc}")
 if missing:
     raise SystemExit("; ".join(missing))
-need_home = int("${MIN_REMOTE_HOME_FREE_BYTES}")
+from rc.exp.phase2.storage_estimate import pilot_home_free_requirement
+req = pilot_home_free_requirement(
+    safety_margin_bytes=int("${PILOT_CACHE_SAFETY_MARGIN_BYTES}"),
+    absolute_floor_bytes=int("${PILOT_HOME_FLOOR_BYTES}"),
+)
+# Env override wins if larger; never below computed requirement for pilot.
+need_home = max(int("${MIN_REMOTE_HOME_FREE_BYTES}"), int(req["required_home_free_bytes"]) if "${DESIGN}" == "pilot" else int("${MIN_REMOTE_HOME_FREE_BYTES}"))
+print("cache_bytes_estimate", req["cache_bytes_estimate"])
+print("safety_margin_bytes", req["safety_margin_bytes"])
+print("required_home_free_bytes", need_home)
+print("durable_root", req["durable_root"], "temporary_root", req["temporary_root"])
 for label, path, need in (
     ("/tmp", Path("/tmp"), 2 * 1024**3),
     ("/home", Path("/home"), need_home),

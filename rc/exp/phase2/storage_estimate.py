@@ -27,6 +27,39 @@ class StorageEstimate:
     note: str
 
 
+def pilot_home_free_requirement(
+    *,
+    n_items: int = 18,
+    n_checkpoints: int = 4,
+    n_sites: int = 4,
+    n_layers: int = 16,
+    safety_margin_bytes: int = 256 * 1024 * 1024,
+    absolute_floor_bytes: int = 1 * 1024 * 1024 * 1024,
+) -> dict[str, Any]:
+    """Engineering-pilot /home free-space requirement with cache estimate + margin.
+
+    Durable activations stay under /home; /tmp is temporary only.
+    """
+    est = estimate_storage(
+        n_items=n_items,
+        n_checkpoints=n_checkpoints,
+        n_sites=n_sites,
+        n_layers=n_layers,
+        include_attn_mlp=False,
+    )
+    need = int(est.bytes_total_fp16_resid) + int(safety_margin_bytes)
+    required = max(need, int(absolute_floor_bytes))
+    return {
+        "cache_bytes_estimate": int(est.bytes_total_fp16_resid),
+        "safety_margin_bytes": int(safety_margin_bytes),
+        "absolute_floor_bytes": int(absolute_floor_bytes),
+        "required_home_free_bytes": required,
+        "durable_root": "/home",
+        "temporary_root": "/tmp",
+        "note": "Pilot may use 1 GiB floor when cache+margin is smaller; never drop below floor.",
+    }
+
+
 def resid_bytes_per_item(
     *,
     n_sites: int = 5,
