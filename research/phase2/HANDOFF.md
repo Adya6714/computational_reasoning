@@ -11,7 +11,7 @@ untouched. Specs remain **PROPOSED** (no freeze events).
 | Worktree | `/Users/adya/Projects/cr-phase1` |
 | Branch | `work/phase1` → `origin/rc-v1.1` |
 | Base tip before Phase 2 | `6e576c6` (mech launchers / A30 billing) |
-| Implementation commit | `96a0bf61a24d291f83bdead0e6aea396d27498ba` |
+| Implementation commit | `5bba2d90b7a37fa459aeb2d1c28ad0326e538ee0` |
 
 Recent Phase 1 context on tip: Panel A/B confirmatory analyses, generic
 copying + negative steering GPU paths, L1/W1 instruments.
@@ -139,4 +139,5 @@ cache resume idempotent. **No experimental results claimed from fixtures.**
 
 ## 13. Implementation commit SHA
 
-`96a0bf61a24d291f83bdead0e6aea396d27498ba` on `work/phase1` / `origin/rc-v1.1`.
+Implementation: `5bba2d90b7a37fa459aeb2d1c28ad0326e538ee0`.
+Tip after handoff-note commit: see `git rev-parse origin/rc-v1.1`.
