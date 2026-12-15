@@ -26,11 +26,20 @@ copying + negative steering GPU paths, L1/W1 instruments.
 | P1 backend pins | `rc/exp/phase1/p1_backend.py` | Cross-checked by `assert_pins_match_backend` |
 | Snapshot resolve | `rc/exp/phase1/snapshot_resolve.py` | Future GPU preflight (not invoked) |
 | Program positions | `rc/exp/e2_interchange.program_positions` | Audited spans |
+| Exec-status spans | `rc/exp/exec_status_repr.py` (`span_positions`, `cache_unit`) | Prefer for exec-status units when packing full E0-style caches |
 | Tokenizer align / G1–L1 tests | `rc/exp/phase1/tokenizer_align.py`, G1/L1 tests | Avoid silent alignment bugs |
 | E1 probes | `rc/exp/e1_probes.py` | Grouped CV / baseline patterns reused in `phase2.probes` |
+| E2 Engine / DAS | `rc/exp/e2_interchange.py`, `rc/run/das.py` | Production S2 triad-style interchange (hooks used in CPU fixtures first) |
+| L1 donor cache | `rc/exp/phase1/l1.py` (`cache_donor_activations`, `patch_from_cache`) | Cross-checkpoint residual reuse; compact-z `source_rows` caveat |
+| Developmental helpers | `rc/analysis/developmental.py` (`map_site_layer`, `local_sweep`) | Wired into S3 `transfer_site_layers` (not its outdated cost helper) |
+| W1 / W1b | `rc/exp/phase1/w1.py`, `w1b.py` | Optional weight-level follow-ups after S3 activation diffs |
 | Endpoint classify | `rc/analysis.p1.classify` | Trajectory multiclass labels |
 | Tiny models | `rc/exp/phase1/tiny.py` | Real tensor CPU tests |
 | Manifest / hashing / resume | `rc/common/{manifest,hashing,resume}.py` | Dataset manifests, integrity |
+
+Known G1/L1 pitfalls retained as Phase 2 constraints: compact donor-z indexing,
+fail-closed assign/answer alignment, GQA knockout mask expansion, optional
+tokenizer sidecars omitted from inference allow-patterns.
 
 ## 3. Phase 2 research master
 

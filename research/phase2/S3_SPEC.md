@@ -1,7 +1,10 @@
 # S3 — Developmental model diffing (PROPOSED)
 
 Status: **PROPOSED**. Budget ceiling ₹400. No freeze. No GPU started.
-Reuse S1 activations wherever possible.
+Reuse S1 activations wherever possible. Reuse
+`rc.analysis.developmental.map_site_layer` / `local_sweep` for cross-checkpoint
+site transfer (`phase2.model_diff.transfer_site_layers`). Do not use
+`developmental.dry_run_cost` (pre-GST-inclusive rates); use Phase 2 estimators.
 
 ## Question
 

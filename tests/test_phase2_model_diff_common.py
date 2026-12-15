@@ -15,6 +15,7 @@ from rc.exp.phase2.model_diff import (
     crosscoder_feasibility,
     dry_run_s3,
     linear_cka,
+    transfer_site_layers,
 )
 from rc.exp.phase2.storage_estimate import budget_check, default_pilot_report
 
@@ -23,6 +24,15 @@ def test_pins_match_p1_backend():
     pins = assert_pins_match_backend()
     assert pins["SFT"].startswith("6ff85758")
     assert pins["RLVR"].startswith("ebeabbca")
+
+
+def test_transfer_site_layers_reuses_developmental_helpers():
+    out = transfer_site_layers(16, source_n_layers=32, target_n_layers=32)
+    assert out["target_layer"] == 16
+    assert 16 in out["local_sweep"]
+    # Relative-depth map into a shallower toy stack.
+    mapped = transfer_site_layers(24, source_n_layers=32, target_n_layers=8)
+    assert 0 <= mapped["target_layer"] < 8
 
 
 def test_cka_identity_and_permutation_control():

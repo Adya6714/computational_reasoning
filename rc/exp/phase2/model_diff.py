@@ -14,6 +14,10 @@ from typing import Any
 
 import numpy as np
 
+# Reuse existing developmental helpers (do not reimplement relative-depth mapping).
+# Do NOT reuse developmental.dry_run_cost — it uses pre-GST-inclusive rates.
+from rc.analysis.developmental import local_sweep, map_site_layer
+
 HYPOTHESES = {
     "A": "representation_repair",
     "B": "suppression_of_incorrect_computation",
@@ -243,3 +247,16 @@ def compare_checkpoints(
     if heldout_pred is not None and heldout_true is not None:
         out["centered_r2_heldout"] = centered_r2(heldout_true, heldout_pred)
     return out
+
+
+def transfer_site_layers(
+    source_layer: int,
+    *,
+    source_n_layers: int = 32,
+    target_n_layers: int = 32,
+    sweep_offsets: tuple[int, ...] = (-2, -1, 0, 1, 2),
+) -> dict[str, Any]:
+    """Map a discovery-site layer across checkpoints via relative depth + local sweep."""
+    mapped = map_site_layer(source_layer, source_n_layers, target_n_layers)
+    sweep = local_sweep(int(mapped["target_layer"]), target_n_layers, offsets=sweep_offsets)
+    return {**mapped, "local_sweep": sweep}

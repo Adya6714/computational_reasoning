@@ -2,6 +2,16 @@
 
 Uses rc.run.hooks for real tensor edits. Distinguishes availability from causal use.
 Must not import torch at module top level.
+
+Reuse notes (from Phase 1 G1/L1):
+- Prefer residual/component patch via ``rc.run.hooks`` for site interchange.
+- If adapting L1 donor-cache head-z patches: compact answer-only z requires
+  ``source_rows=list(range(len(answer)))``, never absolute prompt indices
+  (see ``tests/test_phase1_head_patch.py``).
+- Keep discovery vs evaluation families disjoint; do not claim unique circuits
+  without sham/random/norm-matched controls.
+- Tokenizer alignment: use ``rc.exp.phase1.tokenizer_align`` and fail closed on
+  ambiguous spans (same policy as L1; unlike G2 silent fallbacks).
 """
 
 from __future__ import annotations
