@@ -1,0 +1,47 @@
+# Phase 2 Olmo Think campaign (PROPOSED). Does not freeze anything. Does not start GPUs.
+experiment: phase2_olmo
+name: phase2_olmo
+prompt_id: P1b
+device: cuda
+status: PROPOSED
+checkpoints:
+  SFT: olmo3-7b-think-sft
+  DPO: olmo3-7b-think-dpo
+  RLVR: olmo3-7b-think-rlvr-step_0825
+  final: olmo3-7b-think
+# every 2nd residual layer (matches Phase-1 L1 patch_layers: every_2)
+layers: every_2
+sites:
+  - assign_orig
+  - guard
+  - assign_compete
+  - use
+  - answer
+studies:
+  S1:
+    budget_rupees: 350
+    primary:
+      - family_cv_probe_above_permutation
+      - lexical_baseline_gap
+      - correct_state_given_incorrect_output
+  S2:
+    budget_rupees: 400
+    primary:
+      - bidirectional_interchange_minus_sham
+      - live_preservation
+  S3:
+    budget_rupees: 400
+    reuse_s1_activations: true
+budget:
+  a30_rupees_per_hour: 38.88
+  a100_rupees_per_hour: 84.24
+  rates_include_gst: true
+storage:
+  prefer_tmp: true
+  verify_persistent_before_retain: true
+  refuse_mac_multigb_download: true
+claim_boundaries:
+  - Panel A/B retrospective only; not fresh confirmation
+  - Olmo behavioural distinct from Qwen mechanistic
+  - availability != causal use
+  - neuron index != functional identity
