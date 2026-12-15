@@ -1,6 +1,6 @@
 # S1 Final Pre-Launch Handoff
 
-**Full SHA:** (set at push tip)
+**Full SHA:** `e26a0180c8965e98445618edd3d62f6353d0241d`
 
 **Readiness verdict:** READY FOR PI-GATED PILOT LAUNCH (engineering only).  
 No scientific freeze. No GPU started in this pass.
