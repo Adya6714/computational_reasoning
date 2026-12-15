@@ -1,6 +1,6 @@
 # S1 Production Handoff (incremental)
 
-**Branch tip:** `211777742571f9ac4c311e942ca045cf4bf43686` on `origin/rc-v1.1`.
+**Branch tip:** `25a59b30846cc2d729abcdc2587a5f226fd7ec4c` on `origin/rc-v1.1`.
 
 **Status:** Production path implemented. GPUs not started. Val-C / prereg not frozen. Scientific inference not authorized from pilot.
 
