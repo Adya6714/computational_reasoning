@@ -1,6 +1,6 @@
 # S1 Production Handoff (incremental)
 
-**Branch tip:** commit after this push on `origin/rc-v1.1` (see `git rev-parse HEAD`).
+**Branch tip:** `211777742571f9ac4c311e942ca045cf4bf43686` on `origin/rc-v1.1`.
 
 **Status:** Production path implemented. GPUs not started. Val-C / prereg not frozen. Scientific inference not authorized from pilot.
 
