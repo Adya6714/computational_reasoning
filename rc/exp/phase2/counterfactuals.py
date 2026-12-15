@@ -41,7 +41,7 @@ def make_arithmetic_consumer_program(
         raise ValueError(f"unsupported consumer_op {consumer_op!r}")
     lines = [
         f"{var} = {original}",
-        f"if {str(guard_true).lower()}:",
+        f"if {guard_true}:",  # True/False — executable Python
         f"    {var} = {assigned}",
     ]
     if distractor is not None:
@@ -55,7 +55,7 @@ def make_arithmetic_consumer_program(
         original_value=original,
         assigned_value=assigned,
         oracle_value=oracle,
-        exec_live=False,
+        exec_live=bool(guard_true),
         guard_true=guard_true,
         consumer=consumer_op,
         factors={
@@ -85,16 +85,17 @@ def factorial_grid(
         for a in assigneds:
             if a == o:
                 continue
-            for g in guards:
-                for c in consumers:
-                    fam = f"{family_prefix}-{o}-{a}-{int(g)}-{c}"
+            for c in consumers:
+                # Matched LIVE/DEAD share one family (guard is pair role, not family).
+                fam = f"{family_prefix}-{o}-{a}-{c}"
+                for g in guards:
                     items.append(
                         make_arithmetic_consumer_program(
                             original=o,
                             assigned=a,
                             guard_true=g,
                             consumer_op=c,
-                            item_id=f"{fam}-{n:04d}",
+                            item_id=f"{fam}-{'L' if g else 'D'}-{n:04d}",
                             family_id=fam,
                         )
                     )

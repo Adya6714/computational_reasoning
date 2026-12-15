@@ -44,10 +44,11 @@ RATES_INR: dict[str, float] = {
     "a100_rupees_per_hour": A100_RUPEES_PER_HOUR_GST_INCL,
 }
 
+# PI planning ceilings (GST-inclusive). S1 includes ₹40 engineering pilot.
 BUDGET_CEILINGS: dict[str, float] = {
-    "S1": 350.0,
-    "S2": 400.0,
-    "S3": 400.0,
+    "S1": 250.0,
+    "S2": 350.0,
+    "S3": 300.0,
 }
 
 OLMO_D_MODEL = 4096

@@ -176,11 +176,11 @@ def build_counterfactual_manifest(
     if not raw:
         raise RuntimeError("counterfactual grid produced zero items")
 
-    # Pair id = family without guard bit: share o-a-consumer across LIVE/DEAD.
+    # Pair id = shared family (LIVE/DEAD matched); family_id already excludes guard.
     items: list[ManifestItem] = []
     pair_ids: set[str] = set()
     for it in raw:
-        pair_id = f"{family_prefix}-{it.original_value}-{it.assigned_value}-{it.consumer}"
+        pair_id = it.family_id
         pair_role = "live" if it.guard_true else "dead"
         pair_ids.add(pair_id)
         items.append(
@@ -205,22 +205,33 @@ def build_counterfactual_manifest(
         disc_fams: list[str] = sorted({m.family_id for m in items})
         eval_fams: list[str] = []
     else:
+        # Family-disjoint discovery/eval; LIVE/DEAD of a pair stay together.
         split = split_discovery_eval(
             [m.to_counterfactual() for m in items],
             eval_fraction=eval_fraction,
             seed=seed,
         )
-        disc_set = {it.item_id for it in split["discovery"]}
-        eval_set = {it.item_id for it in split["evaluation"]}
+        disc_fams_set = {it.family_id for it in split["discovery"]}
+        eval_fams_set = {it.family_id for it in split["evaluation"]}
         rebuilt: list[ManifestItem] = []
         for m in items:
-            sp = "discovery" if m.item_id in disc_set else "evaluation"
-            if m.item_id not in disc_set and m.item_id not in eval_set:
-                raise RuntimeError(f"item not in discovery/eval split: {m.item_id}")
+            if m.family_id in disc_fams_set:
+                sp = "discovery"
+            elif m.family_id in eval_fams_set:
+                sp = "evaluation"
+            else:
+                raise RuntimeError(f"item family not in discovery/eval split: {m.family_id}")
             rebuilt.append(ManifestItem(**{**asdict(m), "split": sp}))
         items = rebuilt
-        disc_fams = sorted({m.family_id for m in items if m.split == "discovery"})
-        eval_fams = sorted({m.family_id for m in items if m.split == "evaluation"})
+        disc_fams = sorted(disc_fams_set)
+        eval_fams = sorted(eval_fams_set)
+        # Spec minima (S1_PRODUCTION_SPEC §9)
+        n_disc_items = sum(1 for m in items if m.split == "discovery")
+        n_eval_items = sum(1 for m in items if m.split == "evaluation")
+        if len(disc_fams) < 8 or n_disc_items < 24:
+            raise RuntimeError(f"production discovery too small: families={len(disc_fams)} items={n_disc_items}")
+        if len(eval_fams) < 6 or n_eval_items < 16:
+            raise RuntimeError(f"production evaluation too small: families={len(eval_fams)} items={n_eval_items}")
 
     n_pairs = len({m.pair_id for m in items})
     # Fingerprint: hash of canonical item list (deterministic).
@@ -362,9 +373,10 @@ def build_historical_manifest() -> S1Manifest:
             "programs_embedded": sum(1 for m in items if m.program.strip()),
             "n_items": len(items),
             "extract_requires_nonempty_program": True,
+            "enrichment_required": True,
         },
     )
-    man.validate()
+    # Programs are empty until enrich_historical_manifest; skip validate here.
     return man
 
 
@@ -390,18 +402,50 @@ def build_val_c_stub_manifest() -> S1Manifest:
     )
 
 
-def build_manifest(source: str, *, design: str = "pilot", max_items: int | None = None) -> S1Manifest:
+def build_manifest(
+    source: str,
+    *,
+    design: str = "pilot",
+    max_items: int | None = None,
+    enrich_historical: bool = True,
+    exclude_pilot_families: bool = False,
+    pilot_manifest_path: Path | None = None,
+    verify_oracles: bool = True,
+) -> S1Manifest:
     if source == "counterfactual":
-        return build_counterfactual_manifest(design=design)
-    if source == "panel_a":
-        return build_panel_manifest("panel_a", max_items=max_items)
-    if source == "panel_b":
-        return build_panel_manifest("panel_b", max_items=max_items)
-    if source == "historical":
-        return build_historical_manifest()
-    if source == "val_c":
+        man = build_counterfactual_manifest(design=design)
+    elif source == "panel_a":
+        man = build_panel_manifest("panel_a", max_items=max_items)
+    elif source == "panel_b":
+        man = build_panel_manifest("panel_b", max_items=max_items)
+    elif source == "historical":
+        man = build_historical_manifest()
+        if enrich_historical:
+            from rc.exp.phase2.s1_enrich import enrich_historical_manifest
+
+            man = enrich_historical_manifest(man)
+    elif source == "val_c":
         return build_val_c_stub_manifest()
-    raise ValueError(f"unknown source {source!r}")
+    else:
+        raise ValueError(f"unknown source {source!r}")
+
+    if exclude_pilot_families and source == "counterfactual" and design != "pilot":
+        from rc.exp.phase2.s1_enrich import exclude_families, pilot_family_ids_from_manifest
+
+        if pilot_manifest_path is None:
+            raise ValueError("exclude_pilot_families requires pilot_manifest_path")
+        pilot = load_manifest(pilot_manifest_path)
+        man = exclude_families(
+            man,
+            pilot_family_ids_from_manifest(pilot),
+            note="exclude engineering-pilot families from scientific production",
+        )
+
+    if verify_oracles and source == "counterfactual":
+        from rc.exp.phase2.s1_oracle import verify_manifest_oracles
+
+        man.notes["oracle_verification"] = verify_manifest_oracles(man.items)
+    return man
 
 
 def manifest_to_dict(man: S1Manifest) -> dict[str, Any]:

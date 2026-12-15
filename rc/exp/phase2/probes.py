@@ -6,7 +6,7 @@ Must not import torch at module top level.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -274,6 +274,231 @@ def decode_correct_state_given_incorrect_output(
     return fit
 
 
+def random_feature_control(
+    x: np.ndarray,
+    y: np.ndarray,
+    family_ids: Sequence[str],
+    *,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """Gaussian random features matched to ``x`` shape (control for dimensionality)."""
+    rng = np.random.default_rng(seed)
+    xr = rng.standard_normal(size=np.asarray(x).shape)
+    return fit_linear_probe_oof(xr, y, family_ids)
+
+
+def prompt_length_baseline(
+    lengths: Sequence[int],
+    y: np.ndarray,
+    family_ids: Sequence[str],
+) -> dict[str, Any]:
+    x = np.asarray(lengths, dtype=np.float64).reshape(-1, 1)
+    return fit_linear_probe_oof(x, y, family_ids)
+
+
+def family_membership_baseline(
+    family_ids: Sequence[str],
+    y: np.ndarray,
+) -> dict[str, Any]:
+    """One-hot family id → label (leakage / family shortcut check)."""
+    fams = sorted(set(family_ids))
+    idx = {f: i for i, f in enumerate(fams)}
+    x = np.zeros((len(family_ids), len(fams)), dtype=np.float64)
+    for i, f in enumerate(family_ids):
+        x[i, idx[str(f)]] = 1.0
+    return fit_linear_probe_oof(x, y, family_ids)
+
+
+def candidate_identity_baseline(
+    candidate_ids: Sequence[int],
+    y: np.ndarray,
+    family_ids: Sequence[str],
+) -> dict[str, Any]:
+    """Decode from a visible candidate integer (lexical identity leakage)."""
+    x = np.asarray(candidate_ids, dtype=np.float64).reshape(-1, 1)
+    return fit_linear_probe_oof(x, y, family_ids)
+
+
+def combined_lexical_position_baseline(
+    token_ids: Sequence[Sequence[int]],
+    positions: Sequence[int],
+    y: np.ndarray,
+    family_ids: Sequence[str],
+) -> dict[str, Any]:
+    lex = lexical_baseline(token_ids, y, family_ids)
+    # Recompute dense projection features jointly with position.
+    from scipy import sparse
+
+    rows, cols, data = [], [], []
+    for i, ids in enumerate(token_ids):
+        for t in ids:
+            rows.append(i)
+            cols.append(int(t) % 50_000)
+            data.append(1.0)
+    bag = sparse.csr_matrix((data, (rows, cols)), shape=(len(token_ids), 50_000))
+    rng = np.random.default_rng(1)
+    proj = rng.standard_normal((50_000, 32))
+    xd = np.asarray(bag @ proj)
+    pos = np.asarray(positions, dtype=np.float64).reshape(-1, 1)
+    x = np.concatenate([xd, pos], axis=1)
+    fit = fit_linear_probe_oof(x, y, family_ids)
+    fit["lexical_alone"] = float(lex["value"])
+    return fit
+
+
+def held_out_value_generalization(
+    x: np.ndarray,
+    y: np.ndarray,
+    family_ids: Sequence[str],
+    *,
+    hold_values: Sequence[int] | None = None,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """Train excluding a value set; evaluate only on held-out values."""
+    y = np.asarray(y)
+    classes = sorted(set(int(v) for v in y))
+    if hold_values is None:
+        rng = np.random.default_rng(seed)
+        n_hold = max(1, len(classes) // 3)
+        hold = set(int(v) for v in rng.choice(classes, size=min(n_hold, len(classes)), replace=False))
+    else:
+        hold = set(int(v) for v in hold_values)
+    te = np.array([i for i, v in enumerate(y) if int(v) in hold], dtype=np.int64)
+    tr = np.array([i for i, v in enumerate(y) if int(v) not in hold], dtype=np.int64)
+    if len(te) < 4 or len(tr) < 8 or len(set(y[tr])) < 2:
+        return {
+            "metric": "accuracy",
+            "value": None,
+            "n": int(len(te)),
+            "hold_values": sorted(hold),
+            "note": "insufficient held-out value split",
+            "endpoint": "exploratory",
+        }
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import accuracy_score
+
+    xtr, xte = _standardize(np.asarray(x, dtype=np.float64)[tr], np.asarray(x, dtype=np.float64)[te])
+    clf = LogisticRegression(max_iter=200)
+    clf.fit(xtr, y[tr])
+    pred = clf.predict(xte)
+    return {
+        "metric": "accuracy",
+        "value": float(accuracy_score(y[te], pred)),
+        "n": int(len(te)),
+        "n_train": int(len(tr)),
+        "hold_values": sorted(hold),
+        "endpoint": "exploratory",
+    }
+
+
+def held_out_template_generalization(
+    x: np.ndarray,
+    y: np.ndarray,
+    family_ids: Sequence[str],
+    templates: Sequence[str],
+    *,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """Hold out one template string for evaluation."""
+    y = np.asarray(y)
+    temps = np.asarray([str(t) for t in templates])
+    uniq = sorted(set(temps.tolist()))
+    if len(uniq) < 2:
+        return {
+            "metric": "accuracy",
+            "value": None,
+            "note": "need ≥2 templates",
+            "endpoint": "exploratory",
+        }
+    rng = np.random.default_rng(seed)
+    hold = str(rng.choice(uniq))
+    te = np.where(temps == hold)[0]
+    tr = np.where(temps != hold)[0]
+    if len(te) < 3 or len(tr) < 8:
+        return {
+            "metric": "accuracy",
+            "value": None,
+            "hold_template": hold,
+            "note": "insufficient template split",
+            "endpoint": "exploratory",
+        }
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import accuracy_score
+
+    xtr, xte = _standardize(np.asarray(x, dtype=np.float64)[tr], np.asarray(x, dtype=np.float64)[te])
+    clf = LogisticRegression(max_iter=200)
+    clf.fit(xtr, y[tr])
+    pred = clf.predict(xte)
+    return {
+        "metric": "accuracy",
+        "value": float(accuracy_score(y[te], pred)),
+        "n": int(len(te)),
+        "hold_template": hold,
+        "endpoint": "exploratory",
+    }
+
+
+def family_clustered_accuracy_ci(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    family_ids: Sequence[str],
+    *,
+    n_boot: int = 200,
+    seed: int = 0,
+) -> dict[str, float]:
+    """Cluster bootstrap CI over families for accuracy."""
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    fams = np.asarray([str(f) for f in family_ids])
+    uniq = sorted(set(fams.tolist()))
+    rng = np.random.default_rng(seed)
+    accs = []
+    for _ in range(n_boot):
+        draw = rng.choice(uniq, size=len(uniq), replace=True)
+        mask = np.isin(fams, draw)
+        if mask.sum() == 0:
+            continue
+        accs.append(float(np.mean(y_true[mask] == y_pred[mask])))
+    arr = np.asarray(accs, dtype=np.float64)
+    point = float(np.mean(y_true == y_pred))
+    return {
+        "accuracy": point,
+        "ci_low": float(np.quantile(arr, 0.025)) if len(arr) else point,
+        "ci_high": float(np.quantile(arr, 0.975)) if len(arr) else point,
+        "n_families": float(len(uniq)),
+        "n_boot": float(len(arr)),
+    }
+
+
+def paired_live_dead_consistency(
+    pred_by_item: Mapping[str, int],
+    oracle_by_item: Mapping[str, int],
+    pair_role_by_item: Mapping[str, str],
+    pair_id_by_item: Mapping[str, str],
+) -> dict[str, Any]:
+    """P(decode(LIVE)=oracle_LIVE ∧ decode(DEAD)=oracle_DEAD) on matched pairs."""
+    by_pair: dict[str, dict[str, str]] = {}
+    for item_id, pair_id in pair_id_by_item.items():
+        by_pair.setdefault(pair_id, {})[str(pair_role_by_item.get(item_id, "")).lower()] = item_id
+    n = 0
+    n_ok = 0
+    for pair_id, roles in by_pair.items():
+        if "live" not in roles or "dead" not in roles:
+            continue
+        lid, did = roles["live"], roles["dead"]
+        if lid not in pred_by_item or did not in pred_by_item:
+            continue
+        n += 1
+        if pred_by_item[lid] == oracle_by_item[lid] and pred_by_item[did] == oracle_by_item[did]:
+            n_ok += 1
+    return {
+        "n_pairs": n,
+        "consistency": (float(n_ok) / n) if n else None,
+        "n_consistent": n_ok,
+        "endpoint": "primary",
+    }
+
+
 def run_probe_battery(
     x: np.ndarray,
     y: np.ndarray,
@@ -281,6 +506,9 @@ def run_probe_battery(
     *,
     token_ids: Sequence[Sequence[int]] | None = None,
     positions: Sequence[int] | None = None,
+    prompt_lengths: Sequence[int] | None = None,
+    candidate_ids: Sequence[int] | None = None,
+    templates: Sequence[str] | None = None,
     n_perm: int = 10,
 ) -> list[ProbeResult]:
     linear = fit_linear_probe_oof(x, y, family_ids)
@@ -295,8 +523,32 @@ def run_probe_battery(
             n=int(linear["n"]),
             n_families=int(linear["n_families"]),
             endpoint="primary",
-        )
+        ),
+        ProbeResult(
+            name="shuffled_label_control",
+            metric=linear["metric"],
+            value=float(null["null_mean"]),
+            null_mean=null["null_mean"],
+            null_std=null["null_std"],
+            n=int(linear["n"]),
+            n_families=int(linear["n_families"]),
+            endpoint="primary",
+            notes="mean over label permutations",
+        ),
     ]
+    rnd = random_feature_control(x, y, family_ids)
+    results.append(
+        ProbeResult(
+            name="random_feature_control",
+            metric=rnd["metric"],
+            value=float(rnd["value"]),
+            null_mean=null["null_mean"],
+            null_std=null["null_std"],
+            n=int(rnd["n"]),
+            n_families=int(rnd["n_families"]),
+            endpoint="primary",
+        )
+    )
     if token_ids is not None:
         lex = lexical_baseline(token_ids, y, family_ids)
         results.append(
@@ -312,6 +564,20 @@ def run_probe_battery(
                 notes=f"selectivity_gap={selectivity_gap(linear['value'], lex['value']):.4f}",
             )
         )
+        if positions is not None:
+            comb = combined_lexical_position_baseline(token_ids, positions, y, family_ids)
+            results.append(
+                ProbeResult(
+                    name="lexical_position_combined",
+                    metric=comb["metric"],
+                    value=float(comb["value"]),
+                    null_mean=null["null_mean"],
+                    null_std=null["null_std"],
+                    n=int(comb["n"]),
+                    n_families=int(comb["n_families"]),
+                    endpoint="primary",
+                )
+            )
     if positions is not None:
         pos = positional_baseline(positions, y, family_ids)
         results.append(
@@ -324,6 +590,50 @@ def run_probe_battery(
                 n=int(pos["n"]),
                 n_families=int(pos["n_families"]),
                 endpoint="primary",
+            )
+        )
+    if prompt_lengths is not None:
+        pl = prompt_length_baseline(prompt_lengths, y, family_ids)
+        results.append(
+            ProbeResult(
+                name="prompt_length_baseline",
+                metric=pl["metric"],
+                value=float(pl["value"]),
+                null_mean=null["null_mean"],
+                null_std=null["null_std"],
+                n=int(pl["n"]),
+                n_families=int(pl["n_families"]),
+                endpoint="primary",
+                notes="label leakage check",
+            )
+        )
+    fam_base = family_membership_baseline(family_ids, y)
+    results.append(
+        ProbeResult(
+            name="family_membership_baseline",
+            metric=fam_base["metric"],
+            value=float(fam_base["value"]),
+            null_mean=null["null_mean"],
+            null_std=null["null_std"],
+            n=int(fam_base["n"]),
+            n_families=int(fam_base["n_families"]),
+            endpoint="primary",
+            notes="label leakage check",
+        )
+    )
+    if candidate_ids is not None:
+        cand = candidate_identity_baseline(candidate_ids, y, family_ids)
+        results.append(
+            ProbeResult(
+                name="candidate_identity_baseline",
+                metric=cand["metric"],
+                value=float(cand["value"]),
+                null_mean=null["null_mean"],
+                null_std=null["null_std"],
+                n=int(cand["n"]),
+                n_families=int(cand["n_families"]),
+                endpoint="primary",
+                notes="label leakage check",
             )
         )
     nl = mlp_probe(x, y, family_ids)
@@ -339,4 +649,35 @@ def run_probe_battery(
             endpoint="exploratory",
         )
     )
+    hog = held_out_value_generalization(x, y, family_ids)
+    if hog.get("value") is not None:
+        results.append(
+            ProbeResult(
+                name="held_out_value_generalization",
+                metric=str(hog["metric"]),
+                value=float(hog["value"]),
+                null_mean=null["null_mean"],
+                null_std=null["null_std"],
+                n=int(hog["n"]),
+                n_families=len(set(family_ids)),
+                endpoint="exploratory",
+                notes=f"hold_values={hog.get('hold_values')}",
+            )
+        )
+    if templates is not None:
+        hot = held_out_template_generalization(x, y, family_ids, templates)
+        if hot.get("value") is not None:
+            results.append(
+                ProbeResult(
+                    name="held_out_template_generalization",
+                    metric=str(hot["metric"]),
+                    value=float(hot["value"]),
+                    null_mean=null["null_mean"],
+                    null_std=null["null_std"],
+                    n=int(hot["n"]),
+                    n_families=len(set(family_ids)),
+                    endpoint="exploratory",
+                    notes=f"hold_template={hot.get('hold_template')}",
+                )
+            )
     return results

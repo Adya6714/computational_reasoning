@@ -8,15 +8,14 @@ from typing import Annotated, Optional
 
 import typer
 
-from rc.exp.phase2 import billing, s1_runner, s2_runner, s3_contrasts, s4_organism
+from rc.exp.phase2 import billing, s1_manifest, s1_runner, s2_runner, s3_contrasts, s4_organism
 from rc.exp.phase2 import checkpoints as ck
 from rc.exp.phase2 import common as p2common
-from rc.exp.phase2 import s1_manifest
 from rc.exp.phase2 import storage_estimate as est
 from rc.exp.phase2 import trajectories as traj
 from rc.exp.phase2.panel_trajectories import reconstruct_all, write_reconstruction
 from rc.exp.phase2.s1_endpoints import primary_endpoint_spec
-from rc.exp.phase2.s1_runner import PRODUCTION_LAYERS, PRIMARY_SITE_KEYS
+from rc.exp.phase2.s1_runner import PRIMARY_SITE_KEYS, PRODUCTION_LAYERS
 
 app = typer.Typer(no_args_is_help=True, help="Phase 2: S1–S4 runners + S7 design (no GPU).")
 
@@ -54,9 +53,7 @@ def estimate_cmd(study: Annotated[str, typer.Argument()] = "all") -> None:
 
 @app.command("trajectories")
 def trajectories_cmd(
-    labels: Annotated[Path, typer.Option("--labels")] = Path(
-        "research/p1/outputs/persistence/dead_labels.csv"
-    ),
+    labels: Annotated[Path, typer.Option("--labels")] = Path("research/p1/outputs/persistence/dead_labels.csv"),
 ) -> None:
     rows = traj.load_historical_dead_labels(labels)
     _echo(traj.summary_table(rows))
@@ -101,6 +98,12 @@ def s1_build_manifest(
     design: Annotated[str, typer.Option("--design")] = "pilot",
     out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s1/manifest.json"),
     max_items: Annotated[Optional[int], typer.Option("--max-items")] = None,
+    exclude_pilot_families: Annotated[
+        bool, typer.Option("--exclude-pilot-families/--no-exclude-pilot-families")
+    ] = False,
+    pilot_manifest: Annotated[Optional[Path], typer.Option("--pilot-manifest")] = None,
+    verify_oracles: Annotated[bool, typer.Option("--verify-oracles/--no-verify-oracles")] = True,
+    enrich_historical: Annotated[bool, typer.Option("--enrich-historical/--no-enrich-historical")] = True,
 ) -> None:
     """Build mandatory production manifest with dataset fingerprints."""
     if source == "val_c":
@@ -108,7 +111,15 @@ def s1_build_manifest(
         s1_manifest.write_manifest(man, out)
         _echo({"wrote": str(out), "status": "PROPOSED_STUB", "n_items": 0, "note": "extract refused until freeze"})
         return
-    man = s1_manifest.build_manifest(source, design=design, max_items=max_items)
+    man = s1_manifest.build_manifest(
+        source,
+        design=design,
+        max_items=max_items,
+        enrich_historical=enrich_historical,
+        exclude_pilot_families=exclude_pilot_families,
+        pilot_manifest_path=pilot_manifest,
+        verify_oracles=verify_oracles,
+    )
     s1_manifest.write_manifest(man, out)
     _echo(
         {
@@ -117,7 +128,14 @@ def s1_build_manifest(
             "design": man.design,
             "n_items": len(man.items),
             "n_pairs": man.n_pairs,
+            "discovery_families": len(man.discovery_families),
+            "evaluation_families": len(man.evaluation_families),
             "fingerprints": man.fingerprints,
+            "notes": {
+                k: man.notes.get(k)
+                for k in ("oracle_verification", "pilot_family_exclusion", "enriched")
+                if k in man.notes
+            },
         }
     )
 
@@ -149,11 +167,7 @@ def s1_production_extract(
 ) -> None:
     """Real production extract: offline pins, mandatory manifest, no empty fallback."""
     ckpts = tuple(c.strip() for c in checkpoints.split(",") if c.strip())
-    layer_t = (
-        tuple(int(x) for x in layers.split(",") if x.strip())
-        if layers.strip()
-        else PRODUCTION_LAYERS
-    )
+    layer_t = tuple(int(x) for x in layers.split(",") if x.strip()) if layers.strip() else PRODUCTION_LAYERS
     cfg = s1_runner.S1Config(
         out_dir=out,
         mode="production",
@@ -331,6 +345,87 @@ def s1_archive(
     )
 
 
+@app.command("s1-science-budget")
+def s1_science_budget() -> None:
+    """S1 scientific residual budget after engineering pilot (planning only)."""
+    from rc.exp.phase2.s1_science import science_budget_plan
+
+    _echo(science_budget_plan())
+
+
+@app.command("s1-science-dry-run")
+def s1_science_dry_run(
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s1_science_dry"),
+    pilot_manifest: Annotated[Optional[Path], typer.Option("--pilot-manifest")] = None,
+) -> None:
+    """CPU dry-run of scientific production plan (no extract, no confirmatory claims)."""
+    from rc.exp.phase2.s1_science import ARTIFACT_SCIENTIFIC_ANALYSIS, science_budget_plan
+
+    out.mkdir(parents=True, exist_ok=True)
+    man_path = out / "manifest.json"
+    man = s1_manifest.build_manifest(
+        "counterfactual",
+        design="production",
+        exclude_pilot_families=bool(pilot_manifest),
+        pilot_manifest_path=pilot_manifest,
+        verify_oracles=True,
+    )
+    s1_manifest.write_manifest(man, man_path)
+    budget = science_budget_plan()
+    payload = {
+        "study": "S1",
+        "mode": "science_dry_run",
+        "artifact_class": ARTIFACT_SCIENTIFIC_ANALYSIS,
+        "result_status": "NO_EXPERIMENTAL_RESULTS",
+        "manifest": str(man_path),
+        "n_items": len(man.items),
+        "n_pairs": man.n_pairs,
+        "discovery_families": man.discovery_families,
+        "evaluation_families": man.evaluation_families,
+        "budget": budget,
+        "primary_endpoint": primary_endpoint_spec(),
+        "git_commit": p2common.git_commit() if hasattr(p2common, "git_commit") else None,
+        "note": "Engineering pilot artifacts are not scientific results.",
+    }
+    from rc.common.manifest import git_commit
+
+    payload["git_commit"] = git_commit()
+    (out / "s1_science_dry_run.json").write_text(
+        json.dumps(payload, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8"
+    )
+    _echo(payload)
+
+
+@app.command("s1-science-probes")
+def s1_science_probes(
+    cache: Annotated[Path, typer.Option("--cache")],
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s1_science_probes"),
+    checkpoint: Annotated[str, typer.Option("--checkpoint")] = "SFT",
+    allow_confirmatory: Annotated[bool, typer.Option("--allow-confirmatory/--no-allow-confirmatory")] = False,
+) -> None:
+    """Discovery layer selection + frozen eval probes (non-confirmatory by default)."""
+    from rc.exp.phase2.s1_science import run_scientific_probe_pipeline
+
+    _echo(
+        run_scientific_probe_pipeline(
+            cache_dir=cache,
+            manifest_path=manifest,
+            out_dir=out,
+            checkpoint=checkpoint,
+            allow_confirmatory=allow_confirmatory,
+        )
+    )
+
+
+@app.command("s1-verify-oracles")
+def s1_verify_oracles(manifest: Annotated[Path, typer.Option("--manifest")]) -> None:
+    from rc.exp.phase2.s1_oracle import verify_manifest_oracles
+
+    man = s1_manifest.load_manifest(manifest)
+    _echo(verify_manifest_oracles(man.items))
+
+
 @app.command("s2-dry-run")
 def s2_dry_run(
     out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s2_dry"),
@@ -419,11 +514,18 @@ def commands_cmd() -> None:
     """Exact per-study commands (CPU / production / dry)."""
     _echo(
         {
-            "S1_production_pilot": [
-                "uv run rc phase2 s1-build-manifest --source counterfactual --design pilot --out store/runs/phase2_s1_pilot/manifest.json",
-                "PINNED_IMPL_COMMIT=<sha> GPU_SKU=A100 RUPEES_PER_HOUR=84.24 BUDGET_RUPEES=40 ./scripts/launch_phase2_s1_jarvis.sh start-and-watch",
-                "./scripts/launch_phase2_s1_jarvis.sh watch",
-                "./scripts/launch_phase2_s1_jarvis.sh fetch-results",
+            "S1_engineering_pilot": [
+                "uv run rc phase2 s1-build-manifest --source counterfactual --design pilot --out store/runs/phase2_s1_jl/pilot_manifest.json",
+                "PINNED_IMPL_COMMIT=<sha> ALLOW_PHASE2_GPU_START=1 GPU_SKU=A30 RUPEES_PER_HOUR=38.88 BUDGET_RUPEES=40 ./scripts/launch_phase2_s1_jarvis.sh start-and-watch",
+            ],
+            "S1_scientific_production": [
+                "uv run rc phase2 s1-science-dry-run --out store/runs/phase2_s1_science_dry",
+                "uv run rc phase2 s1-build-manifest --source counterfactual --design production --exclude-pilot-families --pilot-manifest store/runs/phase2_s1_jl/pilot_manifest.json --out store/runs/phase2_s1_science/manifest.json",
+                "uv run rc phase2 s1-build-manifest --source historical --out store/runs/phase2_s1_science/historical_manifest.json",
+                "uv run rc phase2 s1-build-manifest --source panel_a --out store/runs/phase2_s1_science/panel_a_manifest.json",
+                "uv run rc phase2 s1-build-manifest --source panel_b --out store/runs/phase2_s1_science/panel_b_manifest.json",
+                "PINNED_IMPL_COMMIT=<sha> ALLOW_PHASE2_SCIENCE_GPU_START=1 ./scripts/launch_phase2_s1_science_jarvis.sh start-and-watch",
+                "uv run rc phase2 s1-science-probes --cache PATH/cache --manifest PATH/manifest.json --out store/runs/phase2_s1_science_probes",
             ],
             "S1_local_plumbing": [
                 "uv run rc phase2 s1-production-plumbing --out store/runs/phase2_s1_plumbing",
@@ -431,10 +533,9 @@ def commands_cmd() -> None:
             "S1": [
                 "uv run rc phase2 reconstruct-trajectories",
                 "uv run rc phase2 s1-endpoint",
+                "uv run rc phase2 s1-science-budget",
                 "uv run rc phase2 s1-dry-run --design pilot",
                 "uv run rc phase2 s1-mock-tiny",
-                "uv run rc phase2 s1-build-manifest --source counterfactual --design pilot",
-                "uv run rc phase2 s1-production-extract --manifest PATH --out PATH --device cuda",
             ],
             "S2": [
                 "uv run rc phase2 s2-dry-run",
@@ -449,6 +550,11 @@ def commands_cmd() -> None:
             "site_layer_policy": {
                 "sites": list(PRIMARY_SITE_KEYS),
                 "layers": list(PRODUCTION_LAYERS),
+            },
+            "collision_policy": {
+                "engineering_dirs": ["store/runs/phase2_s1_jl", "/home/cr_a/phase2_s1/runs"],
+                "science_dirs": ["store/runs/phase2_s1_science", "/home/cr_a/phase2_s1_science/runs"],
+                "note": "Science launcher never shares RUN_ID/STATE/JL_OUT with engineering pilot",
             },
         }
     )
