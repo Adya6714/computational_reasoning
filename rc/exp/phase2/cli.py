@@ -441,6 +441,49 @@ def s2_mock_tiny(
     _echo(s2_runner.run_tiny_e2e(out))
 
 
+@app.command("s2-science-budget")
+def s2_science_budget() -> None:
+    from rc.exp.phase2.s2_production import science_budget_plan
+
+    _echo(science_budget_plan())
+
+
+@app.command("s2-science-mock-tiny")
+def s2_science_mock_tiny(
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s2_science_mock"),
+    n_pairs: Annotated[int, typer.Option("--n-pairs")] = 8,
+) -> None:
+    """CPU tiny S2 arm battery with independent oracles (not scientific results)."""
+    from rc.exp.phase2.s2_production import run_tiny_science
+
+    _echo(run_tiny_science(out, n_pairs=n_pairs))
+
+
+@app.command("s2-science-production")
+def s2_science_production(
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s2_science"),
+    checkpoint: Annotated[str, typer.Option("--checkpoint")] = "SFT",
+    device: Annotated[str, typer.Option("--device")] = "cuda",
+    n_pairs: Annotated[int, typer.Option("--n-pairs")] = 40,
+    s1_discovery_selection: Annotated[Optional[Path], typer.Option("--s1-discovery-selection")] = None,
+    allow_confirmatory: Annotated[bool, typer.Option("--allow-confirmatory/--no-allow-confirmatory")] = False,
+    budget_rupees: Annotated[float, typer.Option("--budget-rupees")] = 350.0,
+) -> None:
+    """S2 production interchange. Confirmatory requires S1 discovery selection."""
+    from rc.exp.phase2.s2_production import S2ScienceConfig, run_science_production
+
+    cfg = S2ScienceConfig(
+        out_dir=out,
+        checkpoint=checkpoint,
+        device=device,
+        n_pairs=n_pairs,
+        s1_discovery_selection=s1_discovery_selection,
+        allow_confirmatory=allow_confirmatory,
+        budget_rupees=budget_rupees,
+    )
+    _echo(run_science_production(cfg))
+
+
 @app.command("s3-dry-run")
 def s3_dry_run(
     out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s3_dry"),
@@ -467,6 +510,39 @@ def s3_compare_caches(
             layer=layer,
             site=site,
             out_dir=out,
+        )
+    )
+
+
+@app.command("s3-science-budget")
+def s3_science_budget() -> None:
+    from rc.exp.phase2.s3_production import science_budget_plan
+
+    _echo(science_budget_plan())
+
+
+@app.command("s3-science-analysis")
+def s3_science_analysis(
+    cache: Annotated[Path, typer.Option("--cache")],
+    out: Annotated[Path, typer.Option("--out")] = Path("store/runs/phase2_s3_science"),
+    checkpoint_a: Annotated[str, typer.Option("--checkpoint-a")] = "SFT",
+    checkpoint_b: Annotated[str, typer.Option("--checkpoint-b")] = "final",
+    layer: Annotated[int, typer.Option("--layer")] = 16,
+    site: Annotated[str, typer.Option("--site")] = "use",
+    s2_causal_delta: Annotated[Optional[float], typer.Option("--s2-causal-delta")] = None,
+) -> None:
+    """S3 H1–H5 adjudication on S1 caches (provisional; geometry alone ≠ mechanism)."""
+    from rc.exp.phase2.s3_production import run_s3_analysis
+
+    _echo(
+        run_s3_analysis(
+            cache,
+            out_dir=out,
+            checkpoint_a=checkpoint_a,
+            checkpoint_b=checkpoint_b,
+            layer=layer,
+            site=site,
+            s2_causal_delta=s2_causal_delta,
         )
     )
 
