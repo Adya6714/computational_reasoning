@@ -21,11 +21,13 @@ export default function TimelinePage() {
       <Panel id="timeline-hero" center>
         <div className="lattice" aria-hidden />
         <div className="relative z-[2]">
+          <p className="brand-hero">Computational Reasoning</p>
           <Kicker>Timeline, budget, risks</Kicker>
           <h1>Milestones and open decisions</h1>
           <p className="lede">
-            Dates through 18 Dec are proposed IST milestones for the Lossfunk residency
-            demo. Later phases depend on measured feasibility.
+            Demo Day (18 Dec) shows the furthest gate passed — P1 SUPPORT on CPU —
+            labelled honestly. Mechanistic G0/G1 awaits the first competent-model GPU
+            session.
           </p>
         </div>
       </Panel>
@@ -33,7 +35,7 @@ export default function TimelinePage() {
       <Panel id="timeline">
         <Reveal>
           <Kicker>Timeline</Kicker>
-          <h2>3 Dec to submission</h2>
+          <h2>Design → P1 → GPU gates</h2>
           <DataTable table={timelineTable} />
         </Reveal>
       </Panel>

@@ -4,21 +4,25 @@ import { Reveal } from "@/components/Reveal";
 import { DataTable } from "@/components/DataTable";
 import {
   actionClasses,
+  anchorTable,
+  benchmarkStatusLine,
   decisionRubricPoints,
   eligibilityCriteria,
+  factorTable,
   factsAndConsequences,
   issueFamilies,
-  matchedVariants,
-  screeningTarget,
-  splits,
+  oracleRivals,
+  splitTable,
+  staleStateFacts,
   sweBenchProFacts,
   threeViews,
+  tierTable,
 } from "@/data/benchmark";
 
 export const metadata: Metadata = {
   title: "Benchmark",
   description:
-    "SWE-Bench Pro facts, eligibility, issue families, three views, decision rubric, matched variants and splits.",
+    "StaleState-Py factors, oracle rivals, splits, tiers, and external anchors (REval, SWE-Bench Pro).",
 };
 
 export default function BenchmarkPage() {
@@ -27,25 +31,19 @@ export default function BenchmarkPage() {
       <Panel id="benchmark-hero" center>
         <div className="lattice" aria-hidden />
         <div className="relative z-[2]">
+          <p className="brand-hero">Computational Reasoning</p>
           <Kicker>Benchmark and data</Kicker>
-          <h1>SWE-Bench Pro subset</h1>
-          <p className="lede">
-            Status: Proposed. Nothing here is frozen until the PI signs the benchmark
-            subset in decisions/DECISIONS.md.
-          </p>
+          <h1>StaleState-Py</h1>
+          <p className="lede">{benchmarkStatusLine}</p>
         </div>
       </Panel>
 
       <Panel id="facts">
         <Reveal>
-          <Kicker>Source benchmark</Kicker>
-          <h2>Facts and consequences</h2>
-          <p className="lede">
-            Facts checked 3 Dec 2026 against the paper (arXiv 2509.16941) and the official
-            repo README.
-          </p>
+          <Kicker>Primary benchmark</Kicker>
+          <h2>Hard-by-default Python with competing state</h2>
           <ul className="mt-4 max-w-[68ch]">
-            {sweBenchProFacts.map((f) => (
+            {staleStateFacts.map((f) => (
               <li key={f}>{f}</li>
             ))}
           </ul>
@@ -53,60 +51,68 @@ export default function BenchmarkPage() {
         </Reveal>
       </Panel>
 
-      <Panel id="eligibility">
+      <Panel id="factors">
         <Reveal>
-          <Kicker>Eligibility</Kicker>
-          <h2>Issue eligibility screen</h2>
+          <Kicker>Design factors</Kicker>
+          <h2>Varied independently, balanced within families</h2>
+          <DataTable table={factorTable} />
+        </Reveal>
+      </Panel>
+
+      <Panel id="oracle">
+        <Reveal>
+          <Kicker>Oracle</Kicker>
+          <h2>Rival hypotheses, execution-computed</h2>
           <p className="lede">
-            An issue is eligible only if all hold. Record pass/fail for every criterion.
+            Every scored item must keep these predictions distinct. Collisions are
+            rejected and logged per template.
           </p>
-          <ol className="mt-4 max-w-[68ch]">
-            {eligibilityCriteria.map((c) => (
-              <li key={c}>{c}</li>
+          <ul className="mt-4 max-w-[68ch] columns-1 sm:columns-2 gap-x-10">
+            {oracleRivals.map((r) => (
+              <li key={r}>{r}</li>
             ))}
-          </ol>
-          <p className="mt-4 text-[0.92rem] text-[var(--muted)]">{screeningTarget}</p>
-          <h3 className="mt-8">Issue families</h3>
-          <DataTable table={issueFamilies} />
-        </Reveal>
-      </Panel>
-
-      <Panel id="views">
-        <Reveal>
-          <Kicker>Three views</Kicker>
-          <h2>Full episode, decision replay, executable excerpt</h2>
-          <DataTable table={threeViews} />
-        </Reveal>
-      </Panel>
-
-      <Panel id="rubric">
-        <Reveal>
-          <Kicker>Decision record</Kicker>
-          <h2>Rubric and action classes</h2>
-          <ol className="mt-4 max-w-[68ch]">
-            {decisionRubricPoints.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ol>
+          </ul>
           <DataTable table={actionClasses} />
-        </Reveal>
-      </Panel>
-
-      <Panel id="variants">
-        <Reveal>
-          <Kicker>Matched variants</Kicker>
-          <h2>Evidence variants per decision</h2>
-          <DataTable table={matchedVariants} />
         </Reveal>
       </Panel>
 
       <Panel id="splits">
         <Reveal>
-          <Kicker>Splits</Kicker>
-          <h2>Split before variants</h2>
+          <Kicker>Splits and tiers</Kicker>
+          <h2>Family-disjoint pools</h2>
+          <DataTable table={splitTable} />
+          <DataTable table={tierTable} />
+          <DataTable table={issueFamilies} />
+        </Reveal>
+      </Panel>
+
+      <Panel id="eligibility">
+        <Reveal>
+          <Kicker>Eligibility</Kicker>
+          <h2>What enters the scored set</h2>
           <ul className="mt-4 max-w-[68ch]">
-            {splits.map((s) => (
-              <li key={s}>{s}</li>
+            {eligibilityCriteria.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+          <ul className="mt-4 max-w-[68ch] text-[0.92rem] text-[var(--muted)]">
+            {decisionRubricPoints.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+          <DataTable table={threeViews} />
+        </Reveal>
+      </Panel>
+
+      <Panel id="anchors">
+        <Reveal>
+          <Kicker>External anchors</Kicker>
+          <h2>Never used to choose sites or thresholds</h2>
+          <DataTable table={anchorTable} />
+          <p className="lede mt-6">SWE-Bench Pro context (anchor only):</p>
+          <ul className="mt-2 max-w-[68ch] text-[0.92rem] text-[var(--muted)]">
+            {sweBenchProFacts.map((f) => (
+              <li key={f}>{f}</li>
             ))}
           </ul>
         </Reveal>

@@ -25,11 +25,12 @@ export default function TrainingPage() {
       <Panel id="training-hero" center>
         <div className="lattice" aria-hidden />
         <div className="relative z-[2]">
+          <p className="brand-hero">Computational Reasoning</p>
           <Kicker>Training and repair</Kicker>
           <h1>Paper 2 arms and conditional E6 levers</h1>
           <p className="lede">
-            Status: Proposed. Restricted LoRA, auxiliary objectives and checkpoint grafting
-            from legacy RQ4 are deferred.
+            Status: Built, not run. E4 cue-LoRA grid and E5 attribution are implemented;
+            every arm needs its own format and clean-competence gate. E6 remains conditional.
           </p>
         </div>
       </Panel>

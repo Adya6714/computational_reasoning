@@ -2,22 +2,21 @@ import type { Metadata } from "next";
 import { Panel, Kicker } from "@/components/Section";
 import { Reveal } from "@/components/Reveal";
 import { DataTable } from "@/components/DataTable";
+import { StatusBadge } from "@/components/StatusBadge";
 import {
   buildOrder,
-  pilotP1,
-  pilotP2,
-  planPrinciples,
   readingGuide,
   scalingLadder,
-  smokeS0,
-  smokeS1,
+  signalPilot,
+  smokeRuns,
 } from "@/data/plan";
 import { Waterfall } from "@/components/Waterfall";
+import type { Status } from "@/data/types";
 
 export const metadata: Metadata = {
   title: "Plan and runs",
   description:
-    "Build order, smoke runs S0 and S1, signal pilot P1 and P2, reading guide and scaling ladder.",
+    "StaleState-Py build order, rehearsal/smoke, P1 confirmatory status, reading guide and scaling ladder.",
 };
 
 export default function PlanPage() {
@@ -26,82 +25,53 @@ export default function PlanPage() {
       <Panel id="plan-hero" center>
         <div className="lattice" aria-hidden />
         <div className="relative z-[2]">
+          <p className="brand-hero">Computational Reasoning</p>
           <Kicker>Plan and runs</Kicker>
-          <h1>Build order, smoke, pilot, then scale</h1>
-          <ul className="mt-4 max-w-[68ch] text-[0.95rem] text-[var(--muted)]">
-            {planPrinciples.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ul>
+          <h1>Build the instrument, rehearse, then spend</h1>
+          <p className="lede">
+            Pipeline on <code>rc-v1.1</code> is built through E5. P1 CPU confirmatory
+            is SUPPORT. Competent-model GPU G0/G1 not yet recorded.
+          </p>
         </div>
       </Panel>
 
       <Panel id="build-order">
         <Reveal>
-          <Kicker>Implementation · docs/04 §3</Kicker>
+          <Kicker>Implementation</Kicker>
           <h2>Build order</h2>
           <DataTable table={buildOrder} />
         </Reveal>
       </Panel>
 
-      <Panel id="s0">
+      <Panel id="smoke">
         <Reveal>
-          <Kicker>Smoke</Kicker>
-          <h2>{smokeS0.title}</h2>
-          <p className="lede">
-            {smokeS0.cost}. {smokeS0.model}
-          </p>
-          <p className="text-[0.92rem] text-[var(--muted)]">{smokeS0.note}</p>
-          <ol className="mt-4 max-w-[68ch]">
-            {smokeS0.steps.map((s) => (
-              <li key={s}>{s}</li>
+          <Kicker>Smoke and confirmatory</Kicker>
+          <h2>Rehearsal, GPU E0, P1</h2>
+          <div className="mt-4 grid gap-3">
+            {smokeRuns.rows.map((row) => (
+              <div key={row.name} className="card static">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="mt-0 mb-0">{row.name}</h3>
+                  <StatusBadge status={row.status as Status} />
+                </div>
+                <p className="!mb-0 mt-2 text-[0.92rem] text-[var(--muted)]">
+                  {row.detail}
+                </p>
+              </div>
             ))}
-          </ol>
-          <p className="mt-4">
-            <strong>Pass:</strong> {smokeS0.pass}
-          </p>
+          </div>
         </Reveal>
       </Panel>
 
-      <Panel id="s1">
+      <Panel id="signal">
         <Reveal>
-          <Kicker>Smoke</Kicker>
-          <h2>{smokeS1.title}</h2>
-          <p className="lede">
-            {smokeS1.cost}. {smokeS1.model}
+          <Kicker>Signal rule</Kicker>
+          <h2>What G1 must show</h2>
+          <p className="lede">{signalPilot.goal}</p>
+          <p className="text-[0.92rem] text-[var(--muted)]">{signalPilot.source}</p>
+          <p className="text-[0.92rem]">
+            <strong>Stop rule:</strong> {signalPilot.stopRule}
           </p>
-          <ol className="mt-4 max-w-[68ch]">
-            {smokeS1.steps.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ol>
-          <p className="mt-4">
-            <strong>Pass:</strong> {smokeS1.pass}
-          </p>
-          <p className="text-[0.92rem] text-[var(--muted)]">
-            <strong>Stop rules:</strong> {smokeS1.stopRules}
-          </p>
-        </Reveal>
-      </Panel>
-
-      <Panel id="p1">
-        <Reveal>
-          <Kicker>Signal pilot</Kicker>
-          <h2>{pilotP1.title}</h2>
-          <DataTable table={pilotP1.table} />
-          <p className="text-[0.92rem]">{pilotP1.output}</p>
-        </Reveal>
-      </Panel>
-
-      <Panel id="p2">
-        <Reveal>
-          <Kicker>Signal pilot</Kicker>
-          <h2>{pilotP2.title}</h2>
-          <ul className="mt-4 max-w-[68ch]">
-            {pilotP2.points.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ul>
           <h3 className="mt-8">Reading guide</h3>
           <DataTable table={readingGuide} />
         </Reveal>
@@ -120,7 +90,8 @@ export default function PlanPage() {
           <Kicker>Denominator</Kicker>
           <h2>Waterfall (labels only)</h2>
           <p className="lede">
-            Mandatory in every results table once runs exist. No numbers yet.
+            Mandatory in every results table once GPU runs exist. P1 tables live under{" "}
+            <code>research/p1/outputs/</code>.
           </p>
           <Waterfall />
         </Reveal>

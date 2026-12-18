@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 const links = [
   { href: "/", label: "Overview" },
+  { href: "/findings", label: "Findings" },
   { href: "/programme", label: "Programme" },
   { href: "/benchmark", label: "Benchmark" },
   { href: "/experiments", label: "Experiments" },
@@ -26,6 +27,10 @@ export function Rail() {
   return (
     <>
       <nav className="rail" id="rail" aria-label="Section navigation">
+        <div className="rail-brand">
+          <span className="rail-brand-mark">RC</span>
+          <span className="rail-brand-name">Computational Reasoning</span>
+        </div>
         {links.map((link) => {
           const active =
             link.href === "/"
