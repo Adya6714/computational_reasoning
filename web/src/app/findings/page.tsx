@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { Panel, Kicker } from "@/components/Section";
 import { Reveal, Stagger, StaggerItem } from "@/components/Reveal";
@@ -35,9 +36,15 @@ export default function FindingsPage() {
         />
         <div className="relative z-[2]">
           <p className="brand-hero">Computational Reasoning</p>
-          <Kicker>Findings</Kicker>
-          <h1>P1 Panel A confirmatory analysis</h1>
-          <p className="lede">{findingsLead}</p>
+          <Kicker>Findings · for visitors</Kicker>
+          <h1>What is already confirmed — and what is still open.</h1>
+          <p className="lede">
+            This page is for other researchers and curious readers. Predictive
+            history results are labelled as such; they are not quietly upgraded
+            into circuit claims.             For the ambition and open holes, start at{" "}
+            <Link href="/ambition">Ambition</Link>.
+          </p>
+          <p className="lede mt-4">{findingsLead}</p>
           <div className="status-strip support">
             <strong className="text-[var(--ink)]">{findingsStatusLine}</strong>
           </div>

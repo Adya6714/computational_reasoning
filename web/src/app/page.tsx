@@ -25,16 +25,16 @@ import {
 } from "@/data/story";
 
 const sectionLinks = [
-  { href: "/findings", title: "Findings", blurb: "P1 SUPPORT and what is not yet claimed." },
-  { href: "/programme", title: "Programme", blurb: "RQs, unit of study, discoveries, defeaters, paper map." },
+  { href: "/ambition", title: "Ambition", blurb: "Who I am, what I am solving, and the research arc." },
+  { href: "/findings", title: "Findings", blurb: "What is confirmed — and what is not claimed yet." },
+  { href: "/atlas", title: "Model Atlas", blurb: "Interactive sketch of gated fetch on Qwen3-4B." },
+  { href: "/programme", title: "Programme", blurb: "Four RQs, paper map, defeaters, unit of study." },
+  { href: "/experiments", title: "Experiments", blurb: "Campaign map: gates, papers, P1, open lanes." },
   { href: "/benchmark", title: "Benchmark", blurb: "StaleState-Py factors, oracle, splits, anchors." },
-  { href: "/experiments", title: "Experiments", blurb: "E0–E6, P1, lanes, representation probes, toy track." },
-  { href: "/plan", title: "Plan and runs", blurb: "Build order, smoke runs, signal pilot, scaling ladder." },
-  { href: "/models", title: "Models and compute", blurb: "Roles, compatibility gate, serving, cost model." },
-  { href: "/training", title: "Training and repair", blurb: "BIND vs SHUF, optional RL, repair levers." },
-  { href: "/timeline", title: "Timeline", blurb: "Milestones, budget gates, risks, open PI decisions." },
-  { href: "/prior-work", title: "Prior work", blurb: "Overlaps and claims we do not make." },
-  { href: "/atlas", title: "Model Atlas", blurb: "Demonstration instrument for architecture exploration." },
+  { href: "/prior-work", title: "Prior work", blurb: "Field overlaps and the gap RC aims at." },
+  { href: "/plan", title: "Plan", blurb: "Build order, rehearsal, spend gates." },
+  { href: "/models", title: "Models", blurb: "Which models the programme uses and why." },
+  { href: "/timeline", title: "Timeline", blurb: "Milestones and open decisions." },
 ];
 
 export default function HomePage() {
@@ -84,6 +84,12 @@ export default function HomePage() {
           <div className="status-strip support">
             <strong className="text-[var(--ink)]">{designStatusLine}</strong>
           </div>
+          <p className="caption mt-5">
+            New here? Read{" "}
+            <Link href="/ambition">Ambition</Link> (what I am solving), then{" "}
+            <Link href="/findings">Findings</Link>, then explore the{" "}
+            <Link href="/atlas">Model Atlas</Link>.
+          </p>
         </div>
       </Panel>
 
