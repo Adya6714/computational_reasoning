@@ -1,0 +1,31 @@
+1:"$Sreact.fragment"
+2:"/computational_reasoning/_next/static/chunks/1n_iuyi9v5i8d.js"
+3:I[94434,["$2"],"Rail"]
+4:I[39756,["$2"],"default"]
+5:I[37457,["$2"],"default"]
+6:I[8745,["$2"],"SiteFooter"]
+a:"/computational_reasoning/_next/static/chunks/13gnye9ixbxmf.js"
+b:I[53423,["$2","$a"],"MovedRedirect"]
+c:I[22016,["$2","$a"],""]
+d:I[97367,["$2"],"OutletBoundary"]
+e:"$Sreact.suspense"
+10:"ViewportBoundary"
+11:I[97367,["$2"],"$10"]
+13:"MetadataBoundary"
+14:I[97367,["$2"],"$13"]
+16:I[68027,["$2"],"default",1]
+:HL["/computational_reasoning/_next/static/chunks/0ddhgx95nn7sy.css","style"]
+:HL["/computational_reasoning/_next/static/media/139626b4eddb288c-s.p.2b6aqw7_tg5_f.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/computational_reasoning/_next/static/media/298768dd838c708f-s.p.0ik_nz5ipejnw.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/computational_reasoning/_next/static/media/73c8302d2fdfe340-s.p.30xqm3yldpj47.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/computational_reasoning/_next/static/media/9f5be66613d9c872-s.p.27korwsf9c79u.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/computational_reasoning/_next/static/media/cb4b92673aedbbad-s.p.0-95eo-012xnf.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+8:X
+9:[["children",{"s":"__PAGE__","h":512,"d":{"r":["$","$1","c",{"children":[["$","div",null,{"className":"moved-page","children":["$","section",null,{"id":"moved","className":"panel ","style":"$undefined","children":["$","div",null,{"className":"inner","children":[["$","$Lb",null,{"href":"/plan/"}],["$","div",null,{"className":"kicker","children":"Page moved"}],["$","h1",null,{"children":"Research pipeline has moved"}],["$","p",null,{"className":"lede","children":"The ten-stage pipeline page is retired. Build order, smoke runs and the scaling ladder now live under Plan and runs."}],["$","p",null,{"children":["$","$Lc",null,{"href":"/plan","children":"Go to Plan and runs →"}]}]]}]}]}],[["$","script","script-0",{"src":"/computational_reasoning/_next/static/chunks/13gnye9ixbxmf.js","async":true,"nonce":"$undefined"}]],["$","$Ld",null,{"children":["$","$e",null,{"name":"Next.MetadataOutlet","children":"$@f"}]}]]}],"p":false,"v":null}}]]
+7:[["children",{"s":"pipeline","h":512,"d":{"r":["$","$1","c",{"children":[null,["$","$L4",null,{"parallelRouterKey":"children","error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L5",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":"$undefined","forbidden":"$undefined","unauthorized":"$undefined"}]]}],"p":false,"v":"$8"},"c":"$Q9"}]]
+0:{"P":null,"c":["","pipeline",""],"q":"","i":false,"t":{"t":{"s":"","h":528,"d":{"r":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/computational_reasoning/_next/static/chunks/0ddhgx95nn7sy.css","precedence":"next","crossOrigin":"$undefined","nonce":"$undefined"}],["$","script","script-0",{"src":"/computational_reasoning/_next/static/chunks/1n_iuyi9v5i8d.js","async":true,"nonce":"$undefined"}]],["$","html",null,{"lang":"en","className":"oHKQ-G_variable kES4JG_variable BqeOpa_variable h-full","children":["$","body",null,{"className":"min-h-full antialiased","children":[["$","$L3",null,{}],["$","div",null,{"className":"site-main","children":["$","$L4",null,{"parallelRouterKey":"children","error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L5",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":[[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"},"children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"},"children":404}],["$","div",null,{"style":{"display":"inline-block"},"children":["$","h2",null,{"style":{"fontSize":14,"fontWeight":400,"lineHeight":"49px","margin":0},"children":"This page could not be found."}]}]]}]}]],[]],"forbidden":"$undefined","unauthorized":"$undefined"}]}],["$","$L6",null,{}]]}]}]]}],"p":false,"v":null},"c":"$Q7"},"h":{"r":["$","$1","h",{"children":[null,["$","$L11",null,{"children":"$L12"}],["$","$L14",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$e",null,{"name":"Next.Metadata","children":"$L15"}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":false,"v":null}},"m":"$undefined","G":["$16",[["$","link","0",{"rel":"stylesheet","href":"/computational_reasoning/_next/static/chunks/0ddhgx95nn7sy.css","precedence":"next","crossOrigin":"$undefined","nonce":"$undefined"}]]],"S":true,"r":"$undefined","s":"$undefined","a":"$undefined","l":"$undefined","p":"$undefined","d":"$undefined","b":"xsR995B4FFW-lsEgAj1i7"}
+8:C
+12:[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]
+17:I[27201,["$2"],"IconMark"]
+f:null
+15:[["$","title","0",{"children":"Moved · Pipeline | Computational Reasoning"}],["$","meta","1",{"name":"description","content":"The research pipeline page has moved to Plan and runs."}],["$","link","2",{"rel":"icon","href":"/computational_reasoning/favicon.ico?favicon.117ezoe8m31dk.ico","sizes":"48x48","type":"image/x-icon"}],["$","$L17","3",{}]]
