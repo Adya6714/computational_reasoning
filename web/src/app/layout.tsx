@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     template: "%s | Computational Reasoning",
   },
   description:
-    "How language models represent competing current and stale program state, which state drives the answer, why errors persist across checkpoints, and whether the mechanism can be improved.",
+    "Computational Reasoning (RC): Adya Srivastava's mechanistic interpretability programme on how language models execute programs, gated fetch of literals, and open questions around failure, recovery, and post-training.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

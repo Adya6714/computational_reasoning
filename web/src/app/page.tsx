@@ -15,6 +15,14 @@ import {
   researchQuestions,
 } from "@/data/rqs";
 import { findingsLead, headlineFindings } from "@/data/findings";
+import {
+  ambitionTable,
+  howIWork,
+  openQuestions,
+  programmePitch,
+  whoLine,
+  workingModel,
+} from "@/data/story";
 
 const sectionLinks = [
   { href: "/findings", title: "Findings", blurb: "P1 SUPPORT and what is not yet claimed." },
@@ -65,15 +73,13 @@ export default function HomePage() {
 
         <div className="relative z-[2]">
           <p className="brand-hero">Computational Reasoning</p>
-          <Kicker>StaleState-Py · research programme</Kicker>
+          <Kicker>Mechanistic interpretability · code reasoning</Kicker>
           <h1>
-            How language models hold current and stale program state — and which
-            one drives the next answer.
+            How language models compute through programs — and what happens when
+            an intermediate step goes wrong.
           </h1>
-          <p className="hero-author mt-3 !mb-0 text-[0.95rem]">
-            Adya Srivastava (AI Resident, Lossfunk).
-          </p>
-          <p className="lede mt-5">{programmeSummary}</p>
+          <p className="hero-author mt-3 !mb-0 text-[0.95rem]">{whoLine}</p>
+          <p className="lede mt-5">{programmePitch}</p>
 
           <div className="status-strip support">
             <strong className="text-[var(--ink)]">{designStatusLine}</strong>
@@ -81,9 +87,72 @@ export default function HomePage() {
         </div>
       </Panel>
 
+      <Panel id="why-rc">
+        <Reveal>
+          <Kicker>Why this programme</Kicker>
+          <h2>Open questions in mech interp, attacked on executable code.</h2>
+          <p className="lede">{programmeSummary}</p>
+          <ul className="mt-4 max-w-[68ch]">
+            {howIWork.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </Reveal>
+      </Panel>
+
+      <Panel id="working-model">
+        <Reveal>
+          <Kicker>Current picture</Kicker>
+          <h2>{workingModel.title}</h2>
+          <p className="lede">{workingModel.lead}</p>
+        </Reveal>
+        <Stagger className="rq-grid mt-6">
+          {workingModel.pillars.map((p) => (
+            <StaggerItem key={p.title}>
+              <div className="card static">
+                <span className="tag">{p.title}</span>
+                <h3 className="mt-2">{p.text}</h3>
+              </div>
+            </StaggerItem>
+          ))}
+        </Stagger>
+      </Panel>
+
+      <Panel id="open-questions">
+        <Reveal>
+          <Kicker>Open questions I am tackling</Kicker>
+          <h2>Holes that decide whether the story is a mechanism.</h2>
+          <p className="lede">
+            These are the active mech-interp problems RC is designed around —
+            not a finished claim list.
+          </p>
+        </Reveal>
+        <Stagger className="mt-6 grid gap-3">
+          {openQuestions.map((q) => (
+            <StaggerItem key={q.id}>
+              <article className="card static">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="tag">{q.id}</span>
+                  <span className="finding-verdict">{q.title}</span>
+                </div>
+                <h3 className="mt-2">{q.question}</h3>
+                <p className="!mb-0 text-[0.9rem] text-[var(--muted)]">
+                  {q.whyItMatters}
+                </p>
+              </article>
+            </StaggerItem>
+          ))}
+        </Stagger>
+        <Reveal>
+          <div className="mt-8">
+            <DataTable table={ambitionTable} />
+          </div>
+        </Reveal>
+      </Panel>
+
       <Panel id="headline-finding">
         <Reveal>
-          <Kicker>Headline result</Kicker>
+          <Kicker>Confirmed result</Kicker>
           <p className="finding-verdict">{primary.verdict}</p>
           <h2>{primary.title}</h2>
           <p className="lede">{findingsLead}</p>
@@ -106,7 +175,7 @@ export default function HomePage() {
             </div>
           </div>
           <p className="caption mt-6">
-            95% family-clustered CI [0.025, 0.086] excludes zero.{" "}
+            Predictive history result on Panel A — not yet a circuit claim.{" "}
             <Link href="/findings">Full findings →</Link>
           </p>
         </Reveal>
@@ -117,8 +186,8 @@ export default function HomePage() {
           <Kicker>Fixed research questions</Kicker>
           <h2>Four RQs. Wording frozen by the PI.</h2>
           <p className="lede">
-            RQ3 now has a confirmed predictive result (P1). Mechanistic E0–E5
-            claims remain pending GPU runs.
+            Representation, use, failure/recovery, and causal improvement — the
+            spine of the mech-interp programme.
           </p>
         </Reveal>
         <Stagger className="rq-grid mt-6">
@@ -140,8 +209,8 @@ export default function HomePage() {
 
       <Panel id="export-example">
         <Reveal>
-          <Kicker>Unit of study</Kicker>
-          <h2>One program. Rival explanations. Execution-computed answers.</h2>
+          <Kicker>Instrument</Kicker>
+          <h2>StaleState-Py: rival explanations with execution-computed answers.</h2>
           <DecisionPair
             setup={exportExample.setup}
             rel={exportExample.rel}

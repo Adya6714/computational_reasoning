@@ -9,8 +9,8 @@ export function SiteFooter() {
   return (
     <footer className="site-footer">
       <p>
-        StaleState-Py · design v1.1. P1 Panel A confirmatory: SUPPORT. Last
-        updated 18 Dec 2026. Source of truth:{" "}
+        Computational Reasoning · mech interp on code. P1 Panel A: SUPPORT.
+        Last updated 18 Dec 2026. Source of truth:{" "}
         <a
           href="https://github.com/Adya6714/computational_reasoning/tree/main/docs"
           target="_blank"

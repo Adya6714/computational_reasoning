@@ -1,10 +1,9 @@
 import type { Status, TableData } from "./types";
 
-export const designStatusLine =
-  "Design v1.1 + addendum. P1 Panel A confirmatory: SUPPORT (CPU). Mechanistic E0–E5 GPU campaign not yet run.";
+export { designStatusLine } from "./story";
 
 export const programmeSummary =
-  "When a Python program holds both a variable's current value and a stale one, how does a language model represent the two, and which one drives its answer? Computational Reasoning (RC) studies that question on StaleState-Py — a generator whose every rival hypothesis predicts a distinct, execution-computed integer. Paper 1 tests which of value, instruction or binding an activation patch carries. Paper 2 attributes training-induced recovery gains to a specific component. A repair paper exists only if an independent positive result supports it.";
+  "Computational Reasoning (RC) is my mechanistic interpretability programme on how language models execute short programs — how they represent competing current and stale state, which internal signal drives the next answer, why errors persist or recover across checkpoints, and whether interventions on that mechanism improve reliability. The working instrument is StaleState-Py: every rival hypothesis predicts a distinct, execution-computed integer. Paper 1 asks what an activation patch carries; Paper 2 attributes training-induced recovery; open holes include gate↔head mediation and one gate across stale notes, dead code, and aliasing.";
 
 export const ILLUSTRATIVE_LABEL =
   "Illustrative example from the design worked example; numbers are execution-computed, not model results.";
