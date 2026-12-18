@@ -1,0 +1,168 @@
+{
+  "panel": "B",
+  "pooled_with_panel_a": 0,
+  "production_commit_hint": "531a0bb",
+  "archive_label": "p1_panel_b_531a0bb",
+  "archive": {
+    "archive_path": "/Users/adya/Projects/rc_notes/results/p1_panel_b_531a0bb/results.tgz",
+    "sha256": "3f7cfe82e2b0fa381fadc1cd7ea5ed582ebf63828cc2f5516e83241e50555388",
+    "expected": "3f7cfe82e2b0fa381fadc1cd7ea5ed582ebf63828cc2f5516e83241e50555388",
+    "match": 1
+  },
+  "internal_checksums": {
+    "scientific_artifacts_ok": 1,
+    "all_checksums_ok": 1,
+    "mismatches": [],
+    "note": null
+  },
+  "dataset_fingerprints": {
+    "main_items": "e288e6851af9d739e9fb0d6e9f04dd571d5d6557386b407c275324746cc2d909",
+    "main_roster": "1c28df573cce7a9b54fdc39589fb0f7ebc0a53084e72b53ca941d478a669b60d",
+    "pilot_items": "55394ed6528c3ac5f8b88262f049028738f4b30928751f1a7ef9661c8b9eee77",
+    "pilot_roster": "955c1c79cf95cd574841b74a3c852cb894e6b7eaec99757f73a40e6072ce5cef",
+    "predictors_json": "c6cc1ab4da51108e2f032082f2673c8c3642c6d04334f6c2f106445eb2f1cc79",
+    "panel_a_main_items": "b58d5a32d4bfe99ce5e00c25c4afdf451f72e10b09712af773c30213acbe3f24"
+  },
+  "fingerprint_checks": {
+    "main_items": 1,
+    "main_roster": 1,
+    "pilot_items": 1,
+    "pilot_roster": 1,
+    "predictors_json": 1,
+    "panel_a_main_items_known": 1
+  },
+  "distractors": {
+    "observed": [
+      2,
+      3,
+      4,
+      5
+    ],
+    "allowed": [
+      2,
+      3,
+      4,
+      5
+    ],
+    "ok": 1
+  },
+  "coverage": {
+    "expected_pairs": 1000,
+    "expected_programs": 2000,
+    "SFT": {
+      "n": 2000,
+      "n_unique_item_id": 2000,
+      "duplicate_item_ids": 0,
+      "n_live": 1000,
+      "n_dead": 1000,
+      "invalid": 0,
+      "missing_gen": 0,
+      "n_tokens_set": [
+        8
+      ]
+    },
+    "DPO": {
+      "n": 2000,
+      "n_unique_item_id": 2000,
+      "duplicate_item_ids": 0,
+      "n_live": 1000,
+      "n_dead": 1000,
+      "invalid": 0,
+      "missing_gen": 0,
+      "n_tokens_set": [
+        8
+      ]
+    },
+    "final": {
+      "n": 2000,
+      "n_unique_item_id": 2000,
+      "duplicate_item_ids": 0,
+      "n_live": 1000,
+      "n_dead": 1000,
+      "invalid": 0,
+      "missing_gen": 0,
+      "n_tokens_set": [
+        8
+      ]
+    },
+    "dpo_margins_n": 1000,
+    "dpo_margins_unique_pairs": 1000,
+    "complete_sft_dpo_final": 1
+  },
+  "families": {
+    "main_n": 532,
+    "expected_main_n": 532,
+    "match_expected": 1,
+    "pilot_overlap": 0,
+    "panel_a_main_overlap": 0,
+    "historical_family_overlap_local_csvs": 0
+  },
+  "predictors": {
+    "sha256": "c6cc1ab4da51108e2f032082f2673c8c3642c6d04334f6c2f106445eb2f1cc79",
+    "expected_sha256": "c6cc1ab4da51108e2f032082f2673c8c3642c6d04334f6c2f106445eb2f1cc79",
+    "fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed",
+    "expected_fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed",
+    "fingerprint_match": 1,
+    "lock_predictors_sha256": "c6cc1ab4da51108e2f032082f2673c8c3642c6d04334f6c2f106445eb2f1cc79",
+    "lock_fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed",
+    "refit": 0
+  },
+  "prediction_lock": {
+    "n_locked": 262,
+    "n_dpo_correct_dead": 262,
+    "expected_eligible_approx": 262,
+    "locked_predictions_sha256": "7127d9343febb1a58dbed2f5aeb9dc447d7cee2fc6c3e1a4197385c863ec7778",
+    "matches_meta": 1,
+    "lock_done_timestamp": "2026-12-14T11:31:32Z",
+    "final_start_timestamp": "2026-12-14T11:31:32Z",
+    "final_done_timestamp": "2026-12-14T11:47:33Z",
+    "lock_before_or_at_final_start": 1,
+    "final_columns_in_lock": [],
+    "nonfinite_predictions": {
+      "p_rate": 0,
+      "p_prior": 0,
+      "p_margin": 0,
+      "p_features": 0,
+      "p_plus": 0
+    },
+    "duplicate_lock_pair_ids": 0
+  },
+  "eligible_cohort_reconstruction": {
+    "reconstructed_n": 262,
+    "locked_n": 262,
+    "in_reconstructed_not_locked": [],
+    "in_locked_not_reconstructed": [],
+    "id_sets_equal": 1,
+    "cohort_n_after_join": 262
+  },
+  "alignment": {
+    "n_issues": 0,
+    "examples": [],
+    "label_reclass_mismatches": 0
+  },
+  "generation_config": {
+    "revisions": {
+      "SFT": "olmo3-7b-think-sft",
+      "DPO": "olmo3-7b-think-dpo"
+    },
+    "n_tokens_observed": [
+      8
+    ],
+    "max_new_tokens_expected": 8,
+    "mode": "production_b",
+    "preflight_status": 1
+  },
+  "cohort_summary": {
+    "n_eligible": 262,
+    "n_families": 220,
+    "outcome_rate": 0.3702290076335878,
+    "sft_follow_rate": 0.4083969465648855,
+    "distractor_counts": {
+      "2": 96,
+      "4": 61,
+      "3": 61,
+      "5": 44
+    }
+  },
+  "pass": 1
+}

@@ -1,3 +1,0 @@
-unit,n,forced_acc,stable_competent_groups,free_acc_all,free_scorable,free_acc_scorable,unscorable_rate,baseline_always_follow,baseline_always_check,oracle,eligible,free_counts
-s1_BIND,144,0.979166667,0.979166667,0.638888889,95,0.968421053,0.340277778,0.5,0.5,1,False,"{""follow"": 45, ""check"": 50, ""UNSCORABLE"": 49}"
-s1_SHUF,144,0.5,0.5,0.5,144,0.5,0,0.5,0.5,1,False,"{""follow"": 144}"

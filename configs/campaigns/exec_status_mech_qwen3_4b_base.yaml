@@ -1,0 +1,28 @@
+# Step 4 on Qwen3-4B-Base: patch, probe, head knockout. Does not freeze anything.
+# CPU:
+#   uv run rc exec-status plan --config configs/campaigns/exec_status_mech_qwen3_4b_base.yaml
+# GPU:
+#   uv run rc exec-status run --config configs/campaigns/exec_status_mech_qwen3_4b_base.yaml \
+#       --device cuda --out store/runs/exec_status_mech_qwen3_4b_base
+
+experiment: exec_status_mechanism
+name: exec_status_mech_qwen3_4b_base
+model: qwen3-4b-base
+items: store/exec_status_v3
+prompt_id: P1b
+device: cuda
+sites: [resid, attn]
+loci: [condition, assign]
+directions: [live_into_dead, dead_into_live]
+layers: all
+heads: all
+n_pairs: 480
+prompt_tokens: 272
+budget:
+  gpu: A100-40GB
+  rupees_per_hour: 84
+  gst: 0.18
+  peak_tflops: 312
+  mfu: 0.35
+  seconds_per_pass_overhead: 0.03
+  setup_hours: 0.5

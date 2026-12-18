@@ -1,0 +1,13 @@
+{
+  "independence_pass": true,
+  "predictors_verified": true,
+  "predictor_fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed",
+  "unused_dev_sensitivity_n": 42,
+  "panel_a_tv_vs_hist": {
+    "tv_tier": 0.0,
+    "tv_template": 0.021999999999999964,
+    "tv_alias": 0.01812500000000003,
+    "tv_consumer": 0.042124999999999996
+  },
+  "freeze_ready": true
+}

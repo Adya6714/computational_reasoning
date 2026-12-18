@@ -1,9 +1,0 @@
-{
-  "items": "legacy18",
-  "label": "toy, Pythia, synthetic (pipeline check)",
-  "mode": "both",
-  "model": "pythia-70m-deduped",
-  "name": "smoke_fixtures",
-  "rep": 1,
-  "threads": 1
-}

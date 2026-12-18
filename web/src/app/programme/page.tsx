@@ -30,10 +30,11 @@ export default function ProgrammePage() {
       <Panel id="programme-hero" center>
         <div className="lattice" aria-hidden />
         <div className="relative z-[2]">
-          <Kicker>Programme</Kicker>
-          <h1>Research Master</h1>
+          <p className="brand-hero">Computational Reasoning</p>
+          <Kicker>Programme · mechanistic interpretability</Kicker>
+          <h1>How I am attacking open questions in mech interp</h1>
           <p className="lede">{programmeSummary}</p>
-          <div className="status-strip">{designStatusLine}</div>
+          <div className="status-strip support">{designStatusLine}</div>
         </div>
       </Panel>
 

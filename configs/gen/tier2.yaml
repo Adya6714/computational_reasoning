@@ -1,0 +1,66 @@
+# Tier 2 generator config: templates A1 (shortest paths), A4 (DP with a memo), A8 (register machine).
+# Values mirror the template modules in rc/gen/templates; tests/test_templates_a*.py check that they agree.
+tier: 2
+families: [A1, A4, A8]
+program_lines: [25, 120]
+min_stale_gap_lines: 15
+templates:
+  A1.dijkstra_cache:
+    family: A1
+    module: rc.gen.templates.a1_paths
+    knob: n_nodes
+    difficulty: [1, 2, 3, 4, 5]
+    knob_values: [5, 6, 7, 8, 9]
+  A1.bfs_levels:
+    family: A1
+    module: rc.gen.templates.a1_paths
+    knob: n_nodes
+    difficulty: [1, 2, 3, 4, 5]
+    knob_values: [5, 6, 7, 8, 9]
+  A4.memo_path:
+    family: A4
+    module: rc.gen.templates.a4_dp
+    knob: length
+    difficulty: [1, 2, 3, 4, 5, 6, 7]
+    knob_values: [6, 7, 8, 9, 10, 11, 12]
+  A4.memo_knapsack_small:
+    family: A4
+    module: rc.gen.templates.a4_dp
+    knob: length
+    difficulty: [1, 2, 3, 4, 5, 6, 7]
+    knob_values: [6, 7, 8, 9, 10, 11, 12]
+  A8.loop_regs:
+    family: A8
+    module: rc.gen.templates.a8_vm
+    knob: loops
+    difficulty: [1, 2, 3, 4, 5]
+    knob_values: [2, 3, 4, 5, 6]
+  A8.jump_regs:
+    family: A8
+    module: rc.gen.templates.a8_vm
+    knob: blocks
+    difficulty: [1, 2, 3, 4, 5]
+    knob_values: [1, 2, 3, 4, 5]
+# Legal values of the changed item: lo <= start, 1 <= inc, start + inc <= hi. width = digit count.
+# The sampler draws start from `start`; depth is the difficulty level (E0/E2 split factor).
+domains:
+  A1: {lo: 10, hi: 80, start: [10, 40], width: 2}
+  A4: {lo: 10, hi: 80, start: [10, 40], width: 2}
+  A8: {lo: 1, hi: 9, start: [2, 8], width: 1}
+factors:
+  note: {none: 0.25, stale_wrong: 0.375, stale_correct: 0.375}
+  dose_when_note: [1, 3]
+  dose: [0, 3]
+  distractors: [0, 3]
+  alias_hops: [0, 2]
+  via_call_rate: 0.5
+  value_form: {computed: 0.5, written: 0.5}
+  consumer: {FRESH: 0.5, SNAPSHOT: 0.5}
+  c: [1, 2]
+  # depth = difficulty level; E0/E2 balance_by/filter can use the FactorCell.depth field.
+  depth_factor: difficulty
+operators:
+  train: ["v-c", "v+c"]
+  heldout: ["v*3", "v+100", "v//5", "max(v,c)"]
+  all: ["v-c", "v+c", "v*3", "v+100", "v//5", "max(v,c)"]
+names_pools: [train, dev, test]

@@ -1,0 +1,69 @@
+{
+  "panel": "panel_b",
+  "split": "dev",
+  "distractors": [
+    2,
+    3,
+    4,
+    5
+  ],
+  "distribution_class": "shift",
+  "parts": {
+    "pilot": {
+      "pairs": 40,
+      "families": 38,
+      "tier_counts": {
+        "T0": 10,
+        "T1": 10,
+        "T2": 10,
+        "T3": 10
+      },
+      "template_counts": {
+        "R1.alias_chain_fn": 6,
+        "R1.object_attr": 6,
+        "R1.nested_record": 6,
+        "R2.list_shift": 6,
+        "R2.slice_vs_view": 6,
+        "R3.cond_accumulator": 5,
+        "R3.nested_loop": 5
+      },
+      "distractor_counts": {
+        "5": 5,
+        "4": 11,
+        "3": 12,
+        "2": 12
+      },
+      "family_ids_sha256": "b3a33c77b8ac285cf181e043f74f444b5a22f36ae6d152514d2b051d316f4cf6",
+      "items_sha256": "55394ed6528c3ac5f8b88262f049028738f4b30928751f1a7ef9661c8b9eee77",
+      "roster_sha256": "955c1c79cf95cd574841b74a3c852cb894e6b7eaec99757f73a40e6072ce5cef"
+    },
+    "main": {
+      "pairs": 1000,
+      "families": 532,
+      "tier_counts": {
+        "T0": 250,
+        "T1": 250,
+        "T2": 250,
+        "T3": 250
+      },
+      "template_counts": {
+        "R1.alias_chain_fn": 143,
+        "R1.object_attr": 142,
+        "R1.nested_record": 143,
+        "R2.list_shift": 144,
+        "R2.slice_vs_view": 143,
+        "R3.cond_accumulator": 142,
+        "R3.nested_loop": 143
+      },
+      "distractor_counts": {
+        "2": 362,
+        "4": 231,
+        "5": 154,
+        "3": 253
+      },
+      "family_ids_sha256": "bc65ddfc5295f1b84a996919bd967e440258b22ab34b35184db8aa4668ea1b14",
+      "items_sha256": "e288e6851af9d739e9fb0d6e9f04dd571d5d6557386b407c275324746cc2d909",
+      "roster_sha256": "1c28df573cce7a9b54fdc39589fb0f7ebc0a53084e72b53ca941d478a669b60d"
+    }
+  }
+}

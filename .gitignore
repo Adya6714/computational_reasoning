@@ -23,3 +23,15 @@ web/.vercel/
 *.egg-info/
 runs/*
 !runs/INDEX.csv
+
+# v1.1 store and artefacts
+store/*/
+!store/README.md
+*.npy.zst
+*.parquet
+*.safetensors
+runs/
+.env
+.venv/
+.mypy_cache/
+.ruff_cache/

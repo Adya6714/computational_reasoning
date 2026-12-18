@@ -1,0 +1,93 @@
+{
+  "first_relapse_counts": {
+    "S25": 0,
+    "S300": 17,
+    "S575": 8,
+    "S825": 5,
+    "S1100": 2,
+    "S1375": 0,
+    "final": 0,
+    "never": 2
+  },
+  "associations": {
+    "spearman_raw_margin_vs_first": -0.3292972249928756,
+    "spearman_oof_pred_vs_first": -0.3626692270373307,
+    "note": "Previous handoff margin correlations may have used forecast.csv's overwritten margin (OOF prediction). This audit recomputes with donor_clean raw margins."
+  },
+  "cohort": {
+    "name": "strict34_raw_margin",
+    "n": 34,
+    "n_families": 34,
+    "first_relapse_counts": {
+      "S25": 0,
+      "S300": 17,
+      "S575": 8,
+      "S825": 5,
+      "S1100": 2,
+      "S1375": 0,
+      "final": 0,
+      "never": 2
+    },
+    "first_sustained_counts": {
+      "S25": 0,
+      "S300": 15,
+      "S575": 6,
+      "S825": 5,
+      "S1100": 3,
+      "S1375": 2,
+      "final": 0,
+      "never": 3
+    },
+    "trajectory_class_counts": {
+      "first_sustained_through_final": 27,
+      "temporary_then_sustained": 4,
+      "never_observed_relapse": 2,
+      "temporary_relapse_then_recovery": 1
+    },
+    "discrete_hazards": [
+      {
+        "checkpoint": "S25",
+        "n_risk": 34,
+        "n_event": 0,
+        "hazard": 0.0
+      },
+      {
+        "checkpoint": "S300",
+        "n_risk": 34,
+        "n_event": 17,
+        "hazard": 0.5
+      },
+      {
+        "checkpoint": "S575",
+        "n_risk": 17,
+        "n_event": 8,
+        "hazard": 0.47058823529411764
+      },
+      {
+        "checkpoint": "S825",
+        "n_risk": 9,
+        "n_event": 5,
+        "hazard": 0.5555555555555556
+      },
+      {
+        "checkpoint": "S1100",
+        "n_risk": 4,
+        "n_event": 2,
+        "hazard": 0.5
+      },
+      {
+        "checkpoint": "S1375",
+        "n_risk": 2,
+        "n_event": 0,
+        "hazard": 0.0
+      },
+      {
+        "checkpoint": "final",
+        "n_risk": 2,
+        "n_event": 0,
+        "hazard": 0.0
+      }
+    ],
+    "limitations": "Checkpoint observations are discrete; never-relapsed items are right-censored and are not treated as observed final events. n is small for strict34; associations are exploratory."
+  }
+}

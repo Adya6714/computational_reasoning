@@ -29,12 +29,12 @@ export function LeftSidebar() {
   return (
     <aside className="atlas-side atlas-side-left">
       <div className="atlas-brand">
-        <div className="atlas-kicker">Model Atlas · demonstration</div>
-        <h1>Internal anatomy</h1>
+        <div className="atlas-kicker">Model Atlas · for visitors</div>
+        <h1>Gated fetch, drawn</h1>
         <p className="atlas-muted atlas-tiny">
-          Demonstration instrument. Architecture metadata may be verified for a listed
-          checkpoint; neurons, circuits and experiments are demo data unless marked
-          verified.
+          Explore the RC working model on a real Qwen3-4B architecture: read span →
+          status gate → fetch heads → answer. Circuits and neurons are teaching
+          sketches — open holes stay labelled. Real numbers live on Findings.
         </p>
       </div>
 

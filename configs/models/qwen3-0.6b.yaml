@@ -1,0 +1,22 @@
+# Rehearsal / CPU smoke model for the repr lane (shared smallest addition).
+# Dress rehearsal (e4data): same family, tokenizer and chat template as Qwen3-4B.
+hf_id: Qwen/Qwen3-0.6B
+revision: c1899de289a04d12100db370d81485cdf75e47ca
+tokenizer_revision: c1899de289a04d12100db370d81485cdf75e47ca
+name: qwen3-0.6b
+dtype: float32
+device: auto                 # rehearsal script resolves to mps if available else cpu
+family: qwen3
+layers_path: model.layers
+n_layers: 28
+hidden_size: 1024
+n_heads: 16
+n_kv_heads: 8
+n_params: 6.0e8          # model card: 0.6B parameters (config.json hidden 1024, 28 layers, 16 heads)
+max_new_tokens: 8
+chat_template: non_thinking
+enable_thinking: false
+# Rehearsal-only knobs (recorded in the rehearsal manifest; ignored by ModelCfg).
+rehearsal:
+  deterministic: false
+  dtype_on_mps_cpu: float32

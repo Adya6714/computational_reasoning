@@ -1,0 +1,54 @@
+# Olmo 3 7B base. HF id allenai/Olmo-3-1025-7B (allenai/Olmo-3-7B does not exist).
+# Main revision verified 2026-12-11. config.json: 32 layers, hidden 4096, 32 query heads, 32 KV heads.
+# No chat template on this revision. Parameter count matches the other Olmo 3 7B configs (7.0e9).
+#
+# Intermediate stage-1 pretraining revisions on the same repo, listed 2026-12-11 with
+# huggingface_hub.list_repo_refs (metadata only, no weights):
+#   stage1: 1421 branches, steps 0 .. 1413814
+#   stage2: 49 branches, steps 1000 .. 47684
+#   stage3: 13 branches, steps 1000 .. 11921
+# The six pins below are evenly spaced by index in the sorted stage-1 list
+# (index round(i * 1420 / 5) for i = 0..5), including the first and last published stage-1 snapshots.
+# Stage 2 and stage 3 are mid-training and long-context, not the six pretraining pins.
+name: olmo3-7b-base
+hf_id: allenai/Olmo-3-1025-7B
+revision: a81bae42db3975be1671e27b9c9a56da1a9f980f
+tokenizer_revision: a81bae42db3975be1671e27b9c9a56da1a9f980f
+stage: base
+family: olmo3
+layers_path: model.layers
+n_layers: 32
+hidden_size: 4096
+n_heads: 32
+n_kv_heads: 32
+dtype: bfloat16
+enable_thinking: false
+max_new_tokens: 8
+chat_template: none
+device: cuda
+min_transformers: "4.57.0"
+digit_tokenization: whole_integer_bpe
+n_params: 7.0e9
+pretrain_stage_counts:
+  stage1: 1421
+  stage2: 49
+  stage3: 13
+pretrain_checkpoints:
+  - branch: stage1-step0
+    step: 0
+    revision: f129a5d178fd784d802a521d6f388c6df6988fd6
+  - branch: stage1-step282000
+    step: 282000
+    revision: b7b96f5f847840149d48390168484504cfa3fbb7
+  - branch: stage1-step565000
+    step: 565000
+    revision: 90118e161089892d1758aef2ecd7663117cd54cd
+  - branch: stage1-step846000
+    step: 846000
+    revision: 56cb222a69e32f0a270483875813fa64bb755e1e
+  - branch: stage1-step1130000
+    step: 1130000
+    revision: 4d97ef0b0774fc92c3c2a9cba77eba02d919f5a7
+  - branch: stage1-step1413814
+    step: 1413814
+    revision: 373bad25002f1624757a73235c5ca844c6375c25

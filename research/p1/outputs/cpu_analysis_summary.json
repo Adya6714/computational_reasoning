@@ -1,0 +1,20 @@
+{
+  "persistence_conditions": [
+    "all",
+    "dpo_correct",
+    "dpo_not_assigned"
+  ],
+  "predictors_verified": true,
+  "predictors_fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed",
+  "relapse_verify": {
+    "S25": true,
+    "S300": true,
+    "S575": true,
+    "S825": true,
+    "S1100": true,
+    "S1375": true,
+    "final": true,
+    "never": true,
+    "all_match": true
+  }
+}

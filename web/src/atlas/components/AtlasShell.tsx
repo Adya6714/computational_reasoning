@@ -38,12 +38,19 @@ export function AtlasShell() {
     <div className="atlas-root">
       <header className="atlas-topbar">
         <Link href="/" className="atlas-back">
-          ← RC site
+          ← Overview
         </Link>
         <div className="atlas-top-title">
-          Model Atlas · demonstration instrument (demo data unless marked verified)
+          Model Atlas · interactive sketch of the RC gated-fetch hypothesis
+          (architecture verified · circuits/neurons are demos)
         </div>
         <div className="atlas-top-meta">
+          <Link href="/ambition" className="atlas-back" style={{ marginRight: "0.75rem" }}>
+            Ambition
+          </Link>
+          <Link href="/findings" className="atlas-back" style={{ marginRight: "0.75rem" }}>
+            Findings
+          </Link>
           {model.name} · {view}
         </div>
       </header>

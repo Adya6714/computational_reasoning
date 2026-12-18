@@ -1,0 +1,36 @@
+# CPU preflight E4: 2 grid runs (BIND-FULL, BIND-QK), few steps, dense checkpoints.
+# Items: reuse the e4_smoke hand-written set (plumbing only).
+experiment: e4
+model: pythia-70m-deduped
+device: cpu
+local_files_only: true
+seeds: [0]
+data_arms: [BIND]
+module_arms: [FULL, QK]
+lora:
+  rank: 8
+  alpha: 16
+  dropout: 0.0
+  alpha_rule: ratio
+  match_tolerance: 0.15
+train:
+  lr: 1.0e-4
+  epochs: 1
+  batch_size: 4
+  weight_decay: 0.01
+  warmup_fraction: 0.03
+  grad_clip: 1.0
+  max_steps: 4
+checkpoint_fractions: [0.0, 0.25, 0.5, 0.75, 1.0]
+checkpoint_dense:
+  every: 0.25
+  match:
+    data_arm: BIND
+    module_arm: FULL
+    seed: 0
+gate:
+  min_parse_rate: 0.0
+  max_clean_acc_delta_points: 100.0
+  max_new_tokens: 4
+# Inline items filled by preflight.sh from e4_smoke.yaml (PLACEHOLDER replaced).
+items: []

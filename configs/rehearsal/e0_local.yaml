@@ -1,0 +1,65 @@
+# Local dress rehearsal E0 on Qwen3-0.6B (30 e0-items). Device rewritten by rehearse_local.sh.
+experiment: e0
+name: e0_rehearsal
+round: 0
+model: qwen3-0.6b
+model_init: pretrained
+device: cpu
+seed: 0
+deterministic: false
+prompt_id: P1
+enable_thinking: false
+max_new_tokens: 8
+requires_freeze: G0
+local_files_only: true
+
+items:
+  path: PLACEHOLDER_E0_ITEMS
+  split: dev
+  n: 30
+  balance_by: [family, distractors, alias_hops]
+  filter:
+    family: [R1, R2, R3]
+    distractors: [3, 5, 8]
+    alias_hops: [1, 2, 3]
+    value_form: [computed, written]
+    note: [none, stale_wrong, stale_correct]
+    dose: [0, 1, 2, 3]
+
+per_item:
+  generate: true
+  score: true
+  log_pass: true
+
+logging:
+  residual:
+    layers: all
+    positions: [pos_update, pos_note_k, pos_read, pos_pre_answer]
+  mlp_neuron_activations:
+    positions: [pos_read, pos_pre_answer]
+    dtype: float16
+  max_item_bytes: 8000000
+  print_measured_size: true
+
+analysis:
+  other_cell_by: [family, distractors, alias_hops, value_form]
+  min_cell_n: 2
+  audit_n: 10
+  seed: 0
+
+budget:
+  line: "rehearsal E0"
+  line_rupees: 0
+  stop_fraction: 0.8
+  gpu: local
+  rupees_per_hour: 0
+  gst: 0.18
+  n_params: 6e8
+  peak_tflops: 1
+  mfu: 0.1
+  seconds_per_pass_overhead: 0.03
+  log_seconds_per_item: 0.3
+  default_prompt_tokens: 600
+  answer_tokens: 4
+  default_rivals: 5
+  setup_hours: 0

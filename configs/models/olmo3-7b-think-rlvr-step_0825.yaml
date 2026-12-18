@@ -1,0 +1,25 @@
+# Olmo 3 7B Think RLVR intermediate checkpoint step_0825.
+# Commit resolved 2026-12-12 from huggingface_hub.list_repo_refs (metadata only, no weights).
+# Repo allenai/Olmo-3-7B-Think; linked stage repos allenai/Olmo-3-7B-Think-SFT and allenai/Olmo-3-7B-Think-DPO.
+# Six evenly spaced RLVR step branches by index in the sorted step_* list (55 branches, steps 25..1375).
+name: olmo3-7b-think-rlvr-step_0825
+hf_id: allenai/Olmo-3-7B-Think
+revision: ebeabbcaab2b4a49ef13a60dd354bb6b0725bd28
+tokenizer_revision: ebeabbcaab2b4a49ef13a60dd354bb6b0725bd28
+branch: step_0825
+step: 825
+stage: rlvr
+family: olmo3
+layers_path: model.layers
+n_layers: 32
+hidden_size: 4096
+n_heads: 32
+n_kv_heads: 32
+dtype: bfloat16
+enable_thinking: false
+max_new_tokens: 8
+chat_template: olmo
+device: cuda
+min_transformers: "4.57.0"
+digit_tokenization: whole_integer_bpe
+n_params: 7.0e9

@@ -1,0 +1,28 @@
+# Representation analyses on Qwen3-4B (dry-run costing; GPU only after PI spend).
+experiment: repr
+model: qwen3-4b
+prompt_id: P1b
+device: cuda
+n_layers: 36
+seed: 0
+n_boot: 4000
+
+jlens:
+  n_prompts: 1000
+  n_tokens_K: 30
+  digit_max: 9
+  int_max: 200
+
+helix:
+  n_items: 1200
+  n_triads: 200
+  periods: [2, 5, 10, 100]
+
+neurons:
+  n_items: 400
+  top_k: 50
+  positions: [pos_read, pos_pre_answer]
+  ablate_mode: mean
+
+e0_runs: store/runs/e0_round1_v2_cache
+e2_runs: store/e2_dev

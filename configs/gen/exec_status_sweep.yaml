@@ -1,0 +1,13 @@
+# D2 factorial sweep. CPU only. Does not freeze anything.
+# pairs per cell = 151 for a 95% CI half-width of about 0.08 on dead-follow (p=0.5).
+#
+#   uv run rc gen exec-status --config configs/gen/exec_status_sweep.yaml --set sweep \
+#       --n-per-tier 151 --out store/exec_status_sweep
+
+generator: exec_status_sweep
+host_config: configs/gen/e0_dev_v3.yaml
+host: both
+n_per_cell: 151
+tiers: [T0, T1, T2, T3]
+out_default: store/exec_status_sweep
+seed: 501

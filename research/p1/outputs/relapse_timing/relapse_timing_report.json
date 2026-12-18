@@ -1,0 +1,686 @@
+{
+  "preliminary_strict_first_relapse": {
+    "S25": 0,
+    "S300": 17,
+    "S575": 8,
+    "S825": 5,
+    "S1100": 2,
+    "S1375": 0,
+    "final": 0,
+    "never": 2
+  },
+  "verified_strict_first_relapse": {
+    "S25": 0,
+    "S300": 17,
+    "S575": 8,
+    "S825": 5,
+    "S1100": 2,
+    "S1375": 0,
+    "final": 0,
+    "never": 2
+  },
+  "verify_match": {
+    "S25": true,
+    "S300": true,
+    "S575": true,
+    "S825": true,
+    "S1100": true,
+    "S1375": true,
+    "final": true,
+    "never": true,
+    "all_match": true
+  },
+  "cohorts": {
+    "broad58": {
+      "name": "broad58",
+      "n": 58,
+      "n_families": 56,
+      "first_relapse_counts": {
+        "S25": 0,
+        "S300": 27,
+        "S575": 15,
+        "S825": 10,
+        "S1100": 4,
+        "S1375": 0,
+        "final": 0,
+        "never": 2
+      },
+      "first_sustained_counts": {
+        "S25": 0,
+        "S300": 25,
+        "S575": 13,
+        "S825": 9,
+        "S1100": 4,
+        "S1375": 2,
+        "final": 0,
+        "never": 5
+      },
+      "trajectory_class_counts": {
+        "first_sustained_through_final": 49,
+        "temporary_then_sustained": 4,
+        "temporary_relapse_then_recovery": 3,
+        "never_observed_relapse": 2
+      },
+      "discrete_hazards": [
+        {
+          "checkpoint": "S25",
+          "n_risk": 58,
+          "n_event": 0,
+          "hazard": 0.0
+        },
+        {
+          "checkpoint": "S300",
+          "n_risk": 58,
+          "n_event": 27,
+          "hazard": 0.46551724137931033
+        },
+        {
+          "checkpoint": "S575",
+          "n_risk": 31,
+          "n_event": 15,
+          "hazard": 0.4838709677419355
+        },
+        {
+          "checkpoint": "S825",
+          "n_risk": 16,
+          "n_event": 10,
+          "hazard": 0.625
+        },
+        {
+          "checkpoint": "S1100",
+          "n_risk": 6,
+          "n_event": 4,
+          "hazard": 0.6666666666666666
+        },
+        {
+          "checkpoint": "S1375",
+          "n_risk": 2,
+          "n_event": 0,
+          "hazard": 0.0
+        },
+        {
+          "checkpoint": "final",
+          "n_risk": 2,
+          "n_event": 0,
+          "hazard": 0.0
+        }
+      ],
+      "associations": {
+        "margin_vs_first": NaN,
+        "margin_vs_sustained": NaN,
+        "tier_vs_first": 0.13678528700862028,
+        "crosstab_template_first": {
+          "S1100": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 0,
+            "R1.object_attr": 2,
+            "R2.list_shift": 0,
+            "R2.slice_vs_view": 1,
+            "R3.cond_accumulator": 1,
+            "R3.nested_loop": 0
+          },
+          "S300": {
+            "R1.alias_chain_fn": 4,
+            "R1.nested_record": 4,
+            "R1.object_attr": 5,
+            "R2.list_shift": 1,
+            "R2.slice_vs_view": 3,
+            "R3.cond_accumulator": 8,
+            "R3.nested_loop": 2
+          },
+          "S575": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 3,
+            "R1.object_attr": 3,
+            "R2.list_shift": 1,
+            "R2.slice_vs_view": 3,
+            "R3.cond_accumulator": 4,
+            "R3.nested_loop": 1
+          },
+          "S825": {
+            "R1.alias_chain_fn": 2,
+            "R1.nested_record": 1,
+            "R1.object_attr": 3,
+            "R2.list_shift": 2,
+            "R2.slice_vs_view": 0,
+            "R3.cond_accumulator": 0,
+            "R3.nested_loop": 2
+          },
+          "never": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 0,
+            "R1.object_attr": 0,
+            "R2.list_shift": 1,
+            "R2.slice_vs_view": 0,
+            "R3.cond_accumulator": 0,
+            "R3.nested_loop": 1
+          }
+        },
+        "crosstab_alias_first": {
+          "S1100": {
+            "alias": 3,
+            "copy": 1
+          },
+          "S300": {
+            "alias": 12,
+            "copy": 15
+          },
+          "S575": {
+            "alias": 6,
+            "copy": 9
+          },
+          "S825": {
+            "alias": 7,
+            "copy": 3
+          },
+          "never": {
+            "alias": 2,
+            "copy": 0
+          }
+        },
+        "crosstab_consumer_first": {
+          "S1100": {
+            "FRESH": 1,
+            "SNAPSHOT": 3
+          },
+          "S300": {
+            "FRESH": 14,
+            "SNAPSHOT": 13
+          },
+          "S575": {
+            "FRESH": 10,
+            "SNAPSHOT": 5
+          },
+          "S825": {
+            "FRESH": 6,
+            "SNAPSHOT": 4
+          },
+          "never": {
+            "FRESH": 0,
+            "SNAPSHOT": 2
+          }
+        },
+        "crosstab_hq_first": {
+          "S1100": {
+            "0": 2,
+            "1": 2
+          },
+          "S300": {
+            "0": 18,
+            "1": 9
+          },
+          "S575": {
+            "0": 8,
+            "1": 7
+          },
+          "S825": {
+            "0": 5,
+            "1": 5
+          },
+          "never": {
+            "0": 1,
+            "1": 1
+          }
+        },
+        "n_lines_vs_first": -0.023867894406601003,
+        "dist_lastwrite_vs_first": -0.29898231741197684
+      },
+      "limitations": "Checkpoint observations are discrete; never-relapsed items are right-censored and are not treated as observed final events. n is small for strict34; associations are exploratory."
+    },
+    "strict34": {
+      "name": "strict34",
+      "n": 34,
+      "n_families": 34,
+      "first_relapse_counts": {
+        "S25": 0,
+        "S300": 17,
+        "S575": 8,
+        "S825": 5,
+        "S1100": 2,
+        "S1375": 0,
+        "final": 0,
+        "never": 2
+      },
+      "first_sustained_counts": {
+        "S25": 0,
+        "S300": 15,
+        "S575": 6,
+        "S825": 5,
+        "S1100": 3,
+        "S1375": 2,
+        "final": 0,
+        "never": 3
+      },
+      "trajectory_class_counts": {
+        "first_sustained_through_final": 27,
+        "temporary_then_sustained": 4,
+        "never_observed_relapse": 2,
+        "temporary_relapse_then_recovery": 1
+      },
+      "discrete_hazards": [
+        {
+          "checkpoint": "S25",
+          "n_risk": 34,
+          "n_event": 0,
+          "hazard": 0.0
+        },
+        {
+          "checkpoint": "S300",
+          "n_risk": 34,
+          "n_event": 17,
+          "hazard": 0.5
+        },
+        {
+          "checkpoint": "S575",
+          "n_risk": 17,
+          "n_event": 8,
+          "hazard": 0.47058823529411764
+        },
+        {
+          "checkpoint": "S825",
+          "n_risk": 9,
+          "n_event": 5,
+          "hazard": 0.5555555555555556
+        },
+        {
+          "checkpoint": "S1100",
+          "n_risk": 4,
+          "n_event": 2,
+          "hazard": 0.5
+        },
+        {
+          "checkpoint": "S1375",
+          "n_risk": 2,
+          "n_event": 0,
+          "hazard": 0.0
+        },
+        {
+          "checkpoint": "final",
+          "n_risk": 2,
+          "n_event": 0,
+          "hazard": 0.0
+        }
+      ],
+      "associations": {
+        "margin_vs_first": -0.3626692270373307,
+        "margin_vs_sustained": -0.32375159917754026,
+        "tier_vs_first": 0.0856290882919156,
+        "crosstab_template_first": {
+          "S1100": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 0,
+            "R1.object_attr": 0,
+            "R2.list_shift": 0,
+            "R2.slice_vs_view": 1,
+            "R3.cond_accumulator": 1,
+            "R3.nested_loop": 0
+          },
+          "S300": {
+            "R1.alias_chain_fn": 2,
+            "R1.nested_record": 2,
+            "R1.object_attr": 2,
+            "R2.list_shift": 0,
+            "R2.slice_vs_view": 1,
+            "R3.cond_accumulator": 8,
+            "R3.nested_loop": 2
+          },
+          "S575": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 2,
+            "R1.object_attr": 1,
+            "R2.list_shift": 1,
+            "R2.slice_vs_view": 1,
+            "R3.cond_accumulator": 3,
+            "R3.nested_loop": 0
+          },
+          "S825": {
+            "R1.alias_chain_fn": 1,
+            "R1.nested_record": 0,
+            "R1.object_attr": 1,
+            "R2.list_shift": 2,
+            "R2.slice_vs_view": 0,
+            "R3.cond_accumulator": 0,
+            "R3.nested_loop": 1
+          },
+          "never": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 0,
+            "R1.object_attr": 0,
+            "R2.list_shift": 1,
+            "R2.slice_vs_view": 0,
+            "R3.cond_accumulator": 0,
+            "R3.nested_loop": 1
+          }
+        },
+        "crosstab_alias_first": {
+          "S1100": {
+            "alias": 2,
+            "copy": 0
+          },
+          "S300": {
+            "alias": 8,
+            "copy": 9
+          },
+          "S575": {
+            "alias": 2,
+            "copy": 6
+          },
+          "S825": {
+            "alias": 5,
+            "copy": 0
+          },
+          "never": {
+            "alias": 2,
+            "copy": 0
+          }
+        },
+        "crosstab_consumer_first": {
+          "S1100": {
+            "FRESH": 1,
+            "SNAPSHOT": 1
+          },
+          "S300": {
+            "FRESH": 8,
+            "SNAPSHOT": 9
+          },
+          "S575": {
+            "FRESH": 3,
+            "SNAPSHOT": 5
+          },
+          "S825": {
+            "FRESH": 2,
+            "SNAPSHOT": 3
+          },
+          "never": {
+            "FRESH": 0,
+            "SNAPSHOT": 2
+          }
+        },
+        "crosstab_hq_first": {
+          "S1100": {
+            "0": 0,
+            "1": 2
+          },
+          "S300": {
+            "0": 10,
+            "1": 7
+          },
+          "S575": {
+            "0": 2,
+            "1": 6
+          },
+          "S825": {
+            "0": 2,
+            "1": 3
+          },
+          "never": {
+            "0": 1,
+            "1": 1
+          }
+        },
+        "n_lines_vs_first": -0.14041972989719095,
+        "dist_lastwrite_vs_first": -0.36259397346150296
+      },
+      "limitations": "Checkpoint observations are discrete; never-relapsed items are right-censored and are not treated as observed final events. n is small for strict34; associations are exploratory."
+    },
+    "correct98": {
+      "name": "correct98",
+      "n": 98,
+      "n_families": 89,
+      "first_relapse_counts": {
+        "S25": 1,
+        "S300": 20,
+        "S575": 8,
+        "S825": 8,
+        "S1100": 4,
+        "S1375": 1,
+        "final": 1,
+        "never": 55
+      },
+      "first_sustained_counts": {
+        "S25": 0,
+        "S300": 15,
+        "S575": 6,
+        "S825": 7,
+        "S1100": 3,
+        "S1375": 4,
+        "final": 2,
+        "never": 61
+      },
+      "trajectory_class_counts": {
+        "never_observed_relapse": 55,
+        "first_sustained_through_final": 31,
+        "temporary_then_sustained": 6,
+        "temporary_relapse_then_recovery": 6
+      },
+      "discrete_hazards": [
+        {
+          "checkpoint": "S25",
+          "n_risk": 98,
+          "n_event": 1,
+          "hazard": 0.01020408163265306
+        },
+        {
+          "checkpoint": "S300",
+          "n_risk": 97,
+          "n_event": 20,
+          "hazard": 0.20618556701030927
+        },
+        {
+          "checkpoint": "S575",
+          "n_risk": 77,
+          "n_event": 8,
+          "hazard": 0.1038961038961039
+        },
+        {
+          "checkpoint": "S825",
+          "n_risk": 69,
+          "n_event": 8,
+          "hazard": 0.11594202898550725
+        },
+        {
+          "checkpoint": "S1100",
+          "n_risk": 61,
+          "n_event": 4,
+          "hazard": 0.06557377049180328
+        },
+        {
+          "checkpoint": "S1375",
+          "n_risk": 57,
+          "n_event": 1,
+          "hazard": 0.017543859649122806
+        },
+        {
+          "checkpoint": "final",
+          "n_risk": 56,
+          "n_event": 1,
+          "hazard": 0.017857142857142856
+        }
+      ],
+      "associations": {
+        "margin_vs_first": -0.5054053596564952,
+        "margin_vs_sustained": -0.319426225613317,
+        "tier_vs_first": -0.06903600990627658,
+        "crosstab_template_first": {
+          "S1100": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 0,
+            "R1.object_attr": 0,
+            "R2.list_shift": 0,
+            "R2.slice_vs_view": 1,
+            "R3.cond_accumulator": 2,
+            "R3.nested_loop": 1
+          },
+          "S1375": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 0,
+            "R1.object_attr": 0,
+            "R2.list_shift": 0,
+            "R2.slice_vs_view": 0,
+            "R3.cond_accumulator": 1,
+            "R3.nested_loop": 0
+          },
+          "S25": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 0,
+            "R1.object_attr": 1,
+            "R2.list_shift": 0,
+            "R2.slice_vs_view": 0,
+            "R3.cond_accumulator": 0,
+            "R3.nested_loop": 0
+          },
+          "S300": {
+            "R1.alias_chain_fn": 2,
+            "R1.nested_record": 2,
+            "R1.object_attr": 2,
+            "R2.list_shift": 1,
+            "R2.slice_vs_view": 1,
+            "R3.cond_accumulator": 9,
+            "R3.nested_loop": 3
+          },
+          "S575": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 2,
+            "R1.object_attr": 1,
+            "R2.list_shift": 1,
+            "R2.slice_vs_view": 1,
+            "R3.cond_accumulator": 3,
+            "R3.nested_loop": 0
+          },
+          "S825": {
+            "R1.alias_chain_fn": 1,
+            "R1.nested_record": 1,
+            "R1.object_attr": 3,
+            "R2.list_shift": 2,
+            "R2.slice_vs_view": 0,
+            "R3.cond_accumulator": 0,
+            "R3.nested_loop": 1
+          },
+          "final": {
+            "R1.alias_chain_fn": 0,
+            "R1.nested_record": 1,
+            "R1.object_attr": 0,
+            "R2.list_shift": 0,
+            "R2.slice_vs_view": 0,
+            "R3.cond_accumulator": 0,
+            "R3.nested_loop": 0
+          },
+          "never": {
+            "R1.alias_chain_fn": 4,
+            "R1.nested_record": 6,
+            "R1.object_attr": 11,
+            "R2.list_shift": 5,
+            "R2.slice_vs_view": 14,
+            "R3.cond_accumulator": 6,
+            "R3.nested_loop": 9
+          }
+        },
+        "crosstab_alias_first": {
+          "S1100": {
+            "alias": 3,
+            "copy": 1
+          },
+          "S1375": {
+            "alias": 0,
+            "copy": 1
+          },
+          "S25": {
+            "alias": 1,
+            "copy": 0
+          },
+          "S300": {
+            "alias": 11,
+            "copy": 9
+          },
+          "S575": {
+            "alias": 2,
+            "copy": 6
+          },
+          "S825": {
+            "alias": 6,
+            "copy": 2
+          },
+          "final": {
+            "alias": 1,
+            "copy": 0
+          },
+          "never": {
+            "alias": 24,
+            "copy": 31
+          }
+        },
+        "crosstab_consumer_first": {
+          "S1100": {
+            "FRESH": 3,
+            "SNAPSHOT": 1
+          },
+          "S1375": {
+            "FRESH": 0,
+            "SNAPSHOT": 1
+          },
+          "S25": {
+            "FRESH": 0,
+            "SNAPSHOT": 1
+          },
+          "S300": {
+            "FRESH": 9,
+            "SNAPSHOT": 11
+          },
+          "S575": {
+            "FRESH": 3,
+            "SNAPSHOT": 5
+          },
+          "S825": {
+            "FRESH": 5,
+            "SNAPSHOT": 3
+          },
+          "final": {
+            "FRESH": 1,
+            "SNAPSHOT": 0
+          },
+          "never": {
+            "FRESH": 31,
+            "SNAPSHOT": 24
+          }
+        },
+        "crosstab_hq_first": {
+          "S1100": {
+            "0": 0,
+            "1": 4
+          },
+          "S1375": {
+            "0": 0,
+            "1": 1
+          },
+          "S25": {
+            "0": 0,
+            "1": 1
+          },
+          "S300": {
+            "0": 12,
+            "1": 8
+          },
+          "S575": {
+            "0": 2,
+            "1": 6
+          },
+          "S825": {
+            "0": 2,
+            "1": 6
+          },
+          "final": {
+            "0": 0,
+            "1": 1
+          },
+          "never": {
+            "0": 6,
+            "1": 49
+          }
+        },
+        "n_lines_vs_first": -0.08508385457386974,
+        "dist_lastwrite_vs_first": -0.447015083955247
+      },
+      "limitations": "Checkpoint observations are discrete; never-relapsed items are right-censored and are not treated as observed final events. n is small for strict34; associations are exploratory."
+    }
+  }
+}

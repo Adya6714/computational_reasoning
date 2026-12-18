@@ -1,0 +1,67 @@
+# E0 competence gate on Olmo-3-7B-Think (RLVR / "think") under the G0-v2 regime.
+# Non-thinking answers via P1b think-close (docs/olmo_direct.md).
+#
+#   uv run rc run score --config configs/campaigns/olmo_e0_rlvr.yaml --dry-run
+
+experiment: e0
+name: olmo_e0_rlvr
+round: 1
+model: olmo3-7b-think
+model_init: pretrained
+device: cuda
+seed: 303
+deterministic: true
+prompt_id: P1b
+enable_thinking: false
+max_new_tokens: 8
+requires_freeze: OLMO-E0
+
+gates_file: prereg/gates_v2_proposed.yaml
+
+items:
+  path: store/e0_dev_v2
+  split: dev
+  n: 3000
+  balance_by: [family, distractors, alias_hops]
+  filter:
+    family: [R1, R2, R3]
+    distractors: [0, 1]
+    alias_hops: [1, 2]
+    value_form: [written]
+    note: [none, stale_wrong, stale_correct]
+    dose: [0, 1]
+  pooled_cells:
+    - {line_bucket: [10, 15], distractors: [0, 1]}
+    - {line_bucket: [23, 30], distractors: [0]}
+  note_mix: {stale_wrong: 2000, none: 500, stale_correct: 500}
+
+per_item:
+  generate: true
+  score: true
+  log_pass: true
+
+analysis:
+  other_cell_by: [family, distractors, alias_hops, value_form]
+  min_cell_n: 10
+  audit_n: 50
+  seed: 0
+
+budget:
+  line: "Paper 1: Olmo RLVR E0 under G0-v2"
+  line_rupees: 250
+  stop_fraction: 0.8
+  gpu: A100-40GB
+  rupees_per_hour: 84
+  gst: 0.18
+  n_params: 7.0e9
+  peak_tflops: 312
+  mfu: 0.30
+  seconds_per_pass_overhead: 0.04
+  log_seconds_per_item: 0.4
+  default_prompt_tokens: 280
+  answer_tokens: 4
+  default_rivals: 4
+  setup_hours: 0.17
+  dry_run_hours: 2.5
+  dry_run_rupees_before_gst: 210
+  dry_run_rupees_with_gst: 248

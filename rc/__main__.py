@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from rc.cli import main
+from rc.cli import app
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    app(prog_name="rc")

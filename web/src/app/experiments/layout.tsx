@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Experiments",
   description:
-    "V0 plus E1 to E6 as expandable cards grouped by campaign. All Proposed. E2A is the first stop/go.",
+    "E0–E6, P1 confirmatory, analysis lanes, and representation probes on StaleState-Py. P1 SUPPORT; E0–E5 built, GPU not yet run.",
 };
 
 export default function ExperimentsLayout({

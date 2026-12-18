@@ -1,0 +1,50 @@
+# Toy model config (runbook Step 8). Read by `rc toy tokenizer | train | plant | attrib`.
+seed: 0
+device: cpu
+
+data:
+  # Only "builtin" exists until the generator lands: 12 hand-written 10-line alias programs (rc/toy/data.py).
+  source: builtin
+
+tokenizer:
+  vocab_size: 2048
+  min_frequency: 2
+
+model:
+  vocab_size: 2048
+  n_layers: 4
+  d_model: 256
+  n_heads: 8
+  d_mlp: 1024
+  n_ctx: 512
+  rope_base: 10000.0
+
+train:
+  steps: 200
+  batch_size: 8
+  lr: 0.001
+  weight_decay: 0.01
+  warmup_steps: 20
+  grad_clip: 1.0
+  seed: 0
+  log_every: 50
+  stale: false
+
+plant:
+  # qk | ov | mlp | full; `rc toy plant --mode` overrides and the override is recorded in the manifest.
+  mode: qk
+  steps: 100
+  batch_size: 8
+  lr: 0.001
+  weight_decay: 0.0
+  warmup_steps: 10
+  grad_clip: 1.0
+  seed: 1
+  log_every: 25
+  # Train toward the stale answer (aliasing ignored), which base training contradicts.
+  stale: true
+
+attrib:
+  groups: [QK, OV, MLP, other]
+  # Score answers the plant was trained toward.
+  stale: true

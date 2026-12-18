@@ -1,0 +1,988 @@
+{
+  "primary_verdict_unchanged": 1,
+  "primary_reference": {
+    "estimand": "Brier(M3)-Brier(M4)",
+    "verdict": "SUPPORT",
+    "n_eligible": 314,
+    "note": "Do not reinterpret primary from these analyses."
+  },
+  "pairwise_brier": [
+    {
+      "label": "post_confirmatory",
+      "contrast": "Brier(M1)-Brier(M4)",
+      "model_a": "M1",
+      "model_b": "M4",
+      "brier_a": 0.15013503766087155,
+      "brier_b": 0.16987879132556638,
+      "diff": -0.019743753664694857,
+      "lo": -0.030359639308087733,
+      "hi": -0.008849326364982582,
+      "n": 314,
+      "n_families": 249,
+      "n_boot": 10000,
+      "seed": 141228,
+      "ci_excludes_zero": 1,
+      "interpretation": "M1 better than M4"
+    },
+    {
+      "label": "post_confirmatory",
+      "contrast": "Brier(M1)-Brier(M2)",
+      "model_a": "M1",
+      "model_b": "M2",
+      "brier_a": 0.15013503766087155,
+      "brier_b": 0.21043731957243833,
+      "diff": -0.06030228191156676,
+      "lo": -0.08993233848549376,
+      "hi": -0.030317936656520893,
+      "n": 314,
+      "n_families": 249,
+      "n_boot": 10000,
+      "seed": 141228,
+      "ci_excludes_zero": 1,
+      "interpretation": "M1 better than M2"
+    },
+    {
+      "label": "post_confirmatory",
+      "contrast": "Brier(M1)-Brier(M3)",
+      "model_a": "M1",
+      "model_b": "M3",
+      "brier_a": 0.15013503766087155,
+      "brier_b": 0.2251979710887138,
+      "diff": -0.07506293342784226,
+      "lo": -0.1081044967209256,
+      "hi": -0.042040457066580605,
+      "n": 314,
+      "n_families": 249,
+      "n_boot": 10000,
+      "seed": 141228,
+      "ci_excludes_zero": 1,
+      "interpretation": "M1 better than M3"
+    },
+    {
+      "label": "post_confirmatory",
+      "contrast": "Brier(M4)-Brier(M2)",
+      "model_a": "M4",
+      "model_b": "M2",
+      "brier_a": 0.16987879132556638,
+      "brier_b": 0.21043731957243833,
+      "diff": -0.040558528246871915,
+      "lo": -0.07158928573872841,
+      "hi": -0.009011562758683738,
+      "n": 314,
+      "n_families": 249,
+      "n_boot": 10000,
+      "seed": 141228,
+      "ci_excludes_zero": 1,
+      "interpretation": "M4 better than M2"
+    }
+  ],
+  "difficulty_controlled": {
+    "label": "exploratory",
+    "strata": [
+      {
+        "stratum": "margin_quartile",
+        "key": "(Interval(-10.564, -3.842, closed='right'),)",
+        "n": 79,
+        "n1": 7,
+        "n0": 72,
+        "k1": 7,
+        "k0": 7,
+        "risk_difference": 0.9027777777777778,
+        "lo": 0.8309859154929577,
+        "hi": 0.9701492537313433
+      },
+      {
+        "stratum": "margin_quartile",
+        "key": "(Interval(-3.842, -2.25, closed='right'),)",
+        "n": 78,
+        "n1": 19,
+        "n0": 59,
+        "k1": 15,
+        "k0": 5,
+        "risk_difference": 0.7047279214986619,
+        "lo": 0.48184404086446514,
+        "hi": 0.8918481982798556
+      },
+      {
+        "stratum": "margin_quartile",
+        "key": "(Interval(-2.25, -0.907, closed='right'),)",
+        "n": 78,
+        "n1": 32,
+        "n0": 46,
+        "k1": 24,
+        "k0": 7,
+        "risk_difference": 0.5978260869565217,
+        "lo": 0.4068275401069519,
+        "hi": 0.7662479489596423
+      },
+      {
+        "stratum": "margin_quartile",
+        "key": "(Interval(-0.907, 2.994, closed='right'),)",
+        "n": 79,
+        "n1": 47,
+        "n0": 32,
+        "k1": 27,
+        "k0": 6,
+        "risk_difference": 0.38696808510638303,
+        "lo": 0.18310109008638423,
+        "hi": 0.5860863095238095
+      },
+      {
+        "stratum": "tier",
+        "key": "('T0',)",
+        "n": 80,
+        "n1": 27,
+        "n0": 53,
+        "k1": 17,
+        "k0": 6,
+        "risk_difference": 0.5164220824598184,
+        "lo": 0.31128627386075247,
+        "hi": 0.7052550930417141
+      },
+      {
+        "stratum": "tier",
+        "key": "('T1',)",
+        "n": 85,
+        "n1": 34,
+        "n0": 51,
+        "k1": 23,
+        "k0": 5,
+        "risk_difference": 0.5784313725490197,
+        "lo": 0.4,
+        "hi": 0.7469398317118683
+      },
+      {
+        "stratum": "tier",
+        "key": "('T2',)",
+        "n": 75,
+        "n1": 17,
+        "n0": 58,
+        "k1": 16,
+        "k0": 2,
+        "risk_difference": 0.9066937119675457,
+        "lo": 0.7705617610001939,
+        "hi": 1.0
+      },
+      {
+        "stratum": "tier",
+        "key": "('T3',)",
+        "n": 74,
+        "n1": 27,
+        "n0": 47,
+        "k1": 17,
+        "k0": 12,
+        "risk_difference": 0.37431048069345946,
+        "lo": 0.13937938196698516,
+        "hi": 0.5791296377233878
+      },
+      {
+        "stratum": "template",
+        "key": "('R1.alias_chain_fn',)",
+        "n": 37,
+        "n1": 10,
+        "n0": 27,
+        "k1": 10,
+        "k0": 4,
+        "risk_difference": 0.8518518518518519,
+        "lo": 0.6923076923076923,
+        "hi": 0.9666666666666667
+      },
+      {
+        "stratum": "template",
+        "key": "('R1.nested_record',)",
+        "n": 51,
+        "n1": 24,
+        "n0": 27,
+        "k1": 19,
+        "k0": 8,
+        "risk_difference": 0.49537037037037035,
+        "lo": 0.24517461885940153,
+        "hi": 0.7095961217997271
+      },
+      {
+        "stratum": "template",
+        "key": "('R1.object_attr',)",
+        "n": 63,
+        "n1": 19,
+        "n0": 44,
+        "k1": 7,
+        "k0": 3,
+        "risk_difference": 0.30023923444976075,
+        "lo": 0.08950835769090246,
+        "hi": 0.5238270308123247
+      },
+      {
+        "stratum": "template",
+        "key": "('R2.list_shift',)",
+        "n": 23,
+        "n1": 5,
+        "n0": 18,
+        "k1": 3,
+        "k0": 0,
+        "risk_difference": 0.6,
+        "lo": 0.0,
+        "hi": 1.0
+      },
+      {
+        "stratum": "template",
+        "key": "('R2.slice_vs_view',)",
+        "n": 45,
+        "n1": 12,
+        "n0": 33,
+        "k1": 7,
+        "k0": 1,
+        "risk_difference": 0.5530303030303031,
+        "lo": 0.24443722943722943,
+        "hi": 0.8447333916083914
+      },
+      {
+        "stratum": "template",
+        "key": "('R3.cond_accumulator',)",
+        "n": 48,
+        "n1": 18,
+        "n0": 30,
+        "k1": 13,
+        "k0": 4,
+        "risk_difference": 0.5888888888888889,
+        "lo": 0.3333333333333333,
+        "hi": 0.8040674603174601
+      },
+      {
+        "stratum": "template",
+        "key": "('R3.nested_loop',)",
+        "n": 47,
+        "n1": 17,
+        "n0": 30,
+        "k1": 14,
+        "k0": 5,
+        "risk_difference": 0.6568627450980392,
+        "lo": 0.40947089947089954,
+        "hi": 0.863646331738437
+      },
+      {
+        "stratum": "distractors",
+        "key": "(0,)",
+        "n": 194,
+        "n1": 59,
+        "n0": 135,
+        "k1": 37,
+        "k0": 12,
+        "risk_difference": 0.5382297551789077,
+        "lo": 0.4081594001236858,
+        "hi": 0.6600266049618777
+      },
+      {
+        "stratum": "distractors",
+        "key": "(1,)",
+        "n": 120,
+        "n1": 46,
+        "n0": 74,
+        "k1": 36,
+        "k0": 13,
+        "risk_difference": 0.6069330199764983,
+        "lo": 0.44924855225664123,
+        "hi": 0.7541817632850241
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'T0')",
+        "n": 13,
+        "n1": 1,
+        "n0": 12,
+        "k1": 1,
+        "k0": 1,
+        "risk_difference": 0.9166666666666666,
+        "lo": -0.23076923076923078,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'T1')",
+        "n": 25,
+        "n1": 3,
+        "n0": 22,
+        "k1": 3,
+        "k0": 2,
+        "risk_difference": 0.9090909090909091,
+        "lo": -0.08,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'T2')",
+        "n": 28,
+        "n1": 2,
+        "n0": 26,
+        "k1": 2,
+        "k0": 0,
+        "risk_difference": 1.0,
+        "lo": 0.0,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'T3')",
+        "n": 13,
+        "n1": 1,
+        "n0": 12,
+        "k1": 1,
+        "k0": 4,
+        "risk_difference": 0.6666666666666667,
+        "lo": -0.5384615384615384,
+        "hi": 0.9166666666666666
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'T0')",
+        "n": 19,
+        "n1": 1,
+        "n0": 18,
+        "k1": 1,
+        "k0": 3,
+        "risk_difference": 0.8333333333333334,
+        "lo": -0.3157894736842105,
+        "hi": 0.9444444444444444
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'T1')",
+        "n": 22,
+        "n1": 10,
+        "n0": 12,
+        "k1": 7,
+        "k0": 0,
+        "risk_difference": 0.7,
+        "lo": 0.38461538461538464,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'T2')",
+        "n": 16,
+        "n1": 3,
+        "n0": 13,
+        "k1": 2,
+        "k0": 0,
+        "risk_difference": 0.6666666666666666,
+        "lo": 0.0,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'T3')",
+        "n": 21,
+        "n1": 5,
+        "n0": 16,
+        "k1": 5,
+        "k0": 2,
+        "risk_difference": 0.875,
+        "lo": 0.6875,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'T0')",
+        "n": 22,
+        "n1": 6,
+        "n0": 16,
+        "k1": 4,
+        "k0": 2,
+        "risk_difference": 0.5416666666666666,
+        "lo": 0.08219887955182074,
+        "hi": 0.9444444444444444
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'T1')",
+        "n": 15,
+        "n1": 8,
+        "n0": 7,
+        "k1": 7,
+        "k0": 1,
+        "risk_difference": 0.7321428571428572,
+        "lo": 0.3214285714285714,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'T2')",
+        "n": 16,
+        "n1": 5,
+        "n0": 11,
+        "k1": 5,
+        "k0": 1,
+        "risk_difference": 0.9090909090909091,
+        "lo": 0.7142857142857143,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'T3')",
+        "n": 25,
+        "n1": 13,
+        "n0": 12,
+        "k1": 8,
+        "k0": 3,
+        "risk_difference": 0.3653846153846154,
+        "lo": 0.006493506493506496,
+        "hi": 0.7015012254901954
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'T0')",
+        "n": 26,
+        "n1": 19,
+        "n0": 7,
+        "k1": 11,
+        "k0": 0,
+        "risk_difference": 0.5789473684210527,
+        "lo": 0.34958333333333336,
+        "hi": 0.8
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'T1')",
+        "n": 23,
+        "n1": 13,
+        "n0": 10,
+        "k1": 6,
+        "k0": 2,
+        "risk_difference": 0.26153846153846155,
+        "lo": -0.13084821428571428,
+        "hi": 0.6461538461538462
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'T2')",
+        "n": 15,
+        "n1": 7,
+        "n0": 8,
+        "k1": 7,
+        "k0": 1,
+        "risk_difference": 0.875,
+        "lo": 0.6,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_tier",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'T3')",
+        "n": 15,
+        "n1": 8,
+        "n0": 7,
+        "k1": 3,
+        "k0": 3,
+        "risk_difference": -0.05357142857142855,
+        "lo": -0.5833333333333333,
+        "hi": 0.4642857142857143
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'R1.alias_chain_fn')",
+        "n": 17,
+        "n1": 1,
+        "n0": 16,
+        "k1": 1,
+        "k0": 1,
+        "risk_difference": 0.9375,
+        "lo": -0.15789473684210525,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'R1.nested_record')",
+        "n": 14,
+        "n1": 3,
+        "n0": 11,
+        "k1": 3,
+        "k0": 3,
+        "risk_difference": 0.7272727272727273,
+        "lo": -0.23076923076923078,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'R3.cond_accumulator')",
+        "n": 14,
+        "n1": 3,
+        "n0": 11,
+        "k1": 3,
+        "k0": 2,
+        "risk_difference": 0.8181818181818181,
+        "lo": -0.07708333333333332,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'R1.alias_chain_fn')",
+        "n": 8,
+        "n1": 3,
+        "n0": 5,
+        "k1": 3,
+        "k0": 1,
+        "risk_difference": 0.8,
+        "lo": 0.0,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'R1.nested_record')",
+        "n": 9,
+        "n1": 4,
+        "n0": 5,
+        "k1": 3,
+        "k0": 1,
+        "risk_difference": 0.55,
+        "lo": -0.15000000000000002,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'R1.object_attr')",
+        "n": 21,
+        "n1": 3,
+        "n0": 18,
+        "k1": 0,
+        "k0": 0,
+        "risk_difference": 0.0,
+        "lo": 0.0,
+        "hi": 0.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'R2.slice_vs_view')",
+        "n": 15,
+        "n1": 1,
+        "n0": 14,
+        "k1": 1,
+        "k0": 0,
+        "risk_difference": 1.0,
+        "lo": 0.0,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'R3.cond_accumulator')",
+        "n": 11,
+        "n1": 2,
+        "n0": 9,
+        "k1": 2,
+        "k0": 2,
+        "risk_difference": 0.7777777777777778,
+        "lo": -0.27499999999999986,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'R3.nested_loop')",
+        "n": 8,
+        "n1": 5,
+        "n0": 3,
+        "k1": 5,
+        "k0": 1,
+        "risk_difference": 0.6666666666666667,
+        "lo": 0.0,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'R1.nested_record')",
+        "n": 11,
+        "n1": 4,
+        "n0": 7,
+        "k1": 3,
+        "k0": 3,
+        "risk_difference": 0.32142857142857145,
+        "lo": -0.4,
+        "hi": 0.8333333333333334
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'R1.object_attr')",
+        "n": 15,
+        "n1": 7,
+        "n0": 8,
+        "k1": 4,
+        "k0": 2,
+        "risk_difference": 0.3214285714285714,
+        "lo": -0.2,
+        "hi": 0.7638888888888888
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'R2.list_shift')",
+        "n": 8,
+        "n1": 1,
+        "n0": 7,
+        "k1": 1,
+        "k0": 0,
+        "risk_difference": 1.0,
+        "lo": 0.0,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'R2.slice_vs_view')",
+        "n": 9,
+        "n1": 5,
+        "n0": 4,
+        "k1": 3,
+        "k0": 0,
+        "risk_difference": 0.6,
+        "lo": 0.0,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'R3.cond_accumulator')",
+        "n": 12,
+        "n1": 6,
+        "n0": 6,
+        "k1": 4,
+        "k0": 0,
+        "risk_difference": 0.6666666666666666,
+        "lo": 0.2,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'R3.nested_loop')",
+        "n": 16,
+        "n1": 5,
+        "n0": 11,
+        "k1": 5,
+        "k0": 2,
+        "risk_difference": 0.8181818181818181,
+        "lo": 0.5553030303030303,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'R1.nested_record')",
+        "n": 17,
+        "n1": 13,
+        "n0": 4,
+        "k1": 10,
+        "k0": 1,
+        "risk_difference": 0.5192307692307693,
+        "lo": -0.1875,
+        "hi": 0.9333333333333333
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'R1.object_attr')",
+        "n": 13,
+        "n1": 9,
+        "n0": 4,
+        "k1": 3,
+        "k0": 1,
+        "risk_difference": 0.08333333333333331,
+        "lo": -0.35714285714285715,
+        "hi": 0.58955357142857
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'R2.slice_vs_view')",
+        "n": 14,
+        "n1": 6,
+        "n0": 8,
+        "k1": 3,
+        "k0": 1,
+        "risk_difference": 0.375,
+        "lo": -0.14285714285714285,
+        "hi": 0.8333333333333334
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'R3.cond_accumulator')",
+        "n": 11,
+        "n1": 7,
+        "n0": 4,
+        "k1": 4,
+        "k0": 0,
+        "risk_difference": 0.5714285714285714,
+        "lo": 0.0,
+        "hi": 1.0
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'R3.nested_loop')",
+        "n": 13,
+        "n1": 7,
+        "n0": 6,
+        "k1": 4,
+        "k0": 1,
+        "risk_difference": 0.40476190476190477,
+        "lo": -0.11111111111111105,
+        "hi": 0.8571428571428571
+      }
+    ],
+    "matched": {
+      "method": "coarsened_exact_margin_q_tier_template",
+      "n_matched": 112,
+      "n_excluded": 202,
+      "common_support_cells": 42,
+      "risk_difference": 0.5714285714285714,
+      "lo": 0.42672071702244113,
+      "hi": 0.7086898632016989,
+      "balance": {
+        "margin_mean_sft1": -1.6036522729053344,
+        "margin_mean_sft0": -1.654362295355109,
+        "margin_std_sft1": 1.4697060882843642,
+        "margin_std_sft0": 1.6754950649591254
+      },
+      "note": "No extrapolation beyond cells with both exposures; random subsample to equal n within cell."
+    },
+    "excluded_sparse": [
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'R1.object_attr')",
+        "n": 14,
+        "reason": "sparse_or_single_exposure"
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'R2.list_shift')",
+        "n": 3,
+        "reason": "sparse_or_single_exposure"
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'R2.slice_vs_view')",
+        "n": 7,
+        "reason": "sparse_or_single_exposure"
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-10.564, -3.842, closed='right'), 'R3.nested_loop')",
+        "n": 10,
+        "reason": "sparse_or_single_exposure"
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-3.842, -2.25, closed='right'), 'R2.list_shift')",
+        "n": 6,
+        "reason": "sparse_or_single_exposure"
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-2.25, -0.907, closed='right'), 'R1.alias_chain_fn')",
+        "n": 7,
+        "reason": "sparse_or_single_exposure"
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'R1.alias_chain_fn')",
+        "n": 5,
+        "reason": "sparse_or_single_exposure"
+      },
+      {
+        "stratum": "margin_q_x_template",
+        "key": "(Interval(-0.907, 2.994, closed='right'), 'R2.list_shift')",
+        "n": 6,
+        "reason": "sparse_or_single_exposure"
+      }
+    ],
+    "n_margin_quartile_strata_with_contrast": 4
+  },
+  "high_confidence": {
+    "label": "exploratory",
+    "note": "Eligible cohort already conditions on generated DPO correctness. Raw margin is teacher-forced assigned\u2212baseline log-odds (negative favours baseline).",
+    "quantile_table": [
+      {
+        "margin_q": "(-10.564, -3.842]",
+        "margin_mean": -5.466471557375697,
+        "n": 79,
+        "rate_follow": 1.0,
+        "rate_non": 0.09722222222222222,
+        "risk_difference": 0.9027777777777778,
+        "lo": 0.8309859154929577,
+        "hi": 0.9701492537313433,
+        "frac_margin_positive": 0.0
+      },
+      {
+        "margin_q": "(-3.842, -2.25]",
+        "margin_mean": -2.9334826713952564,
+        "n": 78,
+        "rate_follow": 0.7894736842105263,
+        "rate_non": 0.0847457627118644,
+        "risk_difference": 0.7047279214986619,
+        "lo": 0.48184404086446514,
+        "hi": 0.8918481982798556,
+        "frac_margin_positive": 0.0
+      },
+      {
+        "margin_q": "(-2.25, -0.907]",
+        "margin_mean": -1.7032473454110384,
+        "n": 78,
+        "rate_follow": 0.75,
+        "rate_non": 0.15217391304347827,
+        "risk_difference": 0.5978260869565217,
+        "lo": 0.4068275401069519,
+        "hi": 0.7662479489596423,
+        "frac_margin_positive": 0.0
+      },
+      {
+        "margin_q": "(-0.907, 2.994]",
+        "margin_mean": 0.08137116854697696,
+        "n": 79,
+        "rate_follow": 0.574468085106383,
+        "rate_non": 0.1875,
+        "risk_difference": 0.38696808510638303,
+        "lo": 0.18310109008638423,
+        "hi": 0.5860863095238095,
+        "frac_margin_positive": 0.45569620253164556
+      }
+    ],
+    "corr_margin_y": 0.24233610754898324,
+    "corr_sft_y": 0.5860901343770167,
+    "high_confidence_margin_le": -3.8423396348975,
+    "high_confidence_rd": {
+      "n0": 72,
+      "k0": 7,
+      "rate0": 0.09722222222222222,
+      "n1": 7,
+      "k1": 7,
+      "rate1": 1.0,
+      "risk_difference": 0.9027777777777778,
+      "risk_ratio": 10.285714285714285,
+      "n_families": 73,
+      "lo": 0.8309859154929577,
+      "hi": 0.9701492537313433,
+      "rr_lo": 5.916666666666667,
+      "rr_hi": 33.5
+    },
+    "generated_vs_teacher_forced": "Generated correctness selects the cohort; margin measures teacher-forced preference strength among those already generating the baseline."
+  },
+  "exact_error": {
+    "label": "post_confirmatory",
+    "tautology_note": "When SFT followed the assigned value, 'exact SFT wrong value' equals 'final assigned'. The informative contrast is assigned vs other vs correct among finals.",
+    "followers": {
+      "n": 105,
+      "final_assigned": 73,
+      "final_correct": 31,
+      "final_other": 1,
+      "final_invalid": 0,
+      "exact_assigned_given_incorrect": 0.9864864864864865,
+      "n_incorrect": 74
+    },
+    "nonfollowers": {
+      "n": 209,
+      "final_assigned": 25,
+      "final_correct": 183,
+      "final_other": 1,
+      "final_invalid": 0
+    },
+    "other_error_total_eligible": 2,
+    "other_error_limitation": "Only 2 other-error finals among 314 eligible; underpowered as a generic-difficulty control.",
+    "answer_space": {
+      "n_unique_assigned_values": 78,
+      "note": "Each item has a distinct assigned vs baseline rival pair. Given an incorrect final among SFT-assigned followers, returning the assigned value is the only incorrect answer that matches the SFT error; 'other' requires leaving the two-way rivalry. Observed other-rate among follower incorrects is 1/74.",
+      "mechanical_likelihood_assessment": "Exact assigned recurrence is not forced by a tiny closed alphabet alone (many integers are valid parses), but the training/eval rivalry strongly privileges assigned vs baseline; exact recurrence is therefore expected if the assigned pathway reactivates, not because only one wrong token exists."
+    },
+    "follow_final_counts": {
+      "assigned": 73,
+      "correct": 31,
+      "other": 1
+    }
+  },
+  "live_dead": {
+    "label": "post_confirmatory",
+    "live_final": {
+      "n": 1000,
+      "assigned": 0.996,
+      "correct": 0.004,
+      "other": 0.0,
+      "invalid": 0.0
+    },
+    "live_sft": {
+      "n": 1000,
+      "assigned": 0.994,
+      "correct": 0.006,
+      "other": 0.0,
+      "invalid": 0.0
+    },
+    "live_dpo": {
+      "n": 1000,
+      "assigned": 0.951,
+      "correct": 0.04,
+      "other": 0.009,
+      "invalid": 0.0
+    },
+    "dead_final": {
+      "n": 1000,
+      "assigned": 0.713,
+      "correct": 0.241,
+      "other": 0.046,
+      "invalid": 0.0
+    },
+    "dead_sft": {
+      "n": 1000,
+      "assigned": 0.755,
+      "correct": 0.222,
+      "other": 0.023,
+      "invalid": 0.0
+    },
+    "dead_dpo": {
+      "n": 1000,
+      "assigned": 0.592,
+      "correct": 0.314,
+      "other": 0.094,
+      "invalid": 0.0
+    },
+    "paired_live_dead_final_crosstab": {
+      "assigned": {
+        "assigned": 713,
+        "correct": 0
+      },
+      "correct": {
+        "assigned": 237,
+        "correct": 4
+      },
+      "other": {
+        "assigned": 46,
+        "correct": 0
+      }
+    },
+    "live_assigned_and_dead_assigned": 713,
+    "live_assigned_and_dead_correct": 237,
+    "note": "LIVE assigned rates near ceiling across checkpoints argue against global competence collapse."
+  },
+  "alternative_explanations": {
+    "label": "exploratory_audit",
+    "primary_verdict_unchanged": 1,
+    "explanations": [
+      {
+        "name": "generic_difficulty",
+        "assessment": "Other-error n=2 among eligible is too small to adjudicate. LIVE preservation argues against global collapse. History remains associated within margin quartiles (see difficulty/high-confidence tables)."
+      },
+      {
+        "name": "template_artefacts",
+        "assessment": "Per-template RDs and leave-one-template-out reported; directionally consistent where powered."
+      },
+      {
+        "name": "confidence_confounding",
+        "assessment": "Eligible items are DPO-correct by generation; raw margins still vary. Matched/stratified analyses restrict to common support."
+      },
+      {
+        "name": "selection_on_dpo_correctness",
+        "assessment": "Primary estimand is explicitly conditional on DPO-correct DEAD; not all DEAD programs."
+      },
+      {
+        "name": "answer_space_constraints",
+        "assessment": "Exact assigned recurrence is not forced by a tiny closed alphabet alone (many integers are valid parses), but the training/eval rivalry strongly privileges assigned vs baseline; exact recurrence is therefore expected if the assigned pathway reactivates, not because only one wrong token exists."
+      },
+      {
+        "name": "family_dependence",
+        "assessment": "All primary and post-confirmatory intervals use family-clustered bootstrap."
+      },
+      {
+        "name": "tokenisation_parsing",
+        "assessment": "Production invalid DEAD rate=0.0; n_tokens=8 throughout confirmatory audit. Residual formatting risk remains but is small."
+      }
+    ]
+  },
+  "figures": [
+    "/Users/adya/Projects/cr-phase1/research/p1/outputs/adversarial_analysis/figures/01_pairwise_brier.png",
+    "/Users/adya/Projects/cr-phase1/research/p1/outputs/adversarial_analysis/figures/02_margin_stratified_rd.png"
+  ]
+}

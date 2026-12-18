@@ -1,0 +1,29 @@
+# E2 rehearsal: 2 dev triads, 3-layer shard, localize with 2 random controls.
+# Device and triad paths rewritten by rehearse_local.sh. Sweep with --shard 0/10 (~3 layers on 28).
+experiment: e2
+model: qwen3-0.6b
+device: cpu
+local_files_only: true
+seed: 0
+
+dev_units: PLACEHOLDER_DEV_TRIADS
+train_units: PLACEHOLDER_TRAIN_TRIADS
+
+positions: [pos_update, pos_read, pos_pre_answer]
+kinds: [resid, attn, mlp]
+top_k: 3
+random_seeds: 2
+non_candidate_lines: [note_1, snap]
+max_rows: 64
+max_new_tokens: 8
+
+das:
+  top_sites: 1
+  ranks: [1]
+  lr: 1.0e-2
+  batch_size: 4
+  epochs: 1
+
+cost:
+  instances: 1
+  rupees_per_gpu_hour: 0.0

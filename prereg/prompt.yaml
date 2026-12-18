@@ -1,0 +1,15 @@
+# Prompt specification (status: proposed). The PI approves the text before freeze.
+# Runtime rendering lives in rc/run/prompts.py (P1). Do not freeze from this file yet.
+
+status: proposed
+prompt_id: P1
+# No trailing newline inside the code fence: the program is inserted after rstrip("\n"),
+# then a single newline closes the last source line before the fence end.
+template: |
+  Here is a Python program.
+
+  ```python
+  {program}
+  ```
+
+  What does this program print? Reply with the integer only.

@@ -1,0 +1,33 @@
+# Lane B E0 item grid: G0-v2 cells, computed-only, dose 1. Disjoint from calib + round 1.
+#
+#   uv run rc gen e0-items --config configs/gen/e0_laneb_computed.yaml --n 3000 --seed 202 \
+#       --out store/e0_laneb_computed --allow-missing-calib
+
+families: [R1, R2, R3]
+program_lines:
+  - [10, 15]
+  - [23, 30]
+distractors: [0, 1]
+alias_hops: [1, 2]
+via_call_rate: 0.5
+nested_rate: 0.5
+min_stale_gap_lines: null
+note: {none: 0.25, stale_wrong: 0.5, stale_correct: 0.25}
+dose: [0, 1]
+value_form: {computed: 1.0}
+operators:
+  train: ["v-c", "v+c"]
+  heldout: ["v*3", "v+100", "v//5", "max(v,c)"]
+values: {start: [10, 89], inc: [10, 39]}
+
+doses: [1]
+value_forms: [computed]
+e0_cells:
+  - {line_bucket: [10, 15], distractors: [0, 1]}
+  - {line_bucket: [23, 30], distractors: [0]}
+note_mix: {stale_wrong: 2000, none: 500, stale_correct: 500}
+assert_disjoint_calib: true
+calib_roots:
+  - store/runs/calib_v1
+  - store/runs/calib_dose1
+  - store/e0_dev_v2

@@ -1,0 +1,39 @@
+# E5A smoke campaign: Pythia-70M on CPU against the E4 smoke adapters. Plumbing only: Pythia cannot do
+# the task, so every share and label here is meaningless as a result.
+#
+#   uv run rc e4 train  --config configs/campaigns/e4_smoke.yaml --out runs/e4_smoke
+#   uv run rc e5 attrib --config configs/campaigns/e5_smoke.yaml --out runs/e5_smoke_dry --dry-run
+#   uv run rc e5 attrib --config configs/campaigns/e5_smoke.yaml --out runs/e5_smoke
+#
+# e5_smoke_triads.jsonl holds 4 R1.alias_chain_fn triads on held-out operators with test-side rival
+# predictions (tests/e5_common.py; rc.gen.rivals is not built yet). Pythia's BPE splits some two-digit
+# numbers differently, so about half of them fail token alignment and are dropped (counted as unaligned).
+
+experiment: e5
+model: pythia-70m-deduped
+device: cpu
+local_files_only: true
+
+e4_out: runs/e4_smoke
+module_arms: [FULL]            # runbook S9.15: full-module runs; restricted arms are method 1
+data_arms: null                # all data arms
+fractions: null                # every saved checkpoint
+
+triads: e5_smoke_triads.jsonl
+gen_config: configs/gen/tier1.yaml   # held-out operators come from operators.heldout here
+site: {layer: 3, kind: resid, position: pos_read}   # smoke only; real runs copy the frozen G1 site
+target_pattern: value
+free_generation: true
+max_new_tokens: 4
+check_tuned: true
+stitch:
+  modes: [single, drop]
+  groups: [all]
+  fractions: null
+
+cost:
+  sec_per_seq: 0.047           # measured by this campaign on a loaded laptop CPU, decode steps included
+  sec_per_decode_step: 0.0
+  gen_steps: 4
+  rupees_per_gpu_hour: 0.0     # CPU
+  gst: 0.18

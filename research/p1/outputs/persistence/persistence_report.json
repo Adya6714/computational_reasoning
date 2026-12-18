@@ -1,0 +1,639 @@
+{
+  "n_dead_items": 320,
+  "conditions": {
+    "all": {
+      "condition": "all",
+      "n": 320,
+      "n_families": 248,
+      "transitions": {
+        "SFT_to_final": {
+          "assigned": {
+            "assigned": 230,
+            "correct": 8,
+            "other": 2
+          },
+          "correct": {
+            "assigned": 5,
+            "correct": 59,
+            "other": 0
+          },
+          "other": {
+            "assigned": 4,
+            "correct": 1,
+            "other": 11
+          }
+        },
+        "SFT_to_DPO": {
+          "assigned": {
+            "assigned": 181,
+            "correct": 2,
+            "other": 1
+          },
+          "correct": {
+            "assigned": 34,
+            "correct": 64,
+            "other": 0
+          },
+          "other": {
+            "assigned": 24,
+            "correct": 2,
+            "other": 12
+          }
+        },
+        "DPO_to_final": {
+          "assigned": {
+            "assigned": 179,
+            "correct": 37,
+            "other": 24
+          },
+          "correct": {
+            "assigned": 2,
+            "correct": 60,
+            "other": 2
+          },
+          "other": {
+            "assigned": 3,
+            "correct": 1,
+            "other": 12
+          }
+        }
+      },
+      "assigned_recurrence_given_sft_assigned": {
+        "n": 239,
+        "k": 230,
+        "rate": 0.9623430962343096,
+        "lo": 0.9372384937238494,
+        "hi": 0.9836734693877551,
+        "n_families": 196
+      },
+      "other_class_recurrence_given_sft_other": {
+        "n": 13,
+        "k": 11,
+        "rate": 0.8461538461538461,
+        "lo": 0.6153846153846154,
+        "hi": 1.0,
+        "n_families": 13
+      },
+      "any_unrelated_error_given_sft_other": {
+        "n": 13,
+        "k": 13,
+        "rate": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n_families": 13
+      },
+      "correct_persistence_given_sft_correct": {
+        "n": 68,
+        "k": 59,
+        "rate": 0.8676470588235294,
+        "lo": 0.7878787878787878,
+        "hi": 0.9402985074626866,
+        "n_families": 61
+      },
+      "any_final_error": {
+        "n": 320,
+        "k": 256,
+        "rate": 0.8,
+        "lo": 0.7543761560450648,
+        "hi": 0.8445158950982713,
+        "n_families": 248
+      },
+      "assigned_given_any_final_error": {
+        "n": 256,
+        "k": 240,
+        "rate": 0.9375,
+        "lo": 0.905511811023622,
+        "hi": 0.9652543065043064,
+        "n_families": 210
+      },
+      "final_assigned_by_sft_assigned": {
+        "n0": 81,
+        "k0": 10,
+        "rate0": 0.12345679012345678,
+        "n1": 239,
+        "k1": 230,
+        "rate1": 0.9623430962343096,
+        "risk_difference": 0.8388863061108528,
+        "risk_ratio": 7.794979079497908,
+        "n_families": 248,
+        "lo": 0.7615784845960636,
+        "hi": 0.9077838075809882,
+        "rr_lo": 4.818297443376801,
+        "rr_hi": 16.703805084745756
+      },
+      "sparse_cells": [],
+      "final_label_counts": {
+        "assigned": 240,
+        "correct": 64,
+        "other": 16
+      },
+      "sft_label_counts": {
+        "assigned": 239,
+        "correct": 68,
+        "other": 13
+      },
+      "dpo_label_counts": {
+        "assigned": 184,
+        "correct": 98,
+        "other": 38
+      }
+    },
+    "dpo_correct": {
+      "condition": "dpo_correct",
+      "n": 98,
+      "n_families": 89,
+      "transitions": {
+        "SFT_to_final": {
+          "assigned": {
+            "assigned": 31,
+            "correct": 6
+          },
+          "correct": {
+            "assigned": 3,
+            "correct": 57
+          },
+          "other": {
+            "assigned": 0,
+            "correct": 1
+          }
+        },
+        "SFT_to_DPO": {
+          "correct": {
+            "assigned": 34,
+            "correct": 64
+          }
+        },
+        "DPO_to_final": {
+          "assigned": {
+            "correct": 37
+          },
+          "correct": {
+            "correct": 60
+          },
+          "other": {
+            "correct": 1
+          }
+        }
+      },
+      "assigned_recurrence_given_sft_assigned": {
+        "n": 34,
+        "k": 31,
+        "rate": 0.9117647058823529,
+        "lo": 0.7941176470588235,
+        "hi": 1.0,
+        "n_families": 34
+      },
+      "other_class_recurrence_given_sft_other": {
+        "n": 0,
+        "k": 0,
+        "rate": null,
+        "lo": null,
+        "hi": null,
+        "n_families": 0
+      },
+      "any_unrelated_error_given_sft_other": {
+        "n": 0,
+        "k": 0,
+        "rate": null,
+        "lo": null,
+        "hi": null,
+        "n_families": 0
+      },
+      "correct_persistence_given_sft_correct": {
+        "n": 64,
+        "k": 57,
+        "rate": 0.890625,
+        "lo": 0.8095238095238095,
+        "hi": 0.9552238805970149,
+        "n_families": 59
+      },
+      "any_final_error": {
+        "n": 98,
+        "k": 38,
+        "rate": 0.3877551020408163,
+        "lo": 0.29292929292929293,
+        "hi": 0.48514851485148514,
+        "n_families": 89
+      },
+      "assigned_given_any_final_error": {
+        "n": 38,
+        "k": 37,
+        "rate": 0.9736842105263158,
+        "lo": 0.918918918918919,
+        "hi": 1.0,
+        "n_families": 37
+      },
+      "final_assigned_by_sft_assigned": {
+        "n0": 64,
+        "k0": 6,
+        "rate0": 0.09375,
+        "n1": 34,
+        "k1": 31,
+        "rate1": 0.9117647058823529,
+        "risk_difference": 0.8180147058823529,
+        "risk_ratio": 9.72549019607843,
+        "n_families": 89,
+        "lo": 0.6920848285486443,
+        "hi": 0.9246031746031746,
+        "rr_lo": 5.249659090909091,
+        "rr_hi": 30.163663663663645
+      },
+      "sparse_cells": [
+        {
+          "measure": "other_class_recurrence_given_sft_other",
+          "n": 0,
+          "note": "sparse: n<10; do not claim this cell rules out generic difficulty"
+        }
+      ],
+      "final_label_counts": {
+        "correct": 60,
+        "assigned": 37,
+        "other": 1
+      },
+      "sft_label_counts": {
+        "correct": 64,
+        "assigned": 34
+      },
+      "dpo_label_counts": {
+        "correct": 98
+      }
+    },
+    "dpo_not_assigned": {
+      "condition": "dpo_not_assigned",
+      "n": 136,
+      "n_families": 115,
+      "transitions": {
+        "SFT_to_final": {
+          "assigned": {
+            "assigned": 53,
+            "correct": 6,
+            "other": 2
+          },
+          "correct": {
+            "assigned": 3,
+            "correct": 59,
+            "other": 0
+          },
+          "other": {
+            "assigned": 2,
+            "correct": 1,
+            "other": 10
+          }
+        },
+        "SFT_to_DPO": {
+          "correct": {
+            "assigned": 34,
+            "correct": 64,
+            "other": 0
+          },
+          "other": {
+            "assigned": 24,
+            "correct": 2,
+            "other": 12
+          }
+        },
+        "DPO_to_final": {
+          "assigned": {
+            "correct": 37,
+            "other": 24
+          },
+          "correct": {
+            "correct": 60,
+            "other": 2
+          },
+          "other": {
+            "correct": 1,
+            "other": 12
+          }
+        }
+      },
+      "assigned_recurrence_given_sft_assigned": {
+        "n": 58,
+        "k": 53,
+        "rate": 0.9137931034482759,
+        "lo": 0.8305084745762712,
+        "hi": 0.9827586206896551,
+        "n_families": 56
+      },
+      "other_class_recurrence_given_sft_other": {
+        "n": 12,
+        "k": 10,
+        "rate": 0.8333333333333334,
+        "lo": 0.5833333333333334,
+        "hi": 1.0,
+        "n_families": 12
+      },
+      "any_unrelated_error_given_sft_other": {
+        "n": 12,
+        "k": 12,
+        "rate": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "n_families": 12
+      },
+      "correct_persistence_given_sft_correct": {
+        "n": 66,
+        "k": 59,
+        "rate": 0.8939393939393939,
+        "lo": 0.8181818181818182,
+        "hi": 0.9565217391304348,
+        "n_families": 60
+      },
+      "any_final_error": {
+        "n": 136,
+        "k": 74,
+        "rate": 0.5441176470588235,
+        "lo": 0.45864661654135336,
+        "hi": 0.6307692307692307,
+        "n_families": 115
+      },
+      "assigned_given_any_final_error": {
+        "n": 74,
+        "k": 61,
+        "rate": 0.8243243243243243,
+        "lo": 0.7360906862745099,
+        "hi": 0.9066973684210522,
+        "n_families": 67
+      },
+      "final_assigned_by_sft_assigned": {
+        "n0": 78,
+        "k0": 8,
+        "rate0": 0.10256410256410256,
+        "n1": 58,
+        "k1": 53,
+        "rate1": 0.9137931034482759,
+        "risk_difference": 0.8112290008841734,
+        "risk_ratio": 8.90948275862069,
+        "n_families": 115,
+        "lo": 0.7105069567417152,
+        "hi": 0.9036137960400255,
+        "rr_lo": 5.199850746268657,
+        "rr_hi": 22.642138364779864
+      },
+      "sparse_cells": [],
+      "final_label_counts": {
+        "correct": 62,
+        "assigned": 61,
+        "other": 13
+      },
+      "sft_label_counts": {
+        "correct": 66,
+        "assigned": 58,
+        "other": 12
+      },
+      "dpo_label_counts": {
+        "correct": 98,
+        "other": 38
+      }
+    }
+  },
+  "identical_other_value_recurrence": {
+    "n": 11,
+    "identical": 10,
+    "rate": 0.9090909090909091,
+    "note": null
+  },
+  "confounding": {
+    "tier": [
+      {
+        "tier": "T0",
+        "n": 30,
+        "n_sft1": 9,
+        "k_sft1": 9,
+        "n_sft0": 21,
+        "k_sft0": 3,
+        "risk_difference": 0.8571428571428572,
+        "lo": 0.6842105263157895,
+        "hi": 1.0,
+        "sparse": "False"
+      },
+      {
+        "tier": "T1",
+        "n": 19,
+        "n_sft1": 8,
+        "k_sft1": 7,
+        "n_sft0": 11,
+        "k_sft0": 1,
+        "risk_difference": 0.7840909090909091,
+        "lo": 0.4461538461538461,
+        "hi": 1.0,
+        "sparse": "False"
+      },
+      {
+        "tier": "T2",
+        "n": 27,
+        "n_sft1": 11,
+        "k_sft1": 10,
+        "n_sft0": 16,
+        "k_sft0": 2,
+        "risk_difference": 0.7840909090909091,
+        "lo": 0.5142857142857142,
+        "hi": 1.0,
+        "sparse": "False"
+      },
+      {
+        "tier": "T3",
+        "n": 22,
+        "n_sft1": 6,
+        "k_sft1": 5,
+        "n_sft0": 16,
+        "k_sft0": 0,
+        "risk_difference": 0.8333333333333334,
+        "lo": 0.5,
+        "hi": 1.0,
+        "sparse": "False"
+      }
+    ],
+    "template": [
+      {
+        "template": "R1.alias_chain_fn",
+        "n": 7,
+        "n_sft1": 3,
+        "k_sft1": 3,
+        "n_sft0": 4,
+        "k_sft0": 0,
+        "risk_difference": 1.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "sparse": true
+      },
+      {
+        "template": "R1.nested_record",
+        "n": 12,
+        "n_sft1": 4,
+        "k_sft1": 4,
+        "n_sft0": 8,
+        "k_sft0": 2,
+        "risk_difference": 0.75,
+        "lo": 0.33333333333333337,
+        "hi": 1.0,
+        "sparse": "False"
+      },
+      {
+        "template": "R1.object_attr",
+        "n": 18,
+        "n_sft1": 4,
+        "k_sft1": 4,
+        "n_sft0": 14,
+        "k_sft0": 3,
+        "risk_difference": 0.7857142857142857,
+        "lo": 0.5,
+        "hi": 1.0,
+        "sparse": "False"
+      },
+      {
+        "template": "R2.list_shift",
+        "n": 9,
+        "n_sft1": 4,
+        "k_sft1": 3,
+        "n_sft0": 5,
+        "k_sft0": 0,
+        "risk_difference": 0.75,
+        "lo": 0.2,
+        "hi": 1.0,
+        "sparse": true
+      },
+      {
+        "template": "R2.slice_vs_view",
+        "n": 17,
+        "n_sft1": 3,
+        "k_sft1": 2,
+        "n_sft0": 14,
+        "k_sft0": 0,
+        "risk_difference": 0.6666666666666666,
+        "lo": 0.0,
+        "hi": 1.0,
+        "sparse": "False"
+      },
+      {
+        "template": "R3.cond_accumulator",
+        "n": 21,
+        "n_sft1": 12,
+        "k_sft1": 12,
+        "n_sft0": 9,
+        "k_sft0": 1,
+        "risk_difference": 0.8888888888888888,
+        "lo": 0.7142857142857143,
+        "hi": 1.0,
+        "sparse": "False"
+      },
+      {
+        "template": "R3.nested_loop",
+        "n": 14,
+        "n_sft1": 4,
+        "k_sft1": 3,
+        "n_sft0": 10,
+        "k_sft0": 0,
+        "risk_difference": 0.75,
+        "lo": 0.0,
+        "hi": 1.0,
+        "sparse": "False"
+      }
+    ],
+    "consumer": [
+      {
+        "consumer": "FRESH",
+        "n": 52,
+        "n_sft1": 14,
+        "k_sft1": 14,
+        "n_sft0": 38,
+        "k_sft0": 4,
+        "risk_difference": 0.8947368421052632,
+        "lo": 0.78125,
+        "hi": 0.9761904761904762,
+        "sparse": "False"
+      },
+      {
+        "consumer": "SNAPSHOT",
+        "n": 46,
+        "n_sft1": 20,
+        "k_sft1": 17,
+        "n_sft0": 26,
+        "k_sft0": 2,
+        "risk_difference": 0.773076923076923,
+        "lo": 0.5661375661375662,
+        "hi": 0.9473684210526315,
+        "sparse": "False"
+      }
+    ],
+    "alias": [
+      {
+        "alias": "alias",
+        "n": 48,
+        "n_sft1": 19,
+        "k_sft1": 17,
+        "n_sft0": 29,
+        "k_sft0": 3,
+        "risk_difference": 0.7912885662431942,
+        "lo": 0.6007078039927404,
+        "hi": 0.95,
+        "sparse": "False"
+      },
+      {
+        "alias": "copy",
+        "n": 50,
+        "n_sft1": 15,
+        "k_sft1": 14,
+        "n_sft0": 35,
+        "k_sft0": 3,
+        "risk_difference": 0.8476190476190476,
+        "lo": 0.6787824675324676,
+        "hi": 0.9722222222222222,
+        "sparse": "False"
+      }
+    ],
+    "hq": [
+      {
+        "hq": 0,
+        "n": 22,
+        "n_sft1": 15,
+        "k_sft1": 14,
+        "n_sft0": 7,
+        "k_sft0": 0,
+        "risk_difference": 0.9333333333333333,
+        "lo": 0.7857142857142857,
+        "hi": 1.0,
+        "sparse": "False"
+      },
+      {
+        "hq": 1,
+        "n": 76,
+        "n_sft1": 19,
+        "k_sft1": 17,
+        "n_sft0": 57,
+        "k_sft0": 6,
+        "risk_difference": 0.7894736842105263,
+        "lo": 0.6181963832331807,
+        "hi": 0.9310344827586207,
+        "sparse": "False"
+      }
+    ],
+    "n_lines_tertile": [
+      {
+        "length_bin": "(20.999, 27.0]",
+        "n": 37,
+        "risk_difference": 0.9166666666666666,
+        "lo": 0.7894736842105263,
+        "hi": 1.0,
+        "sparse": false
+      },
+      {
+        "length_bin": "(27.0, 30.0]",
+        "n": 29,
+        "risk_difference": 0.7156862745098039,
+        "lo": 0.4499873737373737,
+        "hi": 0.9411764705882353,
+        "sparse": false
+      },
+      {
+        "length_bin": "(30.0, 37.0]",
+        "n": 32,
+        "risk_difference": 0.8019323671497585,
+        "lo": 0.5244588744588745,
+        "hi": 1.0,
+        "sparse": false
+      }
+    ]
+  },
+  "caveat": "Sparse SFT=other cells cannot rule out generic item difficulty; assigned-value recurrence among DPO-correct prior-followers remains the primary signal."
+}

@@ -1,0 +1,40 @@
+# Tiny toy T for CPU preflight.
+seed: 0
+device: cpu
+data:
+  source: builtin
+tokenizer:
+  vocab_size: 512
+  min_frequency: 1
+model:
+  vocab_size: 512
+  n_layers: 2
+  d_model: 64
+  n_heads: 4
+  d_mlp: 128
+  n_ctx: 128
+  rope_base: 10000.0
+train:
+  steps: 8
+  batch_size: 4
+  lr: 0.001
+  weight_decay: 0.01
+  warmup_steps: 1
+  grad_clip: 1.0
+  seed: 0
+  log_every: 4
+  stale: false
+plant:
+  mode: qk
+  steps: 4
+  batch_size: 4
+  lr: 0.001
+  weight_decay: 0.0
+  warmup_steps: 1
+  grad_clip: 1.0
+  seed: 1
+  log_every: 2
+  stale: true
+attrib:
+  groups: [QK, OV, MLP, other]
+  stale: true

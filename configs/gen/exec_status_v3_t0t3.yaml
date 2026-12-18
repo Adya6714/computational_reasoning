@@ -1,0 +1,14 @@
+# exec_status_v3 restricted to T0-T3 (T1 template-swap item set). CPU only. Does not freeze anything.
+#
+#   uv run rc gen exec-status --config configs/gen/exec_status_v3_t0t3.yaml --set v3 --n-per-tier 80 \
+#       --out store/exec_status_v3_t0t3
+
+generator: exec_status_v3
+host_config: configs/gen/e0_dev_v3.yaml
+families: [R1, R2, R3]
+tiers: [T0, T1, T2, T3]
+n_per_tier: 80
+single_digit: false
+write_twins: false
+out_default: store/exec_status_v3_t0t3
+seed: 411

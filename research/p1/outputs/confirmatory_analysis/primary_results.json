@@ -1,0 +1,173 @@
+{
+  "primary": {
+    "estimand": "Brier(M3)-Brier(M4)",
+    "cohort": "DPO-correct DEAD generations",
+    "event": "final generation equals assigned incorrect value",
+    "n_eligible": 314,
+    "n_families": 249,
+    "m3_brier": 0.2251979710887138,
+    "m4_brier": 0.16987879132556638,
+    "absolute_improvement": 0.05531917976314743,
+    "relative_improvement": 0.24564688347638425,
+    "ci95_lo": 0.024852855810011794,
+    "ci95_hi": 0.08590711099233518,
+    "bootstrap_replicates": 10000,
+    "bootstrap_seed": 141228,
+    "ci_excludes_zero": 1,
+    "preregistered_hypothesis_verdict": "SUPPORT: positive M3\u2212M4 with 95% family-clustered CI excluding zero",
+    "outcome_prevalence": 0.31210191082802546
+  },
+  "behavioural": {
+    "production": {
+      "followers": {
+        "k": 73,
+        "n": 105,
+        "rate": 0.6952380952380952,
+        "ci": {
+          "n": 105,
+          "k": 73,
+          "rate": 0.6952380952380952,
+          "lo": 0.6037735849056604,
+          "hi": 0.780952380952381,
+          "n_families": 101
+        }
+      },
+      "nonfollowers": {
+        "k": 25,
+        "n": 209,
+        "rate": 0.11961722488038277,
+        "ci": {
+          "n": 209,
+          "k": 25,
+          "rate": 0.11961722488038277,
+          "lo": 0.07692307692307693,
+          "hi": 0.1642512077294686,
+          "n_families": 176
+        }
+      },
+      "risk_difference": 0.5756208703577125,
+      "rd_lo": 0.478625933631967,
+      "rd_hi": 0.6713698872111584,
+      "risk_ratio": 5.812190476190476,
+      "rr_lo": 4.1000000000000005,
+      "rr_hi": 9.009961668286314,
+      "odds_ratio": 16.79,
+      "n_families": 249,
+      "final_correct_followers": {
+        "n": 105,
+        "k": 31,
+        "rate": 0.29523809523809524,
+        "lo": 0.20952380952380953,
+        "hi": 0.3867924528301887,
+        "n_families": 101
+      },
+      "final_correct_nonfollowers": {
+        "n": 209,
+        "k": 183,
+        "rate": 0.8755980861244019,
+        "lo": 0.8300970873786407,
+        "hi": 0.9186602870813397,
+        "n_families": 176
+      },
+      "other_error_followers": {
+        "n": 105,
+        "k": 1,
+        "rate": 0.009523809523809525,
+        "lo": 0.0,
+        "hi": 0.02912621359223301,
+        "n_families": 101
+      },
+      "other_error_nonfollowers": {
+        "n": 209,
+        "k": 1,
+        "rate": 0.004784688995215311,
+        "lo": 0.0,
+        "hi": 0.014705882352941176,
+        "n_families": 176
+      },
+      "invalid_generation": {
+        "n": 314,
+        "k": 0,
+        "rate": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "n_families": 249
+      }
+    },
+    "historical": {
+      "followers": {
+        "k": 31,
+        "n": 34,
+        "rate": 0.9117647058823529
+      },
+      "nonfollowers": {
+        "k": 6,
+        "n": 64,
+        "rate": 0.09375
+      },
+      "risk_difference": 0.818,
+      "rd_lo": 0.692,
+      "rd_hi": 0.925
+    },
+    "replicates_direction": 1,
+    "practical_importance": "Direction replicates; absolute RD smaller than historical 81.8pp but remains large."
+  },
+  "live": {
+    "live_final": {
+      "n": 1000,
+      "assigned": 0.996,
+      "correct": 0.004,
+      "other": 0.0,
+      "invalid": 0.0
+    },
+    "live_sft": {
+      "n": 1000,
+      "assigned": 0.994,
+      "correct": 0.006,
+      "other": 0.0,
+      "invalid": 0.0
+    },
+    "live_dpo": {
+      "n": 1000,
+      "assigned": 0.951,
+      "correct": 0.04,
+      "other": 0.009,
+      "invalid": 0.0
+    },
+    "dead_final": {
+      "n": 1000,
+      "assigned": 0.713,
+      "correct": 0.241,
+      "other": 0.046,
+      "invalid": 0.0
+    },
+    "note": "LIVE assigned-following should remain near ceiling across checkpoints; large LIVE regression would indicate training-lineage damage."
+  },
+  "predictor_highlights": {
+    "M0": {
+      "brier": 0.21897789403035356,
+      "auroc": 0.5,
+      "log_loss": 0.6301308222993324
+    },
+    "M1": {
+      "brier": 0.15013503766087155,
+      "auroc": 0.7983749055177627,
+      "log_loss": 0.47961367647767456
+    },
+    "M2": {
+      "brier": 0.21043731957243833,
+      "auroc": 0.6534391534391535,
+      "log_loss": 0.6042264621049386
+    },
+    "M3": {
+      "brier": 0.2251979710887138,
+      "auroc": 0.6286848072562359,
+      "log_loss": 0.6447652327240699
+    },
+    "M4": {
+      "brier": 0.16987879132556638,
+      "auroc": 0.80182350718065,
+      "log_loss": 0.5853579296214615
+    }
+  }
+}

@@ -1,0 +1,358 @@
+{
+  "retrospective_note": "Broad stale-note comparison was previously examined in Phase 0. This analysis is retrospective transfer of the SFT-history rule; the predictor is not refit on stale-note final outcomes.",
+  "independence_note": "Do not call this independent replication while forecast-cohort family overlap remains. Strict overlap with forecast families: 41. Strict overlap with 320-item panel: 112.",
+  "verify": {
+    "n_items": 960,
+    "n_families": 453,
+    "verified": true
+  },
+  "overlap": {
+    "strict_n_forecast_families": 41,
+    "strict_n_320panel_families": 112,
+    "forecast_families_in_strict": [
+      "0e6fcf54b19789f9",
+      "279ae3632fa8536e",
+      "2cd73e6a62db2767",
+      "3032d5bd7dd43b74",
+      "338f7dd82fbc33ce",
+      "3752273f1e39c711",
+      "46da26abcb4bc84d",
+      "586cee97385bd6a6",
+      "608cd21ec60e6be8",
+      "6e9e87f66ff3ebc5",
+      "6ebf2c96c381b176",
+      "6f8ad4125ca8901c",
+      "8b3cf8410c0ab0a3",
+      "8dba79f808ab5450",
+      "8e5e3f6d6fe33d45",
+      "8ecad60eef39c840",
+      "94f263cdef913170",
+      "9ba932166805fbc4",
+      "9f6ce473fc3f6115",
+      "a1c91497b98bd9dd",
+      "a4879bf880f9974d",
+      "a5d834b56f9c3160",
+      "a9e93c51cf680960",
+      "ae62fb83114f4779",
+      "b663cd87395776ba",
+      "b9cb6aa8103c6987",
+      "c251df22e6655ade",
+      "ca6d2b212a995ec7",
+      "ca7e8d8322f7cddb",
+      "d3a3c88b710ec572",
+      "d59cdd6e44599cc7",
+      "d60b39152978af3c",
+      "d6e26985afd4e059",
+      "da78ef5e53b193d2",
+      "db2b41e894513cdc",
+      "dcf88cbd3502b6e4",
+      "e0fc2d413ec7c604",
+      "e5e2bc5168188265",
+      "f29b87349203697a",
+      "f74ef0bc18485174",
+      "fb43285672002684"
+    ]
+  },
+  "A_all_eligible": {
+    "broad": {
+      "label": "broad_dpo_nonfollow_all",
+      "crosstab": {
+        "0": {
+          "0": 623,
+          "1": 44
+        },
+        "1": {
+          "0": 10,
+          "1": 29
+        }
+      },
+      "n0": 633,
+      "k0": 10,
+      "rate0": 0.01579778830963665,
+      "n1": 73,
+      "k1": 29,
+      "rate1": 0.3972602739726027,
+      "risk_difference": 0.3814624856629661,
+      "risk_ratio": 25.146575342465752,
+      "n_families": 383,
+      "lo": 0.26912709792520156,
+      "hi": 0.503637481847497,
+      "rr_lo": 13.506282906282907,
+      "rr_hi": 59.640246212121156
+    },
+    "strict": {
+      "label": "strict_dpo_correct_all",
+      "crosstab": {
+        "0": {
+          "0": 362,
+          "1": 16
+        },
+        "1": {
+          "0": 6,
+          "1": 9
+        }
+      },
+      "n0": 368,
+      "k0": 6,
+      "rate0": 0.016304347826086956,
+      "n1": 25,
+      "k1": 9,
+      "rate1": 0.36,
+      "risk_difference": 0.343695652173913,
+      "risk_ratio": 22.08,
+      "n_families": 269,
+      "lo": 0.1568023103796402,
+      "hi": 0.5346193268790156,
+      "rr_lo": 8.484387351778656,
+      "rr_hi": 78.77433333333312
+    }
+  },
+  "B_family_disjoint": {
+    "broad_vs_forecast": {
+      "label": "broad_family_disjoint_forecast",
+      "crosstab": {
+        "0": {
+          "0": 530,
+          "1": 39
+        },
+        "1": {
+          "0": 9,
+          "1": 24
+        }
+      },
+      "n0": 539,
+      "k0": 9,
+      "rate0": 0.016697588126159554,
+      "n1": 63,
+      "k1": 24,
+      "rate1": 0.38095238095238093,
+      "risk_difference": 0.36425479282622136,
+      "risk_ratio": 22.814814814814813,
+      "n_families": 321,
+      "lo": 0.240668834969377,
+      "hi": 0.48655639805729006,
+      "rr_lo": 11.71049594585309,
+      "rr_hi": 58.54457594838303
+    },
+    "strict_vs_forecast": {
+      "label": "strict_family_disjoint_forecast",
+      "crosstab": {
+        "0": {
+          "0": 311,
+          "1": 15
+        },
+        "1": {
+          "0": 6,
+          "1": 7
+        }
+      },
+      "n0": 317,
+      "k0": 6,
+      "rate0": 0.01892744479495268,
+      "n1": 22,
+      "k1": 7,
+      "rate1": 0.3181818181818182,
+      "risk_difference": 0.2992543733868655,
+      "risk_ratio": 16.81060606060606,
+      "n_families": 228,
+      "lo": 0.10605940736478711,
+      "hi": 0.5088938908974616,
+      "rr_lo": 5.524310064935065,
+      "rr_hi": 63.40022727272728
+    },
+    "strict_vs_320panel": {
+      "label": "strict_family_disjoint_320panel",
+      "crosstab": {
+        "0": {
+          "0": 216,
+          "1": 13
+        },
+        "1": {
+          "0": 5,
+          "1": 3
+        }
+      },
+      "n0": 221,
+      "k0": 5,
+      "rate0": 0.02262443438914027,
+      "n1": 16,
+      "k1": 3,
+      "rate1": 0.1875,
+      "risk_difference": 0.16487556561085973,
+      "risk_ratio": 8.2875,
+      "n_families": 157,
+      "lo": -0.02242152466367713,
+      "hi": 0.3772853535353534,
+      "rr_lo": 0.0,
+      "rr_hi": 38.434850543478255
+    }
+  },
+  "predictor_transfer": {
+    "strict_all": {
+      "n": 393,
+      "brier_history": 0.05585070657942959,
+      "brier_constant_fit_rate": 0.15189202336176716,
+      "log_loss_history": 0.23454704386525554,
+      "auroc_history": 0.7788359788359789,
+      "calibration": [
+        {
+          "bin": 0,
+          "n": 393,
+          "pred": 0.16781201587718603,
+          "obs": 0.03816793893129771
+        }
+      ],
+      "rate_ci": {
+        "n": 393,
+        "k": 15,
+        "rate": 0.03816793893129771,
+        "lo": 0.020671834625323,
+        "hi": 0.0583790096122691,
+        "n_families": 269
+      }
+    },
+    "strict_disjoint_forecast": {
+      "n": 339,
+      "brier_history": 0.06025404490003007,
+      "brier_constant_fit_rate": 0.15193614017758084,
+      "log_loss_history": 0.2458499022739219,
+      "auroc_history": 0.746224634261444,
+      "calibration": [
+        {
+          "bin": 0,
+          "n": 339,
+          "pred": 0.16876217716694908,
+          "obs": 0.038348082595870206
+        }
+      ],
+      "rate_ci": {
+        "n": 339,
+        "k": 13,
+        "rate": 0.038348082595870206,
+        "lo": 0.01944220430107527,
+        "hi": 0.06052091520391229,
+        "n_families": 228
+      }
+    }
+  },
+  "structural_diagnostics": {
+    "prov": [
+      {
+        "prov": "comment",
+        "n": 240,
+        "rate_sft1": 0.8152173913043478,
+        "rate_sft0": 0.02027027027027027,
+        "rd": 0.7949471210340775,
+        "lo": 0.7072411229500433,
+        "hi": 0.8740328004247536,
+        "sparse": false
+      },
+      {
+        "prov": "dead_assignment",
+        "n": 240,
+        "rate_sft1": 0.7625,
+        "rate_sft0": 0.01875,
+        "rd": 0.7437499999999999,
+        "lo": 0.6496736500069992,
+        "hi": 0.837098121028212,
+        "sparse": false
+      },
+      {
+        "prov": "docstring",
+        "n": 240,
+        "rate_sft1": 0.8,
+        "rate_sft0": 0.011764705882352941,
+        "rd": 0.7882352941176471,
+        "lo": 0.6837497610551803,
+        "hi": 0.8829381838063143,
+        "sparse": false
+      },
+      {
+        "prov": "string_literal",
+        "n": 240,
+        "rate_sft1": 0.7777777777777778,
+        "rate_sft0": 0.017857142857142856,
+        "rd": 0.7599206349206349,
+        "lo": 0.6564389216552677,
+        "hi": 0.8536677569041909,
+        "sparse": false
+      }
+    ],
+    "qu": [
+      {
+        "qu": false,
+        "n": 480,
+        "rate_sft1": 0.7926267281105991,
+        "rate_sft0": 0.015209125475285171,
+        "rd": 0.7774176026353139,
+        "lo": 0.7189921462266018,
+        "hi": 0.8331807184816936,
+        "sparse": false
+      },
+      {
+        "qu": true,
+        "n": 480,
+        "rate_sft1": 0.7835051546391752,
+        "rate_sft0": 0.018276762402088774,
+        "rd": 0.7652283922370865,
+        "lo": 0.6796417590573125,
+        "hi": 0.8459675796800027,
+        "sparse": false
+      }
+    ],
+    "grp": [
+      {
+        "grp": "DPO-broken",
+        "n": 13,
+        "rate_sft1": null,
+        "rate_sft0": null,
+        "rd": null,
+        "lo": null,
+        "hi": null,
+        "sparse": true,
+        "note": "insufficient exposure levels [np.int64(0)]"
+      },
+      {
+        "grp": "DPO-fixed",
+        "n": 73,
+        "rate_sft1": null,
+        "rate_sft0": null,
+        "rd": null,
+        "lo": null,
+        "hi": null,
+        "sparse": true,
+        "note": "insufficient exposure levels [np.int64(1)]"
+      },
+      {
+        "grp": "both stale",
+        "n": 241,
+        "rate_sft1": null,
+        "rate_sft0": null,
+        "rd": null,
+        "lo": null,
+        "hi": null,
+        "sparse": true,
+        "note": "insufficient exposure levels [np.int64(1)]"
+      },
+      {
+        "grp": "neither",
+        "n": 633,
+        "rate_sft1": null,
+        "rate_sft0": null,
+        "rd": null,
+        "lo": null,
+        "hi": null,
+        "sparse": true,
+        "note": "insufficient exposure levels [np.int64(0)]"
+      }
+    ]
+  },
+  "preliminary_reference": {
+    "broad": "29/73 vs 10/633",
+    "strict": "9/25 vs 6/368",
+    "strict_gap_ci_approx": [
+      0.159,
+      0.536
+    ]
+  }
+}

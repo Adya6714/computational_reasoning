@@ -28,7 +28,7 @@ export function ExperimentCard({ experiment }: { experiment: Experiment }) {
               <p className="stop-go-label !mb-0">First stop/go</p>
             ) : null}
           </div>
-          <StatusBadge status={e.status} />
+          <StatusBadge status={e.status} note={e.statusNote} />
         </div>
         <span className="experiment-chevron" aria-hidden>
           {open ? "−" : "+"}
@@ -37,6 +37,9 @@ export function ExperimentCard({ experiment }: { experiment: Experiment }) {
 
       {open ? (
         <div className="experiment-card-body">
+          {e.resultSummary ? (
+            <Field label="Result" text={e.resultSummary} />
+          ) : null}
           <Field label="Question" text={e.question} />
           <Field label="Hypothesis" text={e.hypothesis} />
           <ListField label="Design" items={e.design} />

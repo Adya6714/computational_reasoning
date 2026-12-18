@@ -1,0 +1,24 @@
+# Olmo 3 7B base stage-1 checkpoint stage1-step282000.
+# Commit resolved 2026-12-11 from list_repo_refs (no weights downloaded).
+# Tokenizer files are in this revision. Same architecture as the released base.
+name: olmo3-7b-base-s1-step282000
+hf_id: allenai/Olmo-3-1025-7B
+revision: b7b96f5f847840149d48390168484504cfa3fbb7
+tokenizer_revision: b7b96f5f847840149d48390168484504cfa3fbb7
+branch: stage1-step282000
+step: 282000
+stage: pretrain
+family: olmo3
+layers_path: model.layers
+n_layers: 32
+hidden_size: 4096
+n_heads: 32
+n_kv_heads: 32
+dtype: bfloat16
+enable_thinking: false
+max_new_tokens: 8
+chat_template: none
+device: cuda
+min_transformers: "4.57.0"
+digit_tokenization: whole_integer_bpe
+n_params: 7.0e9

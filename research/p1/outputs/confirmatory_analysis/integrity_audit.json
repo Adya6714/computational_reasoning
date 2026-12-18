@@ -1,0 +1,165 @@
+{
+  "production_commit": "3b4752726b76f61245ced9ce563c546e0ed2585e",
+  "frozen_science_commit": "d73f13279367f99f3cb8fb01b2847226716604c7",
+  "archive": {
+    "archive_path": "/Users/adya/Projects/rc_notes/results/p1_production_3b47527/results.tgz",
+    "sha256": "a95f1b84aad4c09632ae322b816aba699981855e5d51ee23baf7169b808c5795",
+    "expected": "a95f1b84aad4c09632ae322b816aba699981855e5d51ee23baf7169b808c5795",
+    "match": 1
+  },
+  "internal_checksums": {
+    "scientific_artifacts_ok": 1,
+    "all_checksums_ok": 0,
+    "mismatches": [
+      {
+        "file": "STATE/current_stage.txt",
+        "status": "mismatch",
+        "sha256": "3dfa3fb239f56c778a1e9b33eb31328349edd155a95806dac4378904e88527e5",
+        "expected": "9149a1639fd729ca74b4353844d37528182883bc3b68bda8c864cd7064dd1043"
+      }
+    ],
+    "note": "STATE/current_stage.txt may be rewritten to READY after SHA256SUMS freeze; treat STATE marker mismatch as operational, not as corruption of generations."
+  },
+  "dataset_fingerprints": {
+    "main_items": "b58d5a32d4bfe99ce5e00c25c4afdf451f72e10b09712af773c30213acbe3f24",
+    "main_roster": "ddce0273ba1d344ba499e18b5ab19323190ff2a9c5c9dd8e810709a760a35ae5",
+    "pilot_items": "39ecd0ca6537669363c2f5270a8483dbefc227bd6148967f22a40cee1712e52b",
+    "pilot_roster": "b0bdc45b5e686f03415a784b7dd38ad11fad1856eb646d7939c27c4a78e5086f",
+    "predictors_json": "c6cc1ab4da51108e2f032082f2673c8c3642c6d04334f6c2f106445eb2f1cc79"
+  },
+  "fingerprint_checks": {
+    "main_items": 1,
+    "main_roster": 1,
+    "pilot_items": 1,
+    "pilot_roster": 1,
+    "predictors_json": 1
+  },
+  "coverage": {
+    "expected_pairs": 1000,
+    "expected_programs": 2000,
+    "SFT": {
+      "n": 2000,
+      "n_unique_item_id": 2000,
+      "duplicate_item_ids": 0,
+      "n_live": 1000,
+      "n_dead": 1000,
+      "invalid": 0,
+      "missing_gen": 0,
+      "n_tokens_set": [
+        8
+      ]
+    },
+    "DPO": {
+      "n": 2000,
+      "n_unique_item_id": 2000,
+      "duplicate_item_ids": 0,
+      "n_live": 1000,
+      "n_dead": 1000,
+      "invalid": 0,
+      "missing_gen": 0,
+      "n_tokens_set": [
+        8
+      ]
+    },
+    "final": {
+      "n": 2000,
+      "n_unique_item_id": 2000,
+      "duplicate_item_ids": 0,
+      "n_live": 1000,
+      "n_dead": 1000,
+      "invalid": 0,
+      "missing_gen": 0,
+      "n_tokens_set": [
+        8
+      ]
+    },
+    "dpo_margins_n": 1000,
+    "dpo_margins_unique_pairs": 1000,
+    "complete_sft_dpo_final": 1
+  },
+  "families": {
+    "main_n": 542,
+    "expected_main_n": 542,
+    "match_expected": 1,
+    "pilot_overlap": 0,
+    "historical_family_overlap_local_csvs": 0,
+    "readiness_family_overlap_with_history": 0,
+    "readiness_item_overlap_with_history": 0
+  },
+  "predictors": {
+    "sha256": "c6cc1ab4da51108e2f032082f2673c8c3642c6d04334f6c2f106445eb2f1cc79",
+    "expected_sha256": "c6cc1ab4da51108e2f032082f2673c8c3642c6d04334f6c2f106445eb2f1cc79",
+    "fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed",
+    "expected_fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed",
+    "fingerprint_match": 1,
+    "lock_predictors_sha256": "c6cc1ab4da51108e2f032082f2673c8c3642c6d04334f6c2f106445eb2f1cc79",
+    "lock_fingerprint": "a657b54d00c3b7061dca29ab2decece7294d28c56c9471107ee98bf7f025d7ed"
+  },
+  "prediction_lock": {
+    "n_locked": 314,
+    "n_dpo_correct_dead": 314,
+    "locked_predictions_sha256": "64f5382a8b1e473bdd1641c5040fe0b22c5f355758c6892e8469fff97fd863f8",
+    "matches_meta": 1,
+    "lock_done_timestamp": "2026-12-14T09:04:10Z",
+    "final_start_timestamp": "2026-12-14T09:04:10Z",
+    "final_done_timestamp": "2026-12-14T09:18:21Z",
+    "lock_before_or_at_final_start": 1,
+    "final_columns_in_lock": [],
+    "nonfinite_predictions": {
+      "p_rate": 0,
+      "p_prior": 0,
+      "p_margin": 0,
+      "p_features": 0,
+      "p_plus": 0
+    },
+    "duplicate_lock_pair_ids": 0,
+    "missing_predictions": {
+      "p_rate": 0,
+      "p_prior": 0,
+      "p_margin": 0,
+      "p_features": 0,
+      "p_plus": 0
+    }
+  },
+  "eligible_cohort_reconstruction": {
+    "reconstructed_n": 314,
+    "locked_n": 314,
+    "in_reconstructed_not_locked": [],
+    "in_locked_not_reconstructed": [],
+    "id_sets_equal": 1,
+    "cohort_n_after_join": 314
+  },
+  "alignment": {
+    "n_issues": 0,
+    "examples": [],
+    "label_reclass_mismatches": 0
+  },
+  "generation_config": {
+    "revisions": {
+      "SFT": "olmo3-7b-think-sft",
+      "DPO": "olmo3-7b-think-dpo"
+    },
+    "n_tokens_observed": [
+      8
+    ],
+    "max_new_tokens_expected": 8,
+    "preflight": {
+      "status": null,
+      "device": null,
+      "require_real": null,
+      "mode": null,
+      "predictor_sha256": null,
+      "dataset_sha256": null
+    },
+    "production_mode": "production"
+  },
+  "cohort_summary": {
+    "n_eligible": 314,
+    "n_families": 249,
+    "outcome_rate": 0.31210191082802546,
+    "sft_follow_rate": 0.3343949044585987,
+    "margin_mean": -2.5066492739756687,
+    "margin_frac_positive": 0.11464968152866242
+  },
+  "pass": 1
+}

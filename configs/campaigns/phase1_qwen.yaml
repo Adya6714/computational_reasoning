@@ -1,0 +1,42 @@
+# Phase 1 Qwen batch: AG, G1, G1b, G2, G2n1, R1, R1nl. Does not freeze anything.
+experiment: phase1_qwen
+name: phase1_qwen
+model: qwen3-4b
+prompt_id: P1b
+device: cuda
+revision: 1cfa9a7208912126459214e8b04321603b3df60c
+n_pairs: 320
+n_per_bucket: 10
+# AG held-out pairs (not G2/G2n1 max_eval).
+n_held_out: 160
+# Production AG inputs (family-disjoint 40 graphs / 160 held-out). Rebuild with:
+#   F5_TRAJECTORIES=... uv run rc phase1 ag --prepare-manifest --config configs/campaigns/phase1_qwen.yaml --out store/ag
+ag_input_manifest: configs/campaigns/ag_input_manifest.json
+n_per_cell: 60
+# PI chooses 10 or 20 for G1b random-head control sets.
+n_random_sets: 20
+# G2 / G2n1: family-disjoint status split (shared). Design plan_cells uses
+# n_dead_pairs=n_note_items=160. Code default max_eval=40 is a compute budget;
+# set max_eval: all for full holdout (~198 T0–T3 units at seed=0 on v3).
+# Do not change without PI approval of sample size / cost.
+max_eval: 40
+# seed: 0
+items: store/exec_status_v3
+short_items: store/exec_status_short
+exec_items: store/exec_status_v3
+# R1nl: dedicated NL competition items only. Never reuse items/exec_items.
+# Omit to auto-generate under <out>/items; or pre-generate:
+#   uv run rc phase1 r1nl-gen --out store/r1_nl --n-per-cell 60
+# r1nl_items: store/r1_nl
+# G2n1 opt-in (defaults unchanged — PI approval required to enable):
+# control_set: v2
+# random_seed_mode: item
+# match_g2_site_arms: [status, random, context_vs_prior, copy_suppress]
+# also_run_assign_site_arms: [context_vs_prior, copy_suppress]
+include_extra_head: true
+models: [qwen3-0.6b, qwen3-1.7b, qwen3-4b, qwen3-8b]
+budget:
+  # GST-inclusive JarvisLabs rates (do not add another 18%).
+  a30_rupees_per_hour: 38.88
+  a100_rupees_per_hour: 84.24
+  rates_include_gst: true
